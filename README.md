@@ -57,7 +57,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 `cargo nextest run` includes database tests (the schema self-check among them), which need `DATABASE_URL` set to a Postgres 17 superuser, e.g. `postgres://postgres@127.0.0.1/hrms` from `docker compose up db`. A throwaway alternative is in [AGENTS.md](AGENTS.md#schema).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain on every push to `main` and every pull request against Postgres 17, plus `cargo sqlx prepare --check`, `cargo audit`, a WebAssembly size limit (1 MB gzipped) and the container image build.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain against Postgres 17 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit`, a WebAssembly size limit (1 MB gzipped) and the container image build.
 
 ## Docker
 
