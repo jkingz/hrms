@@ -1,7 +1,6 @@
 //! Scheduled jobs (TRD §10): hourly, one runner at a time, each job once per Company.
 //! Jobs must be safe to repeat: a round can be cut short and run again.
 
-use crate::db;
 use sqlx::{PgConnection, PgPool};
 use std::{future::Future, pin::Pin, time::Duration};
 
@@ -48,7 +47,7 @@ pub async fn run_round(pool: &PgPool, jobs: &[(&str, JobFn)]) -> sqlx::Result<bo
     for company_id in &companies {
         for (name, job) in jobs {
             // each job gets its own transaction, so one failure undoes only its own writes
-            if let Err(e) = db::in_company(pool, company_id, async |c| job(c).await).await {
+            if let Err(e) = app::db::in_company(pool, company_id, async |c| job(c).await).await {
                 tracing::error!(job = name, company_id, "scheduled job failed: {e}");
             }
         }

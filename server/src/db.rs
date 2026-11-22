@@ -1,7 +1,7 @@
 //! Database roles (TRD §2, §15): migrations run as the owner, the server as `hrms_app`.
 
 use axum::http::StatusCode;
-use sqlx::{PgConnection, PgExecutor, PgPool, postgres::PgPoolOptions};
+use sqlx::{PgExecutor, PgPool, postgres::PgPoolOptions};
 use std::time::Duration;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../migrations");
@@ -39,27 +39,6 @@ async fn is_restricted(db: impl PgExecutor<'_>) -> sqlx::Result<bool> {
     .await
 }
 
-/// The request lifecycle (TRD §1): one transaction scoped to one Company. `app.company_id`
-/// is set for this transaction only, so row-level security (TRD §2) limits every query in
-/// `work` to that Company. `work` returning an error rolls back all its writes, so a change
-/// and its Field history rows succeed or fail together.
-// shortcut: takes the Company id from the caller; sessions (M1) will resolve it from the cookie.
-pub async fn in_company<T, E: From<sqlx::Error>>(
-    pool: &PgPool,
-    company_id: &str,
-    work: impl AsyncFnOnce(&mut PgConnection) -> Result<T, E>,
-) -> Result<T, E> {
-    let mut tx = pool.begin().await?;
-    // set_config(.., true) is SET LOCAL with a bound value: it ends with the transaction
-    sqlx::query("select set_config('app.company_id', $1::uuid::text, true)")
-        .bind(company_id)
-        .execute(&mut *tx)
-        .await?;
-    let out = work(&mut tx).await?;
-    tx.commit().await?;
-    Ok(out)
-}
-
 /// `/healthz` (TRD §14): healthy only when the database answers.
 pub async fn healthz(pool: PgPool) -> (StatusCode, &'static str) {
     match sqlx::query("select 1").execute(&pool).await {
@@ -74,6 +53,8 @@ pub async fn healthz(pool: PgPool) -> (StatusCode, &'static str) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use app::db::in_company;
+    use sqlx::PgConnection;
 
     #[sqlx::test(migrations = "../migrations")]
     async fn only_the_app_role_counts_as_restricted(pool: PgPool) -> sqlx::Result<()> {
@@ -198,5 +179,93 @@ pub mod tests {
         assert_eq!(setting().await, None);
         let _ = in_company(&pool, A, async |_| Err::<(), _>(sqlx::Error::RowNotFound)).await;
         assert_eq!(setting().await, None);
+    }
+
+    fn form(email: &str, password: &str) -> app::auth::SignUp {
+        app::auth::SignUp {
+            first_name: "Jordan".into(),
+            last_name: "Lee".into(),
+            email: email.into(),
+            password: password.into(),
+            company_name: "Brightwell Co.".into(),
+        }
+    }
+
+    /// Rows per table, read as the owner so RLS doesn't hide them.
+    async fn counts(owner: &PgPool) -> (i64, i64, i64, i64) {
+        sqlx::query_as(
+            "select (select count(*) from company), (select count(*) from employee),
+                    (select count(*) from app_user where role = 'hr_admin'), (select count(*) from session)",
+        )
+        .fetch_one(owner)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn sign_up_creates_one_of_each_and_stores_only_the_token_hash(owner: PgPool) {
+        use app::auth::{COOKIE, session_company, sign_up, token_hash};
+        let pool = app_pool(&owner, 2).await;
+        let cookie = sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        assert_eq!(counts(&owner).await, (1, 1, 1, 1));
+
+        let token = cookie
+            .strip_prefix(&format!("{COOKIE}="))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        assert_eq!(token.len(), 64, "32 bytes, hex");
+        for attr in ["Path=/", "HttpOnly", "Secure", "SameSite=Lax"] {
+            assert!(cookie.contains(attr), "{cookie}");
+        }
+        let stored: Vec<u8> = sqlx::query_scalar("select token_hash from session")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        assert_eq!(stored, token_hash(token));
+        assert_ne!(stored, token.as_bytes());
+        let hash: String = sqlx::query_scalar("select password_hash from app_user")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+
+        // the session resolves to the new Company; anything else to nothing
+        let company: String = sqlx::query_scalar("select id::text from company")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        let header = format!("theme=dark; {COOKIE}={token}");
+        assert_eq!(
+            session_company(&pool, Some(&header)).await.unwrap(),
+            Some(company)
+        );
+        assert_eq!(
+            session_company(&pool, Some(&format!("{COOKIE}=00")))
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(session_company(&pool, None).await.unwrap(), None);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn a_failed_sign_up_leaves_nothing_behind(owner: PgPool) {
+        use app::auth::{SignUpError, sign_up};
+        let pool = app_pool(&owner, 2).await;
+        sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        // the User insert fails after the Company and Employee went in: all of it rolls back
+        let again = sign_up(&pool, form("JORDAN@brightwell.test", "harbour-lamp-41")).await;
+        assert_eq!(again, Err(SignUpError::Taken));
+        assert!(matches!(
+            sign_up(&pool, form("sam@brightwell.test", "short")).await,
+            Err(SignUpError::Invalid(_))
+        ));
+        assert_eq!(counts(&owner).await, (1, 1, 1, 1));
     }
 }

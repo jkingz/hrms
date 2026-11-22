@@ -27,6 +27,10 @@ tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-head
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std"] }
 wasm-bindgen = "=0.2.130"
+# Sign-in (TRD §3): argon2id hashes; sessions are 32 OS-random bytes, stored as SHA-256
+argon2 = "=0.6.0"
+sha2 = "=0.11.1"
+getrandom = "=0.4.3"
 # TLS for managed Postgres (Neon requires it; ADR 0005). aws-lc-rs is the crypto object_store already uses.
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-rustls-aws-lc-rs"] }
 
