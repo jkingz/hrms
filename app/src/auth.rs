@@ -1,9 +1,13 @@
 //! Passwords, sessions and sign-up (TRD §3). Server only.
 
 use crate::db::in_company;
-use argon2::{Argon2, password_hash::PasswordHasher};
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
+};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
+use std::sync::LazyLock;
 
 pub const COOKIE: &str = "__Host-session";
 /// The NCSC's 100k most common passwords, only those of 12+ characters, lowercased.
@@ -62,24 +66,98 @@ pub async fn start_session(c: &mut PgConnection, user_id: &str) -> sqlx::Result<
     ))
 }
 
+fn session_token(cookies: Option<&str>) -> Option<&str> {
+    cookies?
+        .split(';')
+        .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
 /// The Company of the session in a `Cookie` header, or None when it's missing, expired or
 /// its User is disabled. Each use moves the 8-hour idle expiry, capped at 14 days.
 pub async fn session_company(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<Option<String>> {
-    let Some(token) = cookies.and_then(|h| {
-        h.split(';')
-            .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
-    }) else {
+    let Some(token) = session_token(cookies) else {
         return Ok(None);
     };
     sqlx::query_scalar(
         "update session s set expires_at = least(now() + interval '8 hours', s.created_at + interval '14 days')
          from app_user u
-         where s.token_hash = $1 and s.expires_at > now() and u.id = s.user_id and u.disabled_at is null
+         where s.token_hash = $1 and s.expires_at > now() and s.created_at > now() - interval '14 days'
+           and u.id = s.user_id and u.disabled_at is null
          returning u.company_id::text",
     )
     .bind(token_hash(token))
     .fetch_optional(pool)
     .await
+}
+
+/// Checked when no User matches, so a wrong email takes as long as a wrong password.
+static NO_USER: LazyLock<String> = LazyLock::new(|| {
+    Argon2::default()
+        .hash_password(b"no user has this password")
+        .expect("argon2")
+        .to_string()
+});
+
+async fn password_matches(password: String, hash: Option<String>) -> bool {
+    tokio::task::spawn_blocking(move || {
+        let hash = hash.unwrap_or_else(|| NO_USER.clone());
+        PasswordHash::new(&hash).is_ok_and(|h| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &h)
+                .is_ok()
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Signs in and returns a new session's `Set-Cookie` value. None for a wrong email or
+/// password, a disabled User, or one who hasn't set a password yet: the caller shows one
+/// message for all of them, so it never says whether the email exists (TRD §3).
+pub async fn sign_in(pool: &PgPool, email: &str, password: String) -> sqlx::Result<Option<String>> {
+    let user: Option<(String, String)> = sqlx::query_as(
+        "select id::text, password_hash from app_user
+         where email = $1::citext and disabled_at is null and password_hash is not null",
+    )
+    .bind(email.trim())
+    .fetch_optional(pool)
+    .await?;
+    let hash = user.as_ref().map(|(_, h)| h.clone());
+    if !password_matches(password, hash).await {
+        return Ok(None);
+    }
+    let Some((user_id, _)) = user else {
+        return Ok(None);
+    };
+    start_session(&mut *pool.acquire().await?, &user_id)
+        .await
+        .map(Some)
+}
+
+/// Deletes the session in a `Cookie` header, if any, and returns the `Set-Cookie` value
+/// that clears it from the browser.
+pub async fn sign_out(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<String> {
+    if let Some(token) = session_token(cookies) {
+        sqlx::query("delete from session where token_hash = $1")
+            .bind(token_hash(token))
+            .execute(pool)
+            .await?;
+    }
+    Ok(format!(
+        "{COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+    ))
+}
+
+/// This request's `Cookie` header.
+pub async fn request_cookies() -> Option<String> {
+    let headers: axum::http::HeaderMap = leptos_axum::extract().await.ok()?;
+    Some(
+        headers
+            .get(axum::http::header::COOKIE)?
+            .to_str()
+            .ok()?
+            .to_owned(),
+    )
 }
 
 /// One signed-in request's transaction, in the Company its session belongs to.
@@ -88,11 +166,8 @@ pub async fn in_session<T>(
     work: impl AsyncFnOnce(&mut PgConnection) -> sqlx::Result<T>,
 ) -> sqlx::Result<Option<T>> {
     let pool = leptos::prelude::expect_context::<PgPool>();
-    let headers: axum::http::HeaderMap = leptos_axum::extract().await.unwrap_or_default();
-    let cookies = headers
-        .get(axum::http::header::COOKIE)
-        .and_then(|v| v.to_str().ok());
-    match session_company(&pool, cookies).await? {
+    let cookies = request_cookies().await;
+    match session_company(&pool, cookies.as_deref()).await? {
         Some(company) => in_company(&pool, &company, work).await.map(Some),
         None => Ok(None),
     }
