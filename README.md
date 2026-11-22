@@ -33,11 +33,21 @@ Rust end to end ([ADR 0001](docs/adr/0001-rust-stack-leptos-axum-postgres.md)):
 
 ## Run
 
+The server needs Postgres with the migrations applied. It connects as `hrms_app`, a restricted database role, so row-level security applies; migrations run separately as the table owner (TRD §2, §15). Both URLs come from the environment:
+
 ```bash
-cargo leptos watch
+docker compose up -d db
 ```
 
-Opens on http://127.0.0.1:3000 and rebuilds on save.
+```bash
+OWNER_DATABASE_URL=postgres://postgres@127.0.0.1/hrms cargo run -p server -- migrate
+```
+
+```bash
+APP_DATABASE_URL=postgres://hrms_app@127.0.0.1/hrms cargo leptos watch
+```
+
+Opens on http://127.0.0.1:3000 and rebuilds on save. `/healthz` answers 200 while the database does, 503 otherwise. The server refuses to start if `APP_DATABASE_URL` is a role that owns tables or bypasses RLS.
 
 ## Check
 
@@ -45,9 +55,9 @@ Opens on http://127.0.0.1:3000 and rebuilds on save.
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && cargo leptos build --release
 ```
 
-The schema has its own self-check on a throwaway Postgres; the command is in [AGENTS.md](AGENTS.md#schema).
+`cargo nextest run` includes database tests (the schema self-check among them), which need `DATABASE_URL` set to a Postgres 17 superuser, e.g. `postgres://postgres@127.0.0.1/hrms` from `docker compose up db`. A throwaway alternative is in [AGENTS.md](AGENTS.md#schema).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain on every push to `main` and every pull request, plus the schema self-check against Postgres 17, `cargo audit`, a WebAssembly size limit (1 MB gzipped) and the container image build.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain on every push to `main` and every pull request against Postgres 17, plus `cargo sqlx prepare --check`, `cargo audit`, a WebAssembly size limit (1 MB gzipped) and the container image build.
 
 ## Docker
 
@@ -61,7 +71,7 @@ Starts Postgres 17 on `127.0.0.1:5432` (database `hrms`, user `postgres`, no pas
 docker compose up --build
 ```
 
-Builds the production image from the [Dockerfile](Dockerfile) and serves it on http://127.0.0.1:8080, with the database alongside.
+Builds the production image from the [Dockerfile](Dockerfile), runs the migrations as the owner, then serves it on http://127.0.0.1:8080 as `hrms_app`, with the database alongside.
 
 ## Layout
 
@@ -71,7 +81,7 @@ Builds the production image from the [Dockerfile](Dockerfile) and serves it on h
 | `server/` | The axum binary |
 | `frontend/` | The WebAssembly entry point that hydrates the page |
 | `style/` | Tailwind input; `theme.css` is generated from `designs/tokens.css` by `cargo nextest run` |
-| `migrations/` | SQL schema and its self-check |
+| `migrations/` | SQL schema (`sqlx migrate`); its self-check is `server/tests/check.sql` |
 | `designs/` | HTML design prototypes: `final/` is approved, `round-*` is history |
 | `docs/` | Requirements, technical design, plan and decisions |
 | `.github/workflows/` | CI |

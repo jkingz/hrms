@@ -190,14 +190,14 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 - **Environments:** local (Postgres in Docker, files in a local folder), staging, and production.
 - **Build:** `cargo leptos build --release` produces one container image.
-- **Migrations:** `sqlx migrate run` runs as the owner role before the new version starts.
+- **Migrations:** `server migrate` (the sqlx migrator embedded in the binary) runs as the owner role before the new version starts.
 - **Configuration:** environment variables only (database URLs for the app and owner roles, storage settings, session secret). Secrets come from the host's secret store and are never committed.
 - **Hosting:** any container host with managed Postgres and S3-compatible storage. Not chosen yet (§17).
 
 ## 16. Testing
 
 - **Unit:** leave day counting, balances, CSV parsing and escaping, permission rules (`authorize` gets a table-driven test for every row of §3).
-- **Database:** `#[sqlx::test]` against real Postgres, including the RLS checks in `migrations/check.sql`.
+- **Database:** `#[sqlx::test]` against real Postgres, including the RLS checks in `server/tests/check.sql`.
 - **End to end:** Playwright for flows F1–F7 at desktop and phone sizes, with axe checks.
 - **Runner:** `cargo nextest run` for unit and database tests (doctests, if any, still need `cargo test --doc`).
 - **CI:** format, clippy, `cargo nextest run`, `sqlx prepare --check`, and a dependency audit with `cargo audit`.

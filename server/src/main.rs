@@ -1,16 +1,34 @@
 use app::{App, shell};
-use axum::Router;
+use axum::{Router, routing::get};
 use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
+mod db;
+
+/// Database URLs come from the environment only (TRD §15).
+fn required_env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("migrate") {
+        db::migrate(&required_env("OWNER_DATABASE_URL"))
+            .await
+            .expect("migrate");
+        return;
+    }
+    let pool = db::connect_app(&required_env("APP_DATABASE_URL"))
+        .await
+        .expect("connect to the database");
+
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;
     let leptos_options = conf.leptos_options;
     let routes = generate_route_list(App);
 
     let app = Router::new()
+        .route("/healthz", get(move || db::healthz(pool.clone())))
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
             move || shell(leptos_options.clone())
