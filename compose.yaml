@@ -17,13 +17,28 @@ services:
       timeout: 3s
       retries: 15
 
-  app:
+  # migrations run as the owner role, then exit, before the app starts (TRD §15)
+  migrate:
     build: .
-    ports:
-      - "127.0.0.1:8080:8080"
+    image: hrms:local
+    command: ["/app/server", "migrate"]
+    environment:
+      OWNER_DATABASE_URL: postgres://postgres@db/hrms
     depends_on:
       db:
         condition: service_healthy
+
+  app:
+    build: .
+    image: hrms:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # hrms_app is created by migrations/0002_app_role.sql; no password under local trust auth
+      APP_DATABASE_URL: postgres://hrms_app@db/hrms
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   db:

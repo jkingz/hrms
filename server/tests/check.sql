@@ -1,11 +1,8 @@
--- Self-check for 0001_initial.sql. Run on a scratch database after the migration:
---   psql -v ON_ERROR_STOP=1 -f migrations/0001_initial.sql -f migrations/check.sql
--- Runs as a non-owner role so RLS applies, then rolls everything back.
+-- Self-check for the migrations, run by schema.rs under `cargo nextest run` on a freshly
+-- migrated database. It lives outside migrations/ because sqlx reads every .sql file there.
+-- Runs as the app role so RLS applies, then rolls everything back.
 begin;
-create role hrms_check_app;
-grant usage on schema public to hrms_check_app;
-grant select, insert, update, delete on all tables in schema public to hrms_check_app;
-set local role hrms_check_app;
+set local role hrms_app;
 
 do $$
 declare
@@ -13,6 +10,20 @@ declare
     b uuid := gen_random_uuid();
     ea uuid; eb uuid; lt uuid; dk uuid; n int;
 begin
+    -- the app role can't skip RLS, change tables or create them
+    assert not (select rolsuper or rolbypassrls from pg_roles where rolname = current_user),
+        'app role must not be superuser or bypass RLS';
+    begin
+        alter table employee add column x int;
+        assert false, 'app role should not alter tables';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        create table hrms_app_owned ();
+        assert false, 'app role should not create tables';
+    exception when insufficient_privilege then null;
+    end;
+
     perform set_config('app.company_id', a::text, true);
     insert into company (id, name) values (a, 'A');
     insert into employee (company_id, first_name, last_name, work_email, start_date) values (a, 'Ana', 'A', 'ana@a.test', '2026-01-05') returning id into ea;

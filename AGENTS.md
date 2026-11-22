@@ -51,6 +51,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && LEPTOS_TAILWIND_VERSION=v4.3.5 cargo leptos build --release   # same chain as CI (TRD §16)
 ```
 
+`cargo nextest run` needs `DATABASE_URL` (see [Schema](#schema)). CI also runs `cargo sqlx migrate run` and `cargo sqlx prepare --workspace --check`.
+
 ## Where things are decided
 
 - **Vocabulary:** [GLOSSARY.md](GLOSSARY.md). Use its terms in code, schema, UI copy and docs; each term lists the words it replaces. When a concept is new or changes meaning, update the glossary before the code.
@@ -62,15 +64,14 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 ## Schema
 
-[migrations/0001_initial.sql](migrations/0001_initial.sql) hasn't been applied to any shared database yet, so change it in place, along with [migrations/check.sql](migrations/check.sql). Once staging exists, every change becomes a new numbered migration.
+The migrations in [migrations/](migrations/) haven't been applied to any shared database yet, so change them in place, along with the self-check [server/tests/check.sql](server/tests/check.sql). Once staging exists, every change becomes a new numbered migration.
 
-Run the self-check on a throwaway Postgres 17 after every schema change. It ends with `schema check: all passed`:
+The self-check is a `#[sqlx::test]` in `cargo nextest run`, so the suite needs `DATABASE_URL` pointing at a Postgres 17 superuser (`docker compose up db` gives `postgres://postgres@127.0.0.1/hrms`). Without Docker, on a throwaway Postgres:
 
 ```bash
 export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH LC_ALL=en_US.UTF-8   # Postgres refuses to start without a valid locale
 D=/tmp/hrmsck; rm -rf $D; mkdir $D; initdb -D $D/db -U postgres >/dev/null
-pg_ctl -D $D/db -o "-p 54329 -k $D -c listen_addresses=''" -l $D/log -w start
-createdb -h $D -p 54329 -U postgres scratch
-psql -h $D -p 54329 -U postgres -d scratch -v ON_ERROR_STOP=1 -q -f migrations/0001_initial.sql -f migrations/check.sql
+pg_ctl -D $D/db -o "-p 54329 -k $D -c listen_addresses=127.0.0.1" -l $D/log -w start
+DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres cargo nextest run
 pg_ctl -D $D/db stop; rm -rf $D
 ```
