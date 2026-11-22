@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
 mod db;
+mod files;
 mod http;
 
 /// Database URLs come from the environment only (TRD §15).
@@ -23,6 +24,8 @@ async fn main() {
     let pool = db::connect_app(&required_env("APP_DATABASE_URL"))
         .await
         .expect("connect to the database");
+    // built at start so bad storage settings fail fast; handed to Documents in M3
+    let _files = files::Files::from_env().expect("file storage");
 
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;
