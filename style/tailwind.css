@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* source(none): only the @source below is scanned, so docs and design prototypes never add classes */
+@import "tailwindcss" source(none);
 @import "./fonts.css";
 
 /* Only the design system's tokens exist as utilities (ADR 0002); Tailwind's defaults are cleared. */
