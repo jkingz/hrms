@@ -1,4 +1,4 @@
--- HRMS initial schema (PostgreSQL 17, applied by sqlx migrate).
+-- HRMS initial schema (PostgreSQL 19, applied by sqlx migrate).
 -- Sources: docs/requirements.md, docs/ux-brief.md flows F1–F7, docs/adr/0001.
 --
 -- Rules every table follows:

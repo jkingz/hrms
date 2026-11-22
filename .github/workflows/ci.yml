@@ -45,7 +45,7 @@ jobs:
     # database tests (#[sqlx::test], including the schema self-check) create their own databases here
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]

@@ -43,7 +43,7 @@ Sources:
 - File storage: an S3-compatible client, with a local folder in development (§12).
 - Scheduled-job runner with an advisory lock (§10). No jobs yet.
 - Logging with `tracing`, `/healthz`, and security headers including the CSP (§13, §14).
-- ~~CI pipeline~~ done: `.github/workflows/ci.yml` (fmt, clippy, nextest, release build, wasm size, schema check on Postgres 17, `cargo audit`, image build). `Dockerfile` and `compose.yaml` exist. Still to do: image push and staging deploy, which need the hosting decision from §17.
+- ~~CI pipeline~~ done: `.github/workflows/ci.yml` (fmt, clippy, nextest, release build, wasm size, schema check on Postgres 19, `cargo audit`, image build). `Dockerfile` and `compose.yaml` exist. Image push and staging deploy: `.github/workflows/image.yml` on `main` ([ADR 0005](adr/0005-staging-on-render-neon-r2.md)); staging goes live once its accounts and secrets exist (README, Staging).
 
 **Done when:** the staging URL serves a page in the design system's shell, and CI runs the schema check against real Postgres.
 

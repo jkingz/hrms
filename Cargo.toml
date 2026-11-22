@@ -27,8 +27,8 @@ tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-head
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std"] }
 wasm-bindgen = "=0.2.130"
-# shortcut: no TLS feature; add tls-rustls when the staging host is chosen (#6), since managed Postgres usually requires TLS.
-sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
+# TLS for managed Postgres (Neon requires it; ADR 0005). aws-lc-rs is the crypto object_store already uses.
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-rustls-aws-lc-rs"] }
 
 [[workspace.metadata.leptos]]
 name = "hrms"
