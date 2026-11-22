@@ -268,4 +268,138 @@ pub mod tests {
         ));
         assert_eq!(counts(&owner).await, (1, 1, 1, 1));
     }
+
+    /// Signs up Jordan and returns the session's token.
+    async fn signed_up(pool: &PgPool) -> String {
+        let cookie = app::auth::sign_up(pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        token(&cookie)
+    }
+
+    fn token(cookie: &str) -> String {
+        cookie
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1
+            .to_owned()
+    }
+
+    fn header(token: &str) -> String {
+        format!("{}={token}", app::auth::COOKIE)
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn sign_in_needs_the_right_password_and_an_enabled_user(owner: PgPool) {
+        use app::auth::{session_company, sign_in};
+        let pool = app_pool(&owner, 2).await;
+        signed_up(&pool).await;
+
+        let cookie = sign_in(&pool, "Jordan@Brightwell.test", "harbour-lamp-41".into())
+            .await
+            .unwrap();
+        let fresh = token(&cookie.expect("signed in"));
+        assert!(
+            session_company(&pool, Some(&header(&fresh)))
+                .await
+                .unwrap()
+                .is_some()
+        );
+
+        // a wrong password and an unknown email look the same to the caller
+        assert_eq!(
+            sign_in(&pool, "jordan@brightwell.test", "harbour-lamp-42".into())
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            sign_in(&pool, "nobody@brightwell.test", "harbour-lamp-41".into())
+                .await
+                .unwrap(),
+            None
+        );
+
+        sqlx::query("update app_user set disabled_at = now()")
+            .execute(&owner)
+            .await
+            .unwrap();
+        assert_eq!(
+            sign_in(&pool, "jordan@brightwell.test", "harbour-lamp-41".into())
+                .await
+                .unwrap(),
+            None
+        );
+        // and the sessions it already had stop working
+        assert_eq!(
+            session_company(&pool, Some(&header(&fresh))).await.unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn sign_out_deletes_the_session_and_clears_the_cookie(owner: PgPool) {
+        use app::auth::{session_company, sign_out};
+        let pool = app_pool(&owner, 2).await;
+        let t = signed_up(&pool).await;
+
+        let cleared = sign_out(&pool, Some(&header(&t))).await.unwrap();
+        assert!(
+            cleared.starts_with(&format!("{}=;", app::auth::COOKIE))
+                && cleared.contains("Max-Age=0"),
+            "{cleared}"
+        );
+        let left: i64 = sqlx::query_scalar("select count(*) from session")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(
+            session_company(&pool, Some(&header(&t))).await.unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn sessions_end_after_8_hours_idle_or_14_days(owner: PgPool) {
+        use app::auth::session_company;
+        let pool = app_pool(&owner, 2).await;
+        let t = signed_up(&pool).await;
+        let live = async || {
+            session_company(&pool, Some(&header(&t)))
+                .await
+                .unwrap()
+                .is_some()
+        };
+        assert!(live().await);
+
+        // used 7 hours ago: still live, and using it moves the idle limit to 8 hours from now
+        sqlx::query("update session set expires_at = now() + interval '1 hour'")
+            .execute(&owner)
+            .await
+            .unwrap();
+        assert!(live().await);
+        let left: f64 = sqlx::query_scalar(
+            "select extract(epoch from expires_at - now())::float8 from session",
+        )
+        .fetch_one(&owner)
+        .await
+        .unwrap();
+        assert!(left > 7.9 * 3600.0, "{left}");
+
+        // idle for 8 hours
+        sqlx::query("update session set expires_at = now() - interval '1 second'")
+            .execute(&owner)
+            .await
+            .unwrap();
+        assert!(!live().await);
+
+        // in use, but started more than 14 days ago
+        sqlx::query("update session set created_at = now() - interval '14 days 1 minute', expires_at = now() + interval '1 hour'")
+            .execute(&owner).await.unwrap();
+        assert!(!live().await);
+    }
 }

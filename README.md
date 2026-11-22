@@ -2,7 +2,7 @@
 
 A responsive web HR system for small businesses (10–200 staff): one trusted place for employee records, leave and payroll prep, with light self-service for employees and leave approvals for managers.
 
-**Status:** design and planning are done; building is at milestone M0 of the [implementation plan](docs/implementation-plan.md). The app has sign-up (`/sign-up`) so far.
+**Status:** design and planning are done; building is at milestone M0 of the [implementation plan](docs/implementation-plan.md). The app has sign-up (`/sign-up`), sign-in and sign-out so far.
 
 ## Stack
 

@@ -7,10 +7,23 @@ use std::{future::Future, pin::Pin, time::Duration};
 pub type JobFn =
     for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
 
-// shortcut: a no-op proves the runner; Offboarding, Purge and the rest arrive with their milestones.
-const JOBS: &[(&str, JobFn)] = &[("noop", |c| {
-    Box::pin(async move { sqlx::query("select 1").execute(c).await.map(|_| ()) })
-})];
+// shortcut: Offboarding, Purge and the rest arrive with their milestones.
+const JOBS: &[(&str, JobFn)] = &[("clean-up", CLEAN_UP)];
+
+/// Clean-up (TRD §10): deletes this Company's expired sessions. Repeating it finds nothing new.
+// shortcut: expired invites and unfinished import jobs join this once those tables are used (M4).
+const CLEAN_UP: JobFn = |c| {
+    Box::pin(async move {
+        sqlx::query(
+            "delete from session s using app_user u
+             where u.id = s.user_id and s.expires_at <= now()
+               and u.company_id = current_setting('app.company_id')::uuid",
+        )
+        .execute(c)
+        .await
+        .map(|_| ())
+    })
+};
 
 /// Any fixed key works; every runner must use the same one.
 const LOCK_KEY: i64 = 0x6872_6d73_6a6f_6273; // "hrmsjobs"
@@ -163,5 +176,33 @@ mod tests {
         assert_eq!(ran, [false, true]);
         // the lock ends with the round, so the next round runs
         assert!(run_round(&pool, &jobs).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn clean_up_deletes_only_expired_sessions_and_can_repeat(owner: PgPool) {
+        seed(&owner).await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "insert into app_user (id, company_id, email) values
+                ('00000000-0000-0000-0000-0000000000a1', '{A}', 'ana@x.test'),
+                ('00000000-0000-0000-0000-0000000000b1', '{B}', 'bo@x.test');
+             insert into session (token_hash, user_id, expires_at) values
+                ('\\x01', '00000000-0000-0000-0000-0000000000a1', now() - interval '1 minute'),
+                ('\\x02', '00000000-0000-0000-0000-0000000000a1', now() + interval '1 hour'),
+                ('\\x03', '00000000-0000-0000-0000-0000000000b1', now() - interval '1 day')"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        let left = async || -> Vec<Vec<u8>> {
+            sqlx::query_scalar("select token_hash from session")
+                .fetch_all(&owner)
+                .await
+                .unwrap()
+        };
+        for _ in 0..2 {
+            assert!(run_round(&pool, JOBS).await.unwrap());
+            assert_eq!(left().await, [vec![2u8]]);
+        }
     }
 }
