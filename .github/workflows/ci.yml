@@ -1,4 +1,5 @@
-# The check chain from AGENTS.md, plus the offline query data check, a dependency audit and the image build (TRD §16).
+# The check chain from AGENTS.md, plus the offline query data check and a dependency audit (TRD §16).
+# The container image build is in image.yml.
 name: CI
 
 on:
@@ -83,17 +84,3 @@ jobs:
         with:
           tool: cargo-audit
       - run: cargo audit
-
-  image:
-    name: container image builds
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      # build only; pushing waits for the hosting decision (TRD §17)
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
