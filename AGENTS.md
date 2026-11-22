@@ -76,7 +76,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 ## Schema
 
-The migrations in [migrations/](migrations/) haven't been applied to any shared database yet, so change them in place, along with the self-check [server/tests/check.sql](server/tests/check.sql). Once staging exists, every change becomes a new numbered migration.
+Staging (Neon) has every file in [migrations/](migrations/) applied, and CI migrates it on each merge to `main`. So a migration is never edited once merged: every schema change is a new numbered file (`0003_<what>.sql`), and sqlx refuses to run when an applied file's checksum changes. Update the self-check [server/tests/check.sql](server/tests/check.sql) alongside; it isn't a migration, so it changes in place.
 
 The self-check is a `#[sqlx::test]` in `cargo nextest run`, so the suite needs `DATABASE_URL` pointing at a Postgres 19 superuser (`docker compose up db` gives `postgres://postgres@127.0.0.1/hrms`). Without Docker, on a throwaway Postgres:
 
