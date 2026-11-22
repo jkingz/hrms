@@ -5,6 +5,7 @@ use leptos_axum::{LeptosRoutes, generate_route_list};
 
 mod db;
 mod http;
+mod jobs;
 
 /// Database URLs come from the environment only (TRD §15).
 fn required_env(name: &str) -> String {
@@ -23,6 +24,7 @@ async fn main() {
     let pool = db::connect_app(&required_env("APP_DATABASE_URL"))
         .await
         .expect("connect to the database");
+    jobs::spawn(pool.clone());
 
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;

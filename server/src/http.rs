@@ -88,19 +88,22 @@ pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> 
         .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
 }
 
+/// Captures this thread's JSON log lines, for tests that check what reaches the logs.
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, routing::get};
+pub mod test_logs {
     use std::{
         io::Write,
         sync::{Arc, Mutex},
     };
-    use tower::ServiceExt;
 
     #[derive(Clone, Default)]
-    struct Buf(Arc<Mutex<Vec<u8>>>);
-    impl Write for Buf {
+    pub struct Logs(Arc<Mutex<Vec<u8>>>);
+    impl Logs {
+        pub fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+    impl Write for Logs {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
             self.0.lock().unwrap().extend_from_slice(b);
             Ok(b.len())
@@ -110,17 +113,30 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn one_json_line_per_request_without_personal_values() {
-        let buf = Buf::default();
-        let writer = buf.clone();
-        let _guard = tracing::subscriber::set_default(
+    /// Logs go to the returned buffer until the guard drops (current-thread runtime only).
+    pub fn capture() -> (Logs, tracing::subscriber::DefaultGuard) {
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let guard = tracing::subscriber::set_default(
             tracing_subscriber::fmt()
                 .json()
-                .with_max_level(Level::INFO)
+                .with_max_level(tracing::Level::INFO)
                 .with_writer(move || writer.clone())
                 .finish(),
         );
+        (logs, guard)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, routing::get};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn one_json_line_per_request_without_personal_values() {
+        let (buf, _guard) = test_logs::capture();
 
         let app = layers(Router::new().route("/employees", get(|| async { "ok" })));
         let res = app
@@ -150,7 +166,7 @@ mod tests {
         );
         let id = h[REQUEST_ID].to_str().unwrap().to_owned();
 
-        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let logs = buf.text();
         let lines: Vec<_> = logs.lines().collect();
         assert_eq!(lines.len(), 1, "{logs}");
         assert!(
