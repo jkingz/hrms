@@ -7,8 +7,10 @@ edition = "2024"
 leptos.workspace = true
 leptos_meta.workspace = true
 leptos_router.workspace = true
+# server only: authorize() never ships to the browser (TRD §3)
+uuid = { workspace = true, optional = true }
 
 [features]
 default = []
 hydrate = ["leptos/hydrate"]
-ssr = ["leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr"]
+ssr = ["dep:uuid", "leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr"]
