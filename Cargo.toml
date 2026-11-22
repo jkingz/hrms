@@ -2,8 +2,10 @@
 resolver = "3"
 members = ["app", "frontend", "server"]
 
-# applies to the wasm build (TRD §13: bundle under 1 MB compressed)
-[profile.release]
+# The wasm bundle only (TRD §13: under 1 MB compressed), via lib-profile-release below.
+# The server keeps the default release profile: optimised for speed, and much faster to build.
+[profile.wasm-release]
+inherits = "release"
 codegen-units = 1
 lto = true
 opt-level = "z"
@@ -38,3 +40,4 @@ bin-features = []
 bin-default-features = false
 lib-features = []
 lib-default-features = false
+lib-profile-release = "wasm-release"
