@@ -1,0 +1,236 @@
+//! The one permission check (TRD §3). Every server function calls `authorize` first.
+//! Manager is a relationship worked out from the target's manager on record, never stored (ADR 0003).
+//! Tenancy is RLS's job: the target was loaded inside the actor's Company.
+
+use uuid::Uuid;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    HrAdmin,
+    Employee,
+}
+
+/// The signed-in User, as the Employee they belong to.
+pub struct Actor {
+    pub role: Role,
+    pub employee_id: Uuid,
+}
+
+/// What an action is about: an Employee and their manager on record, or the Company as a whole.
+pub enum Target {
+    Company,
+    Employee { id: Uuid, manager_id: Option<Uuid> },
+}
+
+/// One per cell of TRD §3's permission table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    ViewDirectory,
+    ViewPersonal,
+    EditPersonal,
+    ProposePersonalEdit,
+    RevealPay,
+    EditPay,
+    /// Bank and ID numbers, and Documents of a sensitive kind
+    RevealSensitive,
+    EditSensitive,
+    ProposeSensitiveEdit,
+    RecordLeave,
+    OverrideLeave,
+    EditLeaveDates,
+    DecideLeave,
+    RequestLeave,
+    CancelLeave,
+    ViewFieldHistory,
+    /// Field history of pay and sensitive fields
+    ViewSensitiveFieldHistory,
+    ManageSettings,
+    Import,
+    PayrollExport,
+    Invite,
+    Offboard,
+    DownloadOwnData,
+}
+
+/// A refusal. It carries nothing, so it can't leak the target or its values.
+#[derive(PartialEq, Eq, Debug)]
+pub struct Denied;
+
+pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), Denied> {
+    use Action::*;
+    let hr = actor.role == Role::HrAdmin;
+    let (own, report) = match *target {
+        Target::Company => (false, false),
+        Target::Employee { id, manager_id } => (
+            id == actor.employee_id,
+            manager_id == Some(actor.employee_id),
+        ),
+    };
+    // no `_` arm, so a new Action must be placed here to compile; give it a test TABLE row too
+    let allowed = match action {
+        ViewDirectory | ViewPersonal | ViewFieldHistory => hr || report || own,
+        DecideLeave => hr || report,
+        // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
+        RevealPay | RevealSensitive | ViewSensitiveFieldHistory => hr || own,
+        ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
+        | DownloadOwnData => own,
+        EditPersonal | EditPay | EditSensitive | RecordLeave | OverrideLeave | EditLeaveDates
+        | ManageSettings | Import | PayrollExport | Invite | Offboard => hr,
+    };
+    if allowed { Ok(()) } else { Err(Denied) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Action::*;
+
+    const ME: Uuid = Uuid::from_u128(1);
+    const BOSS: Uuid = Uuid::from_u128(2);
+    const REPORT: Uuid = Uuid::from_u128(3);
+    const OTHER: Uuid = Uuid::from_u128(4);
+
+    fn employee(id: Uuid, manager_id: Option<Uuid>) -> Target {
+        Target::Employee { id, manager_id }
+    }
+
+    // Columns: who acts on whom. "Manager" is an Employee-role User with one Direct report.
+    const COLUMNS: [&str; 8] = [
+        "HR admin → other",
+        "HR admin → self",
+        "HR admin → own report",
+        "manager → report",
+        "manager → self",
+        "manager → other",
+        "Employee → self",
+        "Employee → other",
+    ];
+
+    fn cases() -> [(Actor, Target); 8] {
+        let hr = || Actor {
+            role: Role::HrAdmin,
+            employee_id: ME,
+        };
+        let emp = || Actor {
+            role: Role::Employee,
+            employee_id: ME,
+        };
+        [
+            (hr(), employee(OTHER, Some(BOSS))),
+            (hr(), employee(ME, Some(BOSS))),
+            (hr(), employee(REPORT, Some(ME))),
+            (emp(), employee(REPORT, Some(ME))),
+            (emp(), employee(ME, Some(BOSS))),
+            (emp(), employee(OTHER, Some(BOSS))),
+            (emp(), employee(ME, None)),
+            (emp(), employee(OTHER, None)),
+        ]
+    }
+
+    /// TRD §3, row by row. Y = allowed, . = denied, in COLUMNS order.
+    const TABLE: &[(Action, &str)] = &[
+        // Directory and job details: all / direct reports / self
+        (ViewDirectory, "YYY YY. Y."),
+        // Personal and emergency details: all, edit / reports, read-only / self: propose edits
+        (ViewPersonal, "YYY YY. Y."),
+        (EditPersonal, "YYY ... .."),
+        (ProposePersonalEdit, ".Y. .Y. Y."),
+        // Pay: reveal, edit / never / self: reveal, read-only
+        (RevealPay, "YYY .Y. Y."),
+        (EditPay, "YYY ... .."),
+        // Bank and ID numbers, sensitive documents: reveal, edit / never / self: reveal, propose edits
+        (RevealSensitive, "YYY .Y. Y."),
+        (EditSensitive, "YYY ... .."),
+        (ProposeSensitiveEdit, ".Y. .Y. Y."),
+        // Leave: all: record, override, edit dates / reports: approve, decline / self: request, cancel
+        (RecordLeave, "YYY ... .."),
+        (OverrideLeave, "YYY ... .."),
+        (EditLeaveDates, "YYY ... .."),
+        (DecideLeave, "YYY Y.. .."),
+        (RequestLeave, ".Y. .Y. Y."),
+        (CancelLeave, ".Y. .Y. Y."),
+        // Field history: all / reports, without pay or sensitive fields / self
+        (ViewFieldHistory, "YYY YY. Y."),
+        (ViewSensitiveFieldHistory, "YYY .Y. Y."),
+        // Settings, import, export, invites, offboarding: HR admin only
+        (ManageSettings, "YYY ... .."),
+        (Import, "YYY ... .."),
+        (PayrollExport, "YYY ... .."),
+        (Invite, "YYY ... .."),
+        (Offboard, "YYY ... .."),
+        // Download own data: everyone, for themselves
+        (DownloadOwnData, ".Y. .Y. Y."),
+    ];
+
+    #[test]
+    fn permission_table() {
+        let mut wrong = Vec::new();
+        for (action, row) in TABLE {
+            let want: Vec<bool> = row
+                .chars()
+                .filter(|c| *c != ' ')
+                .map(|c| c == 'Y')
+                .collect();
+            assert_eq!(
+                want.len(),
+                COLUMNS.len(),
+                "{action:?} row has the wrong width"
+            );
+            for ((actor, target), (column, want)) in cases().iter().zip(COLUMNS.iter().zip(want)) {
+                if authorize(actor, *action, target).is_ok() != want {
+                    wrong.push(format!(
+                        "{action:?}, {column}: want {}",
+                        if want { "allowed" } else { "denied" }
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn company_actions_are_hr_admin_only() {
+        let hr = Actor {
+            role: Role::HrAdmin,
+            employee_id: ME,
+        };
+        let emp = Actor {
+            role: Role::Employee,
+            employee_id: ME,
+        };
+        for action in [ManageSettings, Import, PayrollExport, Invite] {
+            assert_eq!(
+                authorize(&hr, action, &Target::Company),
+                Ok(()),
+                "{action:?}"
+            );
+            assert_eq!(
+                authorize(&emp, action, &Target::Company),
+                Err(Denied),
+                "{action:?}"
+            );
+        }
+        // self and Direct report rights need an Employee target
+        assert_eq!(
+            authorize(&emp, DownloadOwnData, &Target::Company),
+            Err(Denied)
+        );
+    }
+
+    #[test]
+    fn losing_the_last_report_removes_manager_rights() {
+        let me = Actor {
+            role: Role::Employee,
+            employee_id: ME,
+        };
+        assert_eq!(
+            authorize(&me, ViewPersonal, &employee(REPORT, Some(ME))),
+            Ok(())
+        );
+        // the report moves to someone else: nothing stored about me changes
+        assert_eq!(
+            authorize(&me, ViewPersonal, &employee(REPORT, Some(BOSS))),
+            Err(Denied)
+        );
+    }
+}

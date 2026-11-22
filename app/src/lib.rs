@@ -1,3 +1,6 @@
+#[cfg(feature = "ssr")]
+pub mod authorize;
+
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
