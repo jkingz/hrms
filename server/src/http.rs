@@ -1,0 +1,165 @@
+//! Request logging (TRD §14) and security headers (TRD §13) for every response.
+
+use axum::{
+    Router,
+    http::{HeaderName, HeaderValue, Request, header},
+};
+use leptos::{config::Env, prelude::*};
+use tower_http::{
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+    set_header::SetResponseHeaderLayer,
+    trace::{DefaultOnResponse, TraceLayer},
+};
+use tracing::{Level, field::Empty};
+
+const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+/// For responses that aren't pages (health check, files, server functions): nothing may run.
+const STRICT_CSP: &str =
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// One JSON object per line on stdout.
+pub fn init_logs() {
+    tracing_subscriber::fmt()
+        .json()
+        .with_max_level(Level::INFO)
+        .init();
+}
+
+/// Called while rendering a page: allows only the inline scripts carrying this response's nonce
+/// (Leptos adds it to its hydration and streaming scripts).
+pub fn page_csp(options: &LeptosOptions) {
+    let Some(nonce) = leptos::nonce::use_nonce() else {
+        return;
+    };
+    // `cargo leptos watch` reloads the page over a websocket on another port
+    let dev = if options.env == Env::DEV { " ws:" } else { "" };
+    let csp = format!(
+        "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; \
+         connect-src 'self'{dev}; object-src 'none'; base-uri 'none'; form-action 'self'; \
+         frame-ancestors 'none'"
+    );
+    expect_context::<leptos_axum::ResponseOptions>().insert_header(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&csp).expect("ascii"),
+    );
+}
+
+/// Wraps every route. The request span holds ids only: never the query string, headers or
+/// body, which can carry names, emails or Sensitive values.
+pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
+    let headers = [
+        (
+            header::STRICT_TRANSPORT_SECURITY,
+            "max-age=63072000; includeSubDomains",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+    ];
+    let trace = TraceLayer::new_for_http()
+        .make_span_with(|req: &Request<_>| {
+            let id = req
+                .headers()
+                .get(REQUEST_ID)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            // user_id and company_id are recorded by the session code once sign-in exists
+            tracing::info_span!("request", request_id = id, method = %req.method(),
+                path = req.uri().path(), user_id = Empty, company_id = Empty)
+        })
+        .on_request(())
+        .on_failure(()) // the response line already carries the 5xx status
+        .on_response(DefaultOnResponse::new().level(Level::INFO));
+
+    // axum applies the last `.layer` first, so this reads from innermost to outermost
+    let router = headers.into_iter().fold(router, |r, (name, value)| {
+        r.layer(SetResponseHeaderLayer::overriding(
+            name,
+            HeaderValue::from_static(value),
+        ))
+    });
+    router
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(STRICT_CSP),
+        ))
+        .layer(PropagateRequestIdLayer::new(REQUEST_ID))
+        .layer(trace)
+        .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, routing::get};
+    use std::{
+        io::Write,
+        sync::{Arc, Mutex},
+    };
+    use tower::ServiceExt;
+
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn one_json_line_per_request_without_personal_values() {
+        let buf = Buf::default();
+        let writer = buf.clone();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .json()
+                .with_max_level(Level::INFO)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+
+        let app = layers(Router::new().route("/employees", get(|| async { "ok" })));
+        let res = app
+            .oneshot(
+                Request::get("/employees?email=ana%40example.com&name=Ana")
+                    .header(header::COOKIE, "session=secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let h = res.headers();
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(h[header::REFERRER_POLICY], "same-origin");
+        assert!(
+            h[header::STRICT_TRANSPORT_SECURITY]
+                .to_str()
+                .unwrap()
+                .starts_with("max-age=")
+        );
+        assert!(
+            h[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("frame-ancestors 'none'")
+        );
+        let id = h[REQUEST_ID].to_str().unwrap().to_owned();
+
+        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<_> = logs.lines().collect();
+        assert_eq!(lines.len(), 1, "{logs}");
+        assert!(
+            lines[0].contains(&format!(r#""request_id":"{id}""#)),
+            "{logs}"
+        );
+        assert!(lines[0].contains(r#""path":"/employees""#), "{logs}");
+        for secret in ["example.com", "name=", "secret-token"] {
+            assert!(!logs.contains(secret), "{secret} leaked: {logs}");
+        }
+    }
+}

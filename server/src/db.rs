@@ -44,8 +44,7 @@ pub async fn healthz(pool: PgPool) -> (StatusCode, &'static str) {
     match sqlx::query("select 1").execute(&pool).await {
         Ok(_) => (StatusCode::OK, "ok"),
         Err(e) => {
-            // shortcut: plain log line, not tracing JSON (TRD §14); switch with the logging ticket (#2).
-            leptos::logging::error!("healthz: database unavailable: {e}");
+            tracing::error!("healthz: database unavailable: {e}");
             (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
         }
     }

@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
 mod db;
+mod http;
 
 /// Database URLs come from the environment only (TRD §15).
 fn required_env(name: &str) -> String {
@@ -12,6 +13,7 @@ fn required_env(name: &str) -> String {
 
 #[tokio::main]
 async fn main() {
+    http::init_logs();
     if std::env::args().nth(1).as_deref() == Some("migrate") {
         db::migrate(&required_env("OWNER_DATABASE_URL"))
             .await
@@ -27,19 +29,25 @@ async fn main() {
     let leptos_options = conf.leptos_options;
     let routes = generate_route_list(App);
 
+    // every page sets its own CSP, carrying the nonce Leptos puts on its inline scripts
+    let page = |options: LeptosOptions| {
+        http::page_csp(&options);
+        shell(options)
+    };
     let app = Router::new()
         .route("/healthz", get(move || db::healthz(pool.clone())))
         .leptos_routes(&leptos_options, routes, {
             let leptos_options = leptos_options.clone();
-            move || shell(leptos_options.clone())
+            move || page(leptos_options.clone())
         })
-        .fallback(leptos_axum::file_and_error_handler(shell))
+        .fallback(leptos_axum::file_and_error_handler(page))
         .with_state(leptos_options);
+    let app = http::layers(app);
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .expect("bind site-addr");
-    leptos::logging::log!("listening on http://{addr}");
+    tracing::info!("listening on http://{addr}");
     axum::serve(listener, app.into_make_service())
         .await
         .expect("server");

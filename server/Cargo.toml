@@ -10,3 +10,9 @@ leptos_axum.workspace = true
 axum.workspace = true
 tokio.workspace = true
 sqlx.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }
