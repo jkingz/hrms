@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox — B · Stack</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- views: ?state=loading | empty | error -->
+<style>
+  .page{display:grid;grid-template-columns:minmax(0,1fr) var(--size-side-panel);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1376px;align-items:start}
+  .ph{display:flex;align-items:baseline;gap:12px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2)}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .sec + .sec{border-top:1px solid var(--color-line)}
+  .shead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head);padding:0 var(--space-6)}
+  .shead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .shead .m{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .it{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 16px;padding:16px var(--space-6);border-top:1px solid var(--color-line-2);align-items:start}
+  .shead + .it{border-top:0;padding-top:4px}
+  .it .who b{font-weight:600}
+  .it .who p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .it .acts{display:flex;gap:8px;align-items:center}
+  .it .when{font-size:var(--text-xs);color:var(--color-ink-3);margin-right:8px;white-space:nowrap}
+  /* the one filled button follows the item you're on */
+  .it .go{border-color:var(--color-action-line);color:var(--color-action)}
+  .it.cur .go{background:var(--color-action);border-color:var(--color-action);color:#fff}
+  .it.cur .go kbd{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)}
+  .it.cur{background:var(--color-surface-hover)}
+  .ctx{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:8px}
+  .ctx div{min-width:0}
+  .ctx .k{display:block;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3)}
+  .ctx .v{font-weight:500}
+  .diff{grid-column:2/-1;display:flex;align-items:center;gap:8px;margin-top:8px;padding:10px 14px;border-radius:var(--radius-md);background:var(--color-pending-tint);border:1px solid var(--color-pending-line)}
+  .diff .k{font-size:var(--text-sm);color:var(--color-pending);font-weight:600;margin-right:8px}
+  .pinned{margin:var(--space-4) var(--space-6);border:1px solid var(--color-pending-line);background:var(--color-pending-tint);border-radius:var(--radius-md);padding:16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:center}
+  .pinned h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .pinned p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .pinned .flags{grid-column:1/-1;display:flex;gap:24px;flex-wrap:wrap;font-size:var(--text-sm);border-top:1px solid var(--color-pending-line);padding-top:12px}
+  .pinned .flags b{color:var(--color-pending);font-weight:600}
+  .pinned .flags span{color:var(--color-ink-2)}
+  .pinned.cur .go{background:var(--color-action);border-color:var(--color-action);color:#fff}
+  .pinned .go{border-color:var(--color-action-line);color:var(--color-action)}
+  .it.failed{background:var(--color-danger-tint)}
+  .it .err{grid-column:2/-1;margin-top:8px}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+  .card h3{font-size:var(--text-sm);line-height:var(--leading-sm);margin:0 0 8px;color:var(--color-ink-3);font-weight:500}
+  .ev{padding:10px 0;border-top:1px solid var(--color-line-2);display:flex;gap:8px;align-items:baseline}
+  .ev:first-of-type{border-top:0;padding-top:2px}
+  .ev div{flex:1} .ev p{font-weight:500} .ev small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .ev button{font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:none;border:0;cursor:pointer;min-height:24px;padding:0 4px;border-radius:var(--radius-xs)}
+  .none{color:var(--color-ink-3)}
+  .emptyv{padding:48px 24px;text-align:center}
+  .emptyv h2{font-size:var(--text-lg);line-height:var(--leading-lg);margin-bottom:4px}
+  .emptyv p{color:var(--color-ink-2)}
+  @media (max-width:1279px){.page{grid-template-columns:minmax(0,1fr) 288px}}
+  @media (max-width:1099px){.page{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:1fr 1fr;gap:16px}aside .card{margin:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox<span class="badge" data-count>6</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top">
+      <span class="crumb"><b>Inbox</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button>
+    </div>
+
+    <div class="page">
+      <main>
+        <div class="ph"><h1>Inbox</h1><p data-summary>6 things need you, in the order to do them</p></div>
+        <div class="sheet" data-sheet>
+
+          <div class="pinned it-x cur" data-id="pay" tabindex="-1">
+            <div><h2>Payroll export · November</h2><p>Period 1–30 Nov closes in 8 days. Last export: October, by you on 31 Oct</p></div>
+            <a class="btn go" href="#">Open readiness check</a>
+            <div class="flags"><b>2 flags: Ana Petrova and Sam Okafor have no bank account</b><span>3 pay changes</span><span>1 new hire</span><span>1 leaver</span><span>2 days unpaid leave</span><span>1 back-dated</span></div>
+          </div>
+
+          <section class="sec" aria-labelledby="h-block">
+            <div class="shead"><h2 id="h-block">Blocking others</h2><span class="m">1</span></div>
+            <div class="it" data-id="priya" tabindex="-1">
+              <span class="av">PN</span>
+              <div class="who"><b>Priya Nair has no manager, so her leave request came to you</b><p>Annual leave · requested today at 09:14 · <a class="link" href="#">Assign a manager</a></p></div>
+              <div class="acts"><span class="when">2h</span><button class="btn">Decline…</button><button class="btn go">Approve <kbd>A</kbd></button></div>
+              <div class="ctx"><div><span class="k">Dates</span><span class="v">Mon 8 – Fri 12 Dec, 5 days</span></div><div><span class="k">Annual balance</span><span class="v">14 → 9 days</span></div><div><span class="k">Design team</span><span class="v">No one else off</span></div><div><span class="k">Note</span><span class="v" style="font-weight:400">"Family visit."</span></div></div>
+            </div>
+          </section>
+
+          <section class="sec" aria-labelledby="h-appr">
+            <div class="shead"><h2 id="h-appr">Approvals</h2><span class="m">2</span></div>
+            <div class="it" data-id="phone" tabindex="-1">
+              <span class="av">MO</span>
+              <div class="who"><b>Marisol Ortega changed her mobile number</b><p>Operations · submitted Thu 20 Nov</p></div>
+              <div class="acts"><span class="when">2 days</span><button class="btn">Reject…</button><button class="btn go">Approve <kbd>A</kbd></button></div>
+              <div class="diff" role="group" aria-label="Change to mobile phone"><span class="k">Mobile phone</span><span class="was">+1 415 555 0182</span><span class="arrow" aria-label="changed to">→</span><span class="now">+1 415 555 0247</span></div>
+              <p class="err" data-err hidden role="alert">Couldn't approve: the connection dropped. Nothing was changed. Select Approve to try again.</p>
+            </div>
+            <div class="it" data-id="ana" tabindex="-1">
+              <span class="av">AP</span>
+              <div class="who"><b>Ana Petrova completed her profile</b><p>Customer Support · started 17 Nov · submitted Fri 21 Nov</p></div>
+              <div class="acts"><span class="when">Yesterday</span><a class="btn go" href="#">Review submission</a></div>
+              <div class="ctx"><div><span class="k">Submitted</span><span class="v">9 fields, 2 documents</span></div><div><span class="k">Still missing</span><span class="v" style="color:var(--color-pending)">Bank account</span></div><div><span class="k">Documents</span><span class="v">Passport, signed contract</span></div></div>
+            </div>
+          </section>
+
+          <section class="sec" aria-labelledby="h-rem">
+            <div class="shead"><h2 id="h-rem">Reminders</h2><span class="m">2</span></div>
+            <div class="it" data-id="permit" tabindex="-1">
+              <span class="av">MO</span>
+              <div class="who"><b>Marisol Ortega's work permit expires on 15 Jan 2026</b><p>In 54 days. No renewal uploaded</p></div>
+              <div class="acts"><button class="btn go">Request renewal</button></div>
+            </div>
+            <div class="it" data-id="kevin" tabindex="-1">
+              <span class="av sys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></span>
+              <div class="who"><b>Kevin Walsh's record will be deleted on 4 Dec</b><p>Left 4 Dec 2018. The 7-year retention period ends in 12 days</p></div>
+              <div class="acts"><button class="btn">Download record</button><button class="btn go">OK</button></div>
+            </div>
+          </section>
+
+          <div class="emptyv" data-emptyv hidden><h2>You're up to date</h2><p>Nothing needs you right now. Next up: Ben Hart's last day on Fri 28 Nov.</p></div>
+        </div>
+      </main>
+
+      <aside>
+        <div class="card">
+          <h3>Done today</h3>
+          <div data-done><p class="none" data-none>Nothing yet. What you approve or send shows here, with Undo for 10 minutes.</p></div>
+        </div>
+        <div class="card">
+          <h3>Coming up</h3>
+          <div class="ev"><div><p>Ben Hart's last working day</p><small>Fri 28 Nov. Final pay goes in the November export</small></div></div>
+          <div class="ev"><div><p>Thanksgiving, company holiday</p><small>Thu 27 Nov. 4 people already off on Fri 28</small></div></div>
+          <div class="ev"><div><p>Leo Brandt starts</p><small>Mon 1 Dec. Profile invite not sent yet</small></div></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<script>
+const q=new URLSearchParams(location.search), state=q.get('state');
+const DONE={pay:'Opened the readiness check',priya:'Approved Priya\'s leave, 8–12 Dec',phone:'Approved Marisol\'s new mobile',permit:'Asked Marisol for a renewal',kevin:'Noted Kevin\'s deletion on 4 Dec'};
+const rows=()=>[...document.querySelectorAll('[data-id]:not([hidden])')];
+let cur=document.querySelector('[data-id="pay"]');
+function setCur(el){if(!el)return;cur&&cur.classList.remove('cur');cur=el;el.classList.add('cur')}
+function sync(){
+  document.querySelectorAll('.sec').forEach(s=>{const n=s.querySelectorAll('.it:not([hidden])').length;s.hidden=!n;s.querySelector('.m').textContent=n});
+  const n=rows().length;document.querySelector('[data-count]').textContent=n;
+  document.querySelector('[data-summary]').textContent=n?`${n} thing${n>1?'s':''} need you, in the order to do them`:'';
+  document.querySelector('[data-emptyv]').hidden=!!n;
+}
+document.addEventListener('mouseover',e=>{const r=e.target.closest('[data-id]');if(r)setCur(r)});
+document.addEventListener('focusin',e=>{const r=e.target.closest('[data-id]');if(r)setCur(r)});
+document.querySelector('[data-sheet]').addEventListener('click',e=>{
+  const b=e.target.closest('.go');if(!b||b.tagName==='A')return;
+  const r=b.closest('[data-id]');
+  if(state==='error'&&r.dataset.id==='phone')return;
+  const next=rows()[rows().indexOf(r)+1];
+  r.hidden=true;sync();setCur(next);next&&next.focus();
+  const list=document.querySelector('[data-done]');document.querySelector('[data-none]').hidden=true;
+  const ev=document.createElement('div');ev.className='ev';ev.innerHTML=`<div><p>${DONE[r.dataset.id]}</p><small>Just now</small></div><button>Undo</button>`;
+  ev.querySelector('button').onclick=()=>{r.hidden=false;ev.remove();if(!list.querySelector('.ev'))document.querySelector('[data-none]').hidden=false;sync();setCur(r);r.focus()};
+  list.prepend(ev);
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Tab')document.body.classList.add('kb');
+  if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey)return;
+  const r=rows(),i=r.indexOf(cur);
+  if(e.key==='j'&&r[i+1]){setCur(r[i+1]);r[i+1].focus()}
+  if(e.key==='k'&&r[i-1]){setCur(r[i-1]);r[i-1].focus()}
+  if(e.key==='a'&&cur){const b=cur.querySelector('.go');b&&b.textContent.startsWith('Approve')&&b.click()}
+});
+document.addEventListener('mousedown',()=>document.body.classList.remove('kb'));
+
+if(state==='empty'){rows().forEach(r=>r.hidden=true);sync()}
+if(state==='error'){const r=document.querySelector('[data-id="phone"]');r.classList.add('failed');r.querySelector('[data-err]').hidden=false;setCur(r)}
+if(state==='loading'){
+  const s=document.querySelector('[data-sheet]');s.setAttribute('aria-busy','true');
+  s.innerHTML=Array.from({length:4},()=>`<div class="it"><span class="sk" style="width:32px;height:32px;border-radius:8px"></span><div><span class="sk" style="width:320px;margin:4px 0 8px"></span><span class="sk" style="width:180px"></span></div><span class="sk" style="width:120px;height:32px"></span></div>`).join('');
+  document.querySelector('[data-summary]').innerHTML='<span class="sk" style="width:220px"></span>';
+}
+</script>
+</body>
+</html>

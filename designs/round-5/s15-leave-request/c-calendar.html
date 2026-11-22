@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave request — C · On the calendar</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../calendar.css">
+<!-- C · On the calendar: the request opens in a side panel over the team calendar, so overlaps are seen in the whole month.
+     views: ?state=override | approved | error -->
+<style>
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:calc(100vh - var(--size-topbar))}
+  .calp{overflow:auto;padding:var(--space-6)}
+  .calp h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:12px}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:auto}
+  .cal{min-width:860px;grid-template-columns:140px repeat(31,minmax(23px,1fr))}
+  .side{background:var(--color-surface);border-left:1px solid var(--color-line);display:flex;flex-direction:column;min-height:0}
+  .shead{padding:20px;border-bottom:1px solid var(--color-line);display:flex;gap:12px;align-items:flex-start}
+  .shead .av{width:40px;height:40px;font-size:14px}
+  .shead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .shead p{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .x{margin-left:auto;width:32px;height:32px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);cursor:pointer;display:grid;place-items:center;color:var(--color-ink-2);flex:none}
+  .sbody{flex:1;overflow:auto;padding:16px 20px;display:grid;gap:18px;align-content:start}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .facts .k{display:block;font-size:var(--text-sm);color:var(--color-ink-3)} .facts .v{font-weight:600}
+  .sfoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:16px 20px;border-top:1px solid var(--color-line)}
+  .sfoot .err{flex-basis:100%}
+  @media (max-width:1279px){.wrap{grid-template-columns:minmax(0,1fr) 380px}}
+</style>
+</head>
+<body>
+<div class="app" data-app="leave" data-crumb="Leave / <b>Calendar</b>" data-badge="6">
+  <div>
+    <div class="wrap">
+      <section class="calp"><h1>December 2025</h1><div class="sheet"><div class="cal" role="grid" aria-label="Leave in December 2025" data-cal></div></div></section>
+      <aside class="side" aria-labelledby="sh" data-side></aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="../leave-data.js"></script>
+<script src="req.js"></script>
+<script>
+document.querySelector('[data-cal]').innerHTML=calendarHTML(TEAM,'tom');
+document.querySelector('[data-side]').innerHTML=`<div class="shead"><span class="av" aria-hidden="true">TB</span><div><h2 id="sh">Tom Becker · ${DATES}</h2><p>${REQ.type} · requested ${REQ.requested}</p></div><button class="x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+ <div class="sbody">${waiting()}
+  <div class="facts"><div><span class="k">Working days</span><span class="v">${days}</span></div><div><span class="k">Overlaps</span><span class="v" style="color:var(--color-pending)">${OV?'Sam, 17 Dec':'Sam, 17–18 Dec'}</span></div></div>
+  ${balance()}${OV?overrideForm():''}
+  <div><p class="h3">Note from Tom</p><p style="color:var(--color-ink-2)">${REQ.note}</p></div>
+  <div><p class="h3">History</p>${history()}</div></div>
+ <div class="sfoot">${errLine()}${actions()}</div>`;
+// the selected request is scrolled into the middle of the calendar when the month is wider than the space
+const sb=document.querySelector('.bar.sel'), sc=document.querySelector('.calp .sheet');
+sc.scrollLeft=sb.offsetLeft-sc.clientWidth/2+sb.offsetWidth/2;
+</script>
+</body>
+</html>

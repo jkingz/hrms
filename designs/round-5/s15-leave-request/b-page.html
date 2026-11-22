@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave request — B · Page</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- B · Page: one request, laid out like the profile — a sheet with the decision, a side panel with history and this year's leave.
+     views: ?state=override | approved | error -->
+<style>
+  .head{background:var(--color-surface);padding:20px 24px;border-bottom:1px solid var(--color-line);display:flex;gap:16px;align-items:center}
+  .head .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .head h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;display:flex;gap:8px;align-items:center}
+  .head p{color:var(--color-ink-2)}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) var(--size-side-panel);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1240px;align-items:start}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:20px 24px} .grp + .grp{border-top:1px solid var(--color-line)}
+  .grp h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600;margin-bottom:12px}
+  .big{display:flex;gap:40px;align-items:flex-end;flex-wrap:wrap}
+  .big .k{display:block;font-size:var(--text-sm);color:var(--color-ink-3)} .big .v{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .big small{display:block;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .big .bal{flex:1;min-width:240px}
+  .dec{display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line)}
+  .dec .meta,.dec .err{margin-right:auto;font-size:var(--text-sm)}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+  .card h2{font-size:var(--text-sm);line-height:var(--leading-sm);margin:0 0 8px;color:var(--color-ink-3);font-weight:500}
+  .yr{padding:8px 0;border-top:1px solid var(--color-line-2);font-size:var(--text-sm)} .yr:first-of-type{border-top:0;padding-top:0}
+  .yr b{font-weight:500} .yr small{display:block;color:var(--color-ink-3);font-size:var(--text-xs)}
+  @media (max-width:1099px){.body{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app" data-app="leave" data-crumb="Leave / <b>Tom Becker, 15–19 Dec</b>" data-badge="6">
+  <div>
+    <header class="head"><span class="av" aria-hidden="true">TB</span><div><h1 data-h></h1><p data-sub></p></div></header>
+    <div class="body">
+      <main class="sheet" data-sheet></main>
+      <aside>
+        <div class="card"><h2>History</h2><div data-hist></div></div>
+        <div class="card"><h2>Tom's leave this year</h2><div data-yr></div></div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="../leave-data.js"></script>
+<script src="req.js"></script>
+<script>
+document.querySelector('[data-h]').innerHTML=`Tom Becker · ${REQ.type} <span class="chip ${AP?'ok':'pending'}">${AP?'Approved':'Waiting for Daniel Kim'}</span>`;
+document.querySelector('[data-sub]').textContent=`${REQ.title} · ${REQ.dept} · reports to ${REQ.mgr} · requested ${REQ.requested}`;
+document.querySelector('[data-hist]').innerHTML=history();
+document.querySelector('[data-yr]').innerHTML=REQ.thisYear.map(([a,b])=>`<div class="yr"><b>${a}</b><small>${b}</small></div>`).join('');
+document.querySelector('[data-sheet]').innerHTML=`<section class="grp">${waiting()}<div class="big" style="margin-top:16px"><div><span class="k">Dates</span><span class="v">${DATES}</span><small>No holidays in range</small></div><div><span class="k">Working days</span><span class="v">${days}</span></div>${balance()}</div>
+  ${OV?`<div style="margin-top:16px">${overrideForm()}</div>`:''}</section>
+ <section class="grp"><h2>Daniel Kim's team that week</h2>${week()}<p class="ovl">${OV?'Shortened, so only Wed 17 overlaps with Sam':REQ.overlap}</p></section>
+ <section class="grp"><h2>Note from Tom</h2><p style="color:var(--color-ink-2)">${REQ.note}</p></section>
+ <div class="dec">${errLine()||`<span class="meta">${AP?'Logged in Tom\'s leave history':'Tom and Daniel are notified of your decision'}</span>`}${actions()}</div>`;
+</script>
+</body>
+</html>

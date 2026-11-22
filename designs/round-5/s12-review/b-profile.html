@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review submission — B · On her profile</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- B · On her profile: the submission is reviewed where it will live. New values sit in the profile's sections as pending changes.
+     views: ?state=returning | error | done -->
+<style>
+  .head{background:var(--color-surface);padding:20px 24px 0;border-bottom:1px solid var(--color-line)}
+  .idrow{display:flex;gap:16px;align-items:center}
+  .idrow .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .idrow h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;display:flex;gap:8px;align-items:center}
+  .idrow p{color:var(--color-ink-2)}
+  .complete{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:var(--text-sm);color:var(--color-ink-2)}
+  .meter{width:96px;height:6px;border-radius:6px;background:var(--color-line-2);overflow:hidden}
+  .meter span{display:block;height:100%;background:var(--color-ok)}
+  .tabs{display:flex;gap:20px;margin-top:20px}
+  .tabs a{padding:0 0 12px;color:var(--color-ink-3);text-decoration:none;font-weight:500;border-bottom:2px solid transparent}
+  .tabs a[aria-current]{color:var(--color-ink);border-bottom-color:var(--color-ink)}
+  .tabs .n{font-size:var(--text-xs);color:var(--color-pending);font-weight:600;margin-left:4px}
+  .sub{display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--color-pending-tint);border-bottom:1px solid var(--color-pending-line)}
+  .sub p{color:var(--color-ink-2)} .sub b{color:var(--color-pending);font-weight:600}
+  .sub .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) var(--size-side-panel);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1376px;align-items:start}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:0 var(--space-6) 12px}
+  .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head)}
+  .ghead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ghead .meta{font-size:var(--text-sm)} .warn{color:var(--color-pending);font-weight:500}
+  .diff{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr) auto;gap:16px;align-items:center;padding:10px 16px;margin:0 -16px 6px;border-radius:var(--radius-md);background:var(--color-pending-tint);border:1px solid var(--color-pending-line)}
+  .diff .k{font-size:var(--text-sm);color:var(--color-pending);font-weight:600}
+  .diff .v{font-weight:600;overflow-wrap:anywhere}
+  .diff .v small{display:block;font-weight:400;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3)}
+  .diff .was{font-weight:400;margin-right:6px}
+  .diff.ret{background:var(--color-surface);border-style:dashed}
+  .diff.ret .v{text-decoration:line-through;text-decoration-color:#A3ACBA;color:var(--color-ink-3);font-weight:500}
+  .noteb{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:var(--text-sm);font-weight:500;color:var(--color-ink-2)}
+  .noteb textarea{font:inherit;font-weight:400;color:var(--color-ink);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:8px 10px;min-height:56px}
+  .f{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .f .k{font-size:var(--text-sm);color:var(--color-ink-3)} .f .v{font-weight:500} .missing{color:var(--color-pending);font-weight:500}
+  .mask{letter-spacing:.14em;color:var(--color-ink-2)}
+  .reveal{font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:var(--color-surface);border:1px solid var(--color-action-line);border-radius:var(--radius-sm);min-height:28px;padding:0 10px;margin-left:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .doc{display:inline-flex;gap:6px;align-items:center;color:var(--color-action);text-decoration:none}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+  .card h2{font-size:var(--text-sm);line-height:var(--leading-sm);margin:0 0 8px;color:var(--color-ink-3);font-weight:500}
+  .ev{padding:8px 0;border-top:1px solid var(--color-line-2)} .ev:first-of-type{border-top:0;padding-top:0}
+  .ev p{font-weight:500} .ev small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .err{color:var(--color-danger);font-size:var(--text-sm);font-weight:500}
+  .done{padding:24px}
+  .done h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:6px}
+  .done p{color:var(--color-ink-2);max-width:560px}
+  .done .acts{display:flex;gap:8px;margin-top:16px}
+  @media (max-width:1279px){.body{grid-template-columns:minmax(0,1fr) 288px}}
+  @media (max-width:1099px){.body{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="Inbox / <b>Ana Petrova</b>" data-badge="6">
+  <div>
+    <header class="head"><div class="idrow"><span class="av" aria-hidden="true">AP</span><div>
+      <h1>Ana Petrova <span class="chip pending" data-chip>Incomplete</span></h1><p>Support Specialist · Customer Support · Reports to Sam Okafor · Since 17 Nov 2025</p>
+      <div class="complete"><span class="meter" role="progressbar" aria-label="Profile completeness" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><span data-meter style="width:40%"></span></span><span data-ctext>Profile 40% complete. Approving this takes it to 92%</span></div></div></div>
+      <nav class="tabs" aria-label="Profile sections"><a href="#" aria-current="page">Overview</a><a href="#">Job</a><a href="#">Pay</a><a href="#">Personal<span class="n">4</span></a><a href="#">Bank and ID<span class="n">1</span></a><a href="#">Emergency<span class="n">2</span></a><a href="#">Documents<span class="n">2</span></a><a href="#">History</a></nav>
+    </header>
+    <div class="sub" data-sub></div>
+    <div class="body">
+      <div class="sheet" data-sheet></div>
+      <aside>
+        <div class="card"><h2>About this submission</h2><div class="ev"><p>9 new fields, 2 documents</p><small>${SUBMITTED}</small></div><div class="ev"><p>Nothing replaces existing data</p><small>Every field was empty before, so there's nothing to compare against</small></div></div>
+        <div class="card"><h2>Recent changes</h2><div class="ev"><p>Profile submitted</p><small>Ana, 21 Nov</small></div><div class="ev"><p>Password set</p><small>Ana, 17 Nov</small></div><div class="ev"><p>Invite link copied</p><small>Jordan Lee, 14 Nov</small></div><div class="ev"><p>Record created</p><small>Jordan Lee, 14 Nov</small></div></div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="review.js"></script>
+<script>
+document.querySelector('aside .ev small').textContent=SUBMITTED;
+const sheet=document.querySelector('[data-sheet]'), sub=document.querySelector('[data-sub]');
+function render(){
+  if(STATE==='done'){sub.hidden=true;sheet.innerHTML=DONE_HTML;const c=document.querySelector('[data-chip]');c.className='chip ok';c.textContent='Active';document.querySelector('[data-meter]').style.width='92%';document.querySelector('[data-ctext]').innerHTML='Profile 92% complete. <span class="missing">Bank account missing</span>';document.querySelectorAll('.tabs .n').forEach(n=>n.remove());return}
+  sub.innerHTML=`<p><b>Ana completed her profile.</b> ${FIELDS.length} new values are marked below. Approve them all, or return any with a note.</p><div class="acts">${STATE==='error'?`<span class="err" role="alert">${ERRMSG}</span>`:''}<button class="btn pri">${approveLabel()} <kbd>A</kbd></button></div>`;
+  const secs=[...new Set(FIELDS.map(f=>f[1]))];
+  sheet.innerHTML=secs.map(s=>{const fs=FIELDS.filter(f=>f[1]===s);const n=fs.filter(f=>!RETURNED.has(f[0])).length;
+    return `<section class="grp"><div class="ghead"><h2>${s==='ID'?'Bank and ID':s}</h2><span class="meta warn">${fs.length} new to review</span></div>
+    ${fs.map(f=>{const r=RETURNED.has(f[0]);return `<div class="diff ${r?'ret':''}" role="group" aria-label="New ${f[2]}"><span class="k">${f[2]}</span><span class="v"><span class="was">${r?'Returned:':'Empty →'}</span>${value(f)}${f[5]&&f[5].sub?`<small>${f[5].sub}</small>`:''}</span><button class="btn sm" data-ret="${f[0]}">${r?'Keep':'Return…'}</button>
+      ${r?`<label class="noteb">Note to Ana<textarea placeholder="Say what's wrong and what to send instead">${STATE==='returning'?RET_NOTE:''}</textarea></label>`:''}</div>`}).join('')}
+    ${s==='ID'?'<div class="f"><span class="k">Bank account</span><span class="v missing">Not added yet. A payroll flag until Ana adds it</span></div>':''}</section>`}).join('');
+}
+sheet.addEventListener('click',e=>{const b=e.target.closest('[data-ret]');if(!b)return;const id=b.dataset.ret;RETURNED.has(id)?RETURNED.delete(id):RETURNED.add(id);render();if(RETURNED.has(id))sheet.querySelector(`[data-ret="${id}"]`).closest('.diff').querySelector('textarea').focus()});
+render();
+</script>
+</body>
+</html>

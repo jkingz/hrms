@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave request — A · Split</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../queue.css">
+<!-- A · Split: Leave › Requests as a queue, the request in the decision pane (same split as the Inbox).
+     views: ?state=override | approved | error -->
+<style>
+  .qhead h1{font-size:var(--text-xl);line-height:var(--leading-xl)}
+  .tabs{display:flex;gap:6px;margin-top:12px}
+  .tabs button{font:inherit;font-size:var(--text-sm);font-weight:500;min-height:28px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink-2);cursor:pointer}
+  .tabs [aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:#fff}
+  .qi{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;padding:12px 20px;border-top:1px solid var(--color-line-2);text-decoration:none;color:inherit}
+  .qi:first-child{border-top:0}
+  .qi:hover{background:var(--color-surface-hover)}
+  .qi[aria-current]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .qi b{font-weight:500;display:block} .qi .s{color:var(--color-ink-2);font-size:var(--text-sm);display:block} .qi .w{font-size:var(--text-xs);color:var(--color-ink-3);text-align:right}
+  .chead{display:flex;gap:12px;align-items:flex-start}
+  .chead .av{width:40px;height:40px;font-size:14px}
+  .chead .chip{margin-left:auto}
+  .cbody{padding:20px 24px;display:grid;gap:20px}
+  .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .facts .k{display:block;font-size:var(--text-sm);color:var(--color-ink-3)} .facts .v{font-weight:600;font-size:var(--text-lg);line-height:var(--leading-lg)}
+  .facts small{display:block;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px}
+  .bar .err{margin-right:auto}
+</style>
+</head>
+<body>
+<div class="app" data-app="leave" data-crumb="Leave / <b>Requests</b>" data-badge="6">
+  <div>
+    <div class="body">
+      <section class="queue" aria-label="Leave requests"><div class="qhead"><h1>Requests</h1><div class="tabs" role="group" aria-label="Show"><button aria-pressed="true">Waiting 3</button><button aria-pressed="false">Upcoming 6</button><button aria-pressed="false">Past</button></div></div>
+        <div>
+          <a class="qi" href="#"><span class="av">PN</span><span><b>Priya Nair · 8–12 Dec</b><span class="s">Annual, 5 days · waiting for you (no manager)</span></span><span class="w">2h</span></a>
+          <a class="qi" href="#" aria-current="true"><span class="av">TB</span><span><b>Tom Becker · 15–19 Dec</b><span class="s">Annual, 5 days · waiting for Daniel Kim</span></span><span class="w">Today</span></a>
+          <a class="qi" href="#"><span class="av">OH</span><span><b>Omar Haddad · 29–31 Dec</b><span class="s">Annual, 3 days · waiting for Lina Cho</span></span><span class="w">Yesterday</span></a>
+        </div></section>
+      <main class="pane"><article class="card" data-card></article></main>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="../leave-data.js"></script>
+<script src="req.js"></script>
+<script>
+document.querySelector('[data-card]').innerHTML=`<div class="chead"><span class="av">TB</span><div><div class="k">${REQ.type} · requested ${REQ.requested}</div><h2>Tom Becker wants ${DATES} off</h2><p>${REQ.title} · ${REQ.dept} · reports to ${REQ.mgr}</p></div><span class="chip ${AP?'ok':'pending'}">${AP?'Approved':'Waiting for Daniel'}</span></div>
+ <div class="cbody">${waiting()}
+  <div class="facts"><div><span class="k">Dates</span><span class="v">${DATES}</span><small>No holidays in range</small></div><div><span class="k">Working days</span><span class="v">${days}</span></div><div>${balance()}</div></div>
+  ${OV?overrideForm():''}
+  <div class="cols"><div><p class="h3">Daniel Kim's team that week</p>${week()}<p class="ovl">${OV?'Shortened, so only Wed 17 overlaps with Sam':REQ.overlap}</p></div>
+   <div><p class="h3">History</p>${history()}<p class="h3" style="margin-top:8px">Note from Tom</p><p style="color:var(--color-ink-2)">${REQ.note}</p></div></div></div>
+ <div class="bar">${errLine()||`<span class="meta">${AP?'Logged in Tom\'s leave history':'Tom and Daniel are notified of your decision'}</span>`}${actions()}</div>`;
+</script>
+</body>
+</html>

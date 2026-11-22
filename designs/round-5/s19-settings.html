@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- S19, supporting. Settings with a section list; the setup forms (S4) and export columns (S17) reappear here.
+     Shown: Users and roles, the one section not designed elsewhere. views: default · ?state=saved -->
+<style>
+  .page{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1240px;align-items:start}
+  .side h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:12px}
+  .side a{display:block;padding:8px 10px;margin:0 -10px;border-radius:var(--radius-sm);color:var(--color-ink-2);text-decoration:none;font-weight:500}
+  .side a:hover{background:var(--color-surface)}
+  .side a[aria-current]{background:var(--color-surface);color:var(--color-ink);box-shadow:inset 0 0 0 1px var(--color-line)}
+  .side hr{border:0;border-top:1px solid var(--color-line);margin:8px 0}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .shead{padding:20px 24px;border-bottom:1px solid var(--color-line)}
+  .shead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .shead p{color:var(--color-ink-2);margin-top:2px}
+  .roles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 24px}
+  .role{border:1px solid var(--color-line);border-radius:var(--radius-md);padding:12px 14px}
+  .role b{font-weight:600;display:block} .role p{color:var(--color-ink-3);font-size:var(--text-sm)}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:10px 24px;border-top:1px solid var(--color-line);border-bottom:1px solid var(--color-line)}
+  td{padding:10px 24px;border-top:1px solid var(--color-line-2);vertical-align:middle}
+  tbody tr:first-child td{border-top:0}
+  .who{display:flex;gap:10px;align-items:center} .who b{font-weight:500;display:block} .who small{color:var(--color-ink-3);font-size:var(--text-xs)}
+  select{font:inherit;height:var(--size-control);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;background:var(--color-surface);color:var(--color-ink)}
+  .auto{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .bar{display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line)}
+  .bar .meta{margin-right:auto;font-size:var(--text-sm)}
+  .okn{color:var(--color-ok);font-weight:500;font-size:var(--text-sm);margin-right:auto}
+</style>
+</head>
+<body>
+<div class="app" data-app="settings" data-crumb="Settings / <b>Users and roles</b>" data-badge="6">
+  <div><div class="page">
+    <nav class="side" aria-label="Settings"><h1>Settings</h1>
+      <a href="s4-setup-steps.html">Company and formats</a><a href="s4-setup-steps.html?step=leave">Leave policy</a><a href="s4-setup-steps.html?step=holidays">Holidays</a>
+      <a href="#" aria-current="page">Users and roles</a><a href="#">Data retention</a><hr><a href="s20-access-log.html">Access log</a><a href="s17-column-mapping.html">Export columns</a></nav>
+    <main class="sheet" data-main></main>
+  </div></div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const saved=new URLSearchParams(location.search).get('state')==='saved';
+const U=[['Jordan Lee','jordan@brightwell.co','HR admin','You'],['Daniel Kim','daniel@brightwell.co','Employee','Manager of 4 people'],['Lina Cho','lina@brightwell.co','Employee','Manager of 3 people'],['Sam Okafor','sam@brightwell.co','Employee','Manager of 2 people'],['Marisol Ortega','marisol@brightwell.co','Employee',''],['Priya Nair','priya@brightwell.co',saved?'HR admin':'Employee','Manager of 1 person']];
+document.querySelector('[data-main]').innerHTML=`<div class="shead"><h2>Users and roles</h2><p>Everyone with a login is an employee. Managers are set by who reports to whom, so you don't choose them here.</p></div>
+ <div class="roles"><div class="role"><b>HR admin</b><p>Sees and edits everything, including pay, bank and ID. Every reveal is logged</p></div><div class="role"><b>Manager</b><p>Approves leave for their reports and sees their profiles, without pay, bank or ID</p></div><div class="role"><b>Employee</b><p>Requests leave and keeps their own details up to date. HR approves changes</p></div></div>
+ <table><thead><tr><th>Person</th><th>Role</th><th>Manages</th></tr></thead><tbody>
+ ${U.map(([n,e,r,m])=>`<tr><td><div class="who"><span class="av" aria-hidden="true">${n.split(' ').map(x=>x[0]).join('')}</span><span><b>${n}</b><small>${e}</small></span></div></td>
+  <td>${m==='You'?'<span class="auto">HR admin · you can\'t remove your own access</span>':`<select aria-label="Role for ${n}"><option ${r==='Employee'?'selected':''}>Employee</option><option ${r==='HR admin'?'selected':''}>HR admin</option></select>`}</td>
+  <td class="auto">${m&&m!=='You'?m:'—'}</td></tr>`).join('')}</tbody></table>
+ <div class="bar">${saved?'<span class="okn" role="status">Saved. Priya Nair is now an HR admin. Logged in the access log</span>':'<span class="meta">Showing 6 of 43 · <a class="link" href="#">Show everyone</a></span>'}<button class="btn">Cancel</button><button class="btn pri">Save roles</button></div>`;
+</script>
+</body>
+</html>

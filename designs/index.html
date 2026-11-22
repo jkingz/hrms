@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HRMS UI canvas</title>
+<style>
+  body{margin:0;padding:32px;background:#E4E6EA;font:15px/1.4 system-ui,sans-serif;color:#1C2433}
+  h1{font-size:20px;margin:0 0 24px}
+  h2{font-size:16px;margin:0 0 12px}
+  .row{display:flex;gap:24px;margin-bottom:40px;flex-wrap:wrap}
+  figure{margin:0}
+  figcaption{font-weight:600;margin-bottom:8px}
+  figcaption a{color:inherit}
+  .frame{width:504px;height:315px;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px #C8CCD3;background:#fff}
+  /* shortcut: artboards are 1440×900 iframes scaled to 35%; open the file for full size */
+  .frame.phone{width:188px;height:406px}
+  .frame.phone iframe{width:375px;height:812px;transform:scale(.5)}
+  iframe{width:1440px;height:900px;border:0;transform:scale(.35);transform-origin:0 0}
+</style>
+</head>
+<body>
+<h1>HRMS · Employee profile (hero)</h1>
+<h2>Round 1 · Directions</h2>
+<div class="row">
+  <figure><figcaption><a href="round-1/a-dossier.html">A · Dossier</a></figcaption><div class="frame"><iframe src="round-1/a-dossier.html" title="A · Dossier" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-1/b-workbench.html">B · Workbench · picked</a></figcaption><div class="frame"><iframe src="round-1/b-workbench.html" title="B · Workbench" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-1/c-veil.html">C · Veil</a></figcaption><div class="frame"><iframe src="round-1/c-veil.html" title="C · Veil" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>Round 2 · Variations of B · Workbench</h2>
+<div class="row">
+  <figure><figcaption><a href="round-2/b1-hierarchy.html">B1 · Hierarchy</a></figcaption><div class="frame"><iframe src="round-2/b1-hierarchy.html" title="B1 · Hierarchy" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-2/b2-signature.html">B2 · Signature · inspector picked</a></figcaption><div class="frame"><iframe src="round-2/b2-signature.html" title="B2 · Signature" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-2/b3-craft.html">B3 · Craft · picked</a></figcaption><div class="frame"><iframe src="round-2/b3-craft.html" title="B3 · Craft" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>Round 3 · Critique fixed (all 10 applied)</h2>
+<div class="row">
+  <figure><figcaption><a href="round-3/winner.html#salary">Winner · field history open</a></figcaption><div class="frame"><iframe src="round-3/winner.html#salary" title="Winner · field history open" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?from=inbox">Arrived from Inbox</a></figcaption><div class="frame"><iframe src="round-3/winner.html?from=inbox" title="Arrived from Inbox" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?role=manager">Manager view</a></figcaption><div class="frame"><iframe src="round-3/winner.html?role=manager" title="Manager view" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?state=loading">Loading</a></figcaption><div class="frame"><iframe src="round-3/winner.html?state=loading" title="Loading" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?state=error">Approve failed</a></figcaption><div class="frame"><iframe src="round-3/winner.html?state=error" title="Approve failed" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?state=conflict">Editing with conflict</a></figcaption><div class="frame"><iframe src="round-3/winner.html?state=conflict" title="Editing with conflict" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?state=incomplete">Incomplete profile</a></figcaption><div class="frame"><iframe src="round-3/winner.html?state=incomplete" title="Incomplete profile" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html?state=archived">Archived, read-only</a></figcaption><div class="frame"><iframe src="round-3/winner.html?state=archived" title="Archived, read-only" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-3/winner.html#title">Field with no changes</a></figcaption><div class="frame"><iframe src="round-3/winner.html#title" title="Field with no changes" tabindex="-1"></iframe></div></figure>
+</div>
+<h1 style="margin-top:16px">Round 5 · Roll out</h1>
+<h2>S7 Inbox · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s7-inbox/a-split.html">A · Split · picked</a></figcaption><div class="frame"><iframe src="round-5/s7-inbox/a-split.html" title="A · Split" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s7-inbox/b-stack.html">B · Stack</a></figcaption><div class="frame"><iframe src="round-5/s7-inbox/b-stack.html" title="B · Stack" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s7-inbox/c-focus.html">C · Focus</a></figcaption><div class="frame"><iframe src="round-5/s7-inbox/c-focus.html" title="C · Focus" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S1 Sign up / Sign in · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s1-sign-up.html">Sign up</a></figcaption><div class="frame"><iframe src="round-5/s1-sign-up.html" title="Sign up" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s1-sign-up.html?state=error">Email already in use</a></figcaption><div class="frame"><iframe src="round-5/s1-sign-up.html?state=error" title="Email already in use" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s1-sign-up.html?mode=signin">Sign in</a></figcaption><div class="frame"><iframe src="round-5/s1-sign-up.html?mode=signin" title="Sign in" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S2 Accept invite (phone) · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s2-accept-invite.html">Set password</a></figcaption><div class="frame phone"><iframe src="round-5/s2-accept-invite.html" title="Set password" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s2-accept-invite.html?state=error">Error</a></figcaption><div class="frame phone"><iframe src="round-5/s2-accept-invite.html?state=error" title="Error" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s2-accept-invite.html?state=expired">Link expired</a></figcaption><div class="frame phone"><iframe src="round-5/s2-accept-invite.html?state=expired" title="Link expired" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S3 Setup checklist · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s3-setup/a-queue.html">A · Queue · picked</a></figcaption><div class="frame"><iframe src="round-5/s3-setup/a-queue.html" title="A · Queue" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s3-setup/b-checklist.html">B · Checklist</a></figcaption><div class="frame"><iframe src="round-5/s3-setup/b-checklist.html" title="B · Checklist" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s3-setup/c-company.html">C · Company so far</a></figcaption><div class="frame"><iframe src="round-5/s3-setup/c-company.html" title="C · Company so far" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S4 Company, leave policy, holidays · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s4-setup-steps.html">Company and formats</a></figcaption><div class="frame"><iframe src="round-5/s4-setup-steps.html" title="Company and formats" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s4-setup-steps.html?step=leave">Leave policy</a></figcaption><div class="frame"><iframe src="round-5/s4-setup-steps.html?step=leave" title="Leave policy" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s4-setup-steps.html?step=holidays&state=error">Holidays, duplicate date</a></figcaption><div class="frame"><iframe src="round-5/s4-setup-steps.html?step=holidays&state=error" title="Holidays, duplicate date" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S5 CSV import · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s5-import/a-steps.html">A · Steps · picked</a></figcaption><div class="frame"><iframe src="round-5/s5-import/a-steps.html" title="A · Steps" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s5-import/b-page.html">B · One page</a></figcaption><div class="frame"><iframe src="round-5/s5-import/b-page.html" title="B · One page" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s5-import/c-grid.html">C · Your spreadsheet</a></figcaption><div class="frame"><iframe src="round-5/s5-import/c-grid.html" title="C · Your spreadsheet" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S5 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s5-import/a-steps.html?tab=review">A · Review rows</a></figcaption><div class="frame"><iframe src="round-5/s5-import/a-steps.html?tab=review" title="A · Review rows" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s5-import/b-page.html?state=empty">Empty</a></figcaption><div class="frame"><iframe src="round-5/s5-import/b-page.html?state=empty" title="Empty" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s5-import/b-page.html?state=error">Wrong file</a></figcaption><div class="frame"><iframe src="round-5/s5-import/b-page.html?state=error" title="Wrong file" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s5-import/b-page.html?state=done">Imported</a></figcaption><div class="frame"><iframe src="round-5/s5-import/b-page.html?state=done" title="Imported" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S6 Invite team · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s6-invite-team.html">Choose who to invite</a></figcaption><div class="frame"><iframe src="round-5/s6-invite-team.html" title="Choose who to invite" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s6-invite-team.html?state=done">Links created</a></figcaption><div class="frame"><iframe src="round-5/s6-invite-team.html?state=done" title="Links created" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s6-invite-team.html?state=empty">Everyone's invited</a></figcaption><div class="frame"><iframe src="round-5/s6-invite-team.html?state=empty" title="Everyone's invited" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S8 People directory · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s8-people.html">People</a></figcaption><div class="frame"><iframe src="round-5/s8-people.html" title="People" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s8-people.html?state=empty">No one yet</a></figcaption><div class="frame"><iframe src="round-5/s8-people.html?state=empty" title="No one yet" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s8-people.html?state=noresults">No results</a></figcaption><div class="frame"><iframe src="round-5/s8-people.html?state=noresults" title="No results" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S11 Add employee · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s11-add/a-drawer.html">A · Drawer</a></figcaption><div class="frame"><iframe src="round-5/s11-add/a-drawer.html" title="A · Drawer" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s11-add/b-record.html">B · New record · picked</a></figcaption><div class="frame"><iframe src="round-5/s11-add/b-record.html" title="B · New record" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s11-add/c-preview.html">C · Consequences</a></figcaption><div class="frame"><iframe src="round-5/s11-add/c-preview.html" title="C · Consequences" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S11 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s11-add/b-record.html?state=error">Missing start date, email in use</a></figcaption><div class="frame"><iframe src="round-5/s11-add/b-record.html?state=error" title="Missing start date, email in use" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s11-add/b-record.html?state=saved">Saved, invite link to copy</a></figcaption><div class="frame"><iframe src="round-5/s11-add/b-record.html?state=saved" title="Saved, invite link to copy" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S12 Review submission · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s12-review/a-inbox.html">A · In the inbox</a></figcaption><div class="frame"><iframe src="round-5/s12-review/a-inbox.html" title="A · In the inbox" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s12-review/b-profile.html">B · On her profile</a></figcaption><div class="frame"><iframe src="round-5/s12-review/b-profile.html" title="B · On her profile" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s12-review/c-documents.html">C · Check against documents · picked</a></figcaption><div class="frame"><iframe src="round-5/s12-review/c-documents.html" title="C · Check against documents" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S12 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s12-review/b-profile.html?state=returning">One field returned with a note</a></figcaption><div class="frame"><iframe src="round-5/s12-review/b-profile.html?state=returning" title="One field returned with a note" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s12-review/b-profile.html?state=error">Approve failed</a></figcaption><div class="frame"><iframe src="round-5/s12-review/b-profile.html?state=error" title="Approve failed" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s12-review/b-profile.html?state=done">Approved</a></figcaption><div class="frame"><iframe src="round-5/s12-review/b-profile.html?state=done" title="Approved" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S13 Offboard · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s13-offboard/a-panel.html">A · Panel on the profile</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/a-panel.html" title="A · Panel on the profile" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s13-offboard/b-page.html">B · Checklist page</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/b-page.html" title="B · Checklist page" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s13-offboard/c-timeline.html">C · Timeline · picked</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/c-timeline.html" title="C · Timeline" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S13 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s13-offboard/b-page.html?state=blocked">Reports not reassigned</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/b-page.html?state=blocked" title="Reports not reassigned" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s13-offboard/b-page.html?state=confirm">Confirm dialog</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/b-page.html?state=confirm" title="Confirm dialog" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s13-offboard/b-page.html?state=done">Scheduled</a></figcaption><div class="frame"><iframe src="round-5/s13-offboard/b-page.html?state=done" title="Scheduled" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S14 Team leave calendar · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s14-leave-calendar.html">December, all departments</a></figcaption><div class="frame"><iframe src="round-5/s14-leave-calendar.html" title="December, all departments" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s14-leave-calendar.html?role=manager">Manager: Daniel's team</a></figcaption><div class="frame"><iframe src="round-5/s14-leave-calendar.html?role=manager" title="Manager: Daniel's team" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S15 Leave request detail · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s15-leave-request/a-split.html">A · Split</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/a-split.html" title="A · Split" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s15-leave-request/b-page.html">B · Page</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/b-page.html" title="B · Page" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s15-leave-request/c-calendar.html">C · On the calendar · picked</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/c-calendar.html" title="C · On the calendar" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S15 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s15-leave-request/b-page.html?state=override">HR changes the dates</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/b-page.html?state=override" title="HR changes the dates" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s15-leave-request/b-page.html?state=approved">Approved</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/b-page.html?state=approved" title="Approved" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s15-leave-request/b-page.html?state=error">Approve failed</a></figcaption><div class="frame"><iframe src="round-5/s15-leave-request/b-page.html?state=error" title="Approve failed" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S16 Payroll readiness · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s16-payroll/a-split.html">A · Split</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/a-split.html" title="A · Split" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s16-payroll/b-report.html">B · Report</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/b-report.html" title="B · Report" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s16-payroll/c-diff.html">C · Compared with October · picked</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/c-diff.html" title="C · Compared with October" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S16 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s16-payroll/b-report.html?state=clean">No flags</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/b-report.html?state=clean" title="No flags" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s16-payroll/b-report.html?state=confirm">Export with flags</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/b-report.html?state=confirm" title="Export with flags" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s16-payroll/b-report.html?state=exported">Exported</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/b-report.html?state=exported" title="Exported" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s16-payroll/c-diff.html?state=changed">1 change since export</a></figcaption><div class="frame"><iframe src="round-5/s16-payroll/c-diff.html?state=changed" title="1 change since export" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S17 Export columns · S18 Export history · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s17-column-mapping.html">S17 Export columns</a></figcaption><div class="frame"><iframe src="round-5/s17-column-mapping.html" title="S17 Export columns" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s17-column-mapping.html?state=error">S17 Duplicate column name</a></figcaption><div class="frame"><iframe src="round-5/s17-column-mapping.html?state=error" title="S17 Duplicate column name" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s18-export-history.html">S18 Export history</a></figcaption><div class="frame"><iframe src="round-5/s18-export-history.html" title="S18 Export history" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>S19 Settings · S20 Access log · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/s19-settings.html">S19 Users and roles</a></figcaption><div class="frame"><iframe src="round-5/s19-settings.html" title="S19 Users and roles" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s19-settings.html?state=saved">S19 Saved</a></figcaption><div class="frame"><iframe src="round-5/s19-settings.html?state=saved" title="S19 Saved" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s20-access-log.html">S20 Access log</a></figcaption><div class="frame"><iframe src="round-5/s20-access-log.html" title="S20 Access log" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E1 Employee home (phone) · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e1-home/a-stack.html">A · Stack</a></figcaption><div class="frame phone"><iframe src="round-5/e1-home/a-stack.html" title="A · Stack" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e1-home/b-leave.html">B · Leave forward</a></figcaption><div class="frame phone"><iframe src="round-5/e1-home/b-leave.html" title="B · Leave forward" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e1-home/c-coming.html">C · Coming up · picked</a></figcaption><div class="frame phone"><iframe src="round-5/e1-home/c-coming.html" title="C · Coming up · picked" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e1-home/a-stack.html?state=returned">Upload returned</a></figcaption><div class="frame phone"><iframe src="round-5/e1-home/a-stack.html?state=returned" title="Upload returned" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e1-home/a-stack.html?state=empty">Nothing to do</a></figcaption><div class="frame phone"><iframe src="round-5/e1-home/a-stack.html?state=empty" title="Nothing to do" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E2 Request leave (phone) · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e2-request/a-form.html">A · One form</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/a-form.html" title="A · One form" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e2-request/b-calendar.html">B · Pick on a calendar · picked</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/b-calendar.html" title="B · Pick on a calendar" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e2-request/c-steps.html">C · Three steps</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/c-steps.html" title="C · Three steps" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E2 shared states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e2-request/b-calendar.html?state=short">Not enough days</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/b-calendar.html?state=short" title="Not enough days" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e2-request/b-calendar.html?state=overlap">Overlaps booked leave</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/b-calendar.html?state=overlap" title="Overlaps booked leave" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e2-request/b-calendar.html?state=sent">Sent</a></figcaption><div class="frame phone"><iframe src="round-5/e2-request/b-calendar.html?state=sent" title="Sent" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E3 My profile (phone) · Variations</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e3-profile/a-list.html">A · Section list</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/a-list.html" title="A · Section list" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/b-cards.html">B · Cards</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/b-cards.html" title="B · Cards" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/c-tray.html">C · Changes tray · picked</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/c-tray.html" title="C · Changes tray" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E3 states</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e3-profile/a-list.html?state=editing">A · Editing</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/a-list.html?state=editing" title="A · Editing" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/b-cards.html?state=editing">B · Editing</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/b-cards.html?state=editing" title="B · Editing" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/c-tray.html?state=editing">C · 2 changes to send</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/c-tray.html?state=editing" title="C · 2 changes to send" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/c-tray.html?state=returned">Upload returned</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/c-tray.html?state=returned" title="Upload returned" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e3-profile/b-cards.html?state=sent">Sent</a></figcaption><div class="frame phone"><iframe src="round-5/e3-profile/b-cards.html?state=sent" title="Sent" tabindex="-1"></iframe></div></figure>
+</div>
+<h2>E4 Documents · E5 Notifications · E6 Account · supporting</h2>
+<div class="row">
+  <figure><figcaption><a href="round-5/e4-documents.html">E4 Documents</a></figcaption><div class="frame phone"><iframe src="round-5/e4-documents.html" title="E4 Documents" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e4-documents.html?state=uploading">E4 Uploading</a></figcaption><div class="frame phone"><iframe src="round-5/e4-documents.html?state=uploading" title="E4 Uploading" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e5-notifications.html">E5 Notifications</a></figcaption><div class="frame phone"><iframe src="round-5/e5-notifications.html" title="E5 Notifications" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e6-account.html">E6 Account and my data</a></figcaption><div class="frame phone"><iframe src="round-5/e6-account.html" title="E6 Account and my data" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e6-account.html?state=ready">E6 Data ready</a></figcaption><div class="frame phone"><iframe src="round-5/e6-account.html?state=ready" title="E6 Data ready" tabindex="-1"></iframe></div></figure>
+</div>
+<h1 style="margin-top:24px" id="approved">Approved screens · approved 22 Nov</h1>
+<p style="margin:-12px 0 16px;color:#4A5466">Journey order. Key screens are the picked winners in <code>final/</code>; supporting screens are their single version. Linked so far: People → Add employee and profile, Leave calendar → request, Employee home → Request leave.</p>
+<div class="row">
+  <figure><figcaption><a href="round-5/s1-sign-up.html">S1 Sign up</a></figcaption><div class="frame"><iframe src="round-5/s1-sign-up.html" title="S1 Sign up" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s2-accept-invite.html">S2 Accept invite</a></figcaption><div class="frame phone"><iframe src="round-5/s2-accept-invite.html" title="S2 Accept invite" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s3-setup-checklist.html">S3 Setup checklist</a></figcaption><div class="frame"><iframe src="final/s3-setup-checklist.html" title="S3 Setup checklist" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s4-setup-steps.html">S4 Setup steps</a></figcaption><div class="frame"><iframe src="round-5/s4-setup-steps.html" title="S4 Setup steps" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s5-csv-import.html">S5 CSV import</a></figcaption><div class="frame"><iframe src="final/s5-csv-import.html" title="S5 CSV import" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s6-invite-team.html">S6 Invite team</a></figcaption><div class="frame"><iframe src="round-5/s6-invite-team.html" title="S6 Invite team" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s7-inbox.html">S7 Inbox</a></figcaption><div class="frame"><iframe src="final/s7-inbox.html" title="S7 Inbox" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s8-people.html">S8 People</a></figcaption><div class="frame"><iframe src="round-5/s8-people.html" title="S8 People" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s9-employee-profile.html">S9 Employee profile (with S10 history)</a></figcaption><div class="frame"><iframe src="final/s9-employee-profile.html" title="S9 Employee profile (with S10 history)" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s11-add-employee.html">S11 Add employee</a></figcaption><div class="frame"><iframe src="final/s11-add-employee.html" title="S11 Add employee" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s12-review-submission.html">S12 Review submission</a></figcaption><div class="frame"><iframe src="final/s12-review-submission.html" title="S12 Review submission" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s13-offboard.html">S13 Offboard</a></figcaption><div class="frame"><iframe src="final/s13-offboard.html" title="S13 Offboard" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s14-leave-calendar.html">S14 Leave calendar</a></figcaption><div class="frame"><iframe src="round-5/s14-leave-calendar.html" title="S14 Leave calendar" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s15-leave-request.html">S15 Leave request</a></figcaption><div class="frame"><iframe src="final/s15-leave-request.html" title="S15 Leave request" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/s16-payroll-readiness.html">S16 Payroll readiness</a></figcaption><div class="frame"><iframe src="final/s16-payroll-readiness.html" title="S16 Payroll readiness" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s17-column-mapping.html">S17 Export columns</a></figcaption><div class="frame"><iframe src="round-5/s17-column-mapping.html" title="S17 Export columns" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s18-export-history.html">S18 Export history</a></figcaption><div class="frame"><iframe src="round-5/s18-export-history.html" title="S18 Export history" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s19-settings.html">S19 Settings</a></figcaption><div class="frame"><iframe src="round-5/s19-settings.html" title="S19 Settings" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/s20-access-log.html">S20 Access log</a></figcaption><div class="frame"><iframe src="round-5/s20-access-log.html" title="S20 Access log" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/e1-employee-home.html">E1 Employee home</a></figcaption><div class="frame phone"><iframe src="final/e1-employee-home.html" title="E1 Employee home" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/e2-request-leave.html">E2 Request leave</a></figcaption><div class="frame phone"><iframe src="final/e2-request-leave.html" title="E2 Request leave" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="final/e3-my-profile.html">E3 My profile</a></figcaption><div class="frame phone"><iframe src="final/e3-my-profile.html" title="E3 My profile" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e4-documents.html">E4 Documents</a></figcaption><div class="frame phone"><iframe src="round-5/e4-documents.html" title="E4 Documents" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e5-notifications.html">E5 Notifications</a></figcaption><div class="frame phone"><iframe src="round-5/e5-notifications.html" title="E5 Notifications" tabindex="-1"></iframe></div></figure>
+  <figure><figcaption><a href="round-5/e6-account.html">E6 Account</a></figcaption><div class="frame phone"><iframe src="round-5/e6-account.html" title="E6 Account" tabindex="-1"></iframe></div></figure>
+</div>
+</body>
+</html>

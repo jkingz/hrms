@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export history</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- S18, supporting. Every export kept, with what changed since. views: default · ?state=empty -->
+<style>
+  .page{max-width:1100px;padding:var(--space-6) var(--space-6) var(--space-12)}
+  .ph{display:flex;align-items:flex-end;gap:16px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2)}
+  .ph a{margin-left:auto}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:12px 16px;border-bottom:1px solid var(--color-line)}
+  td{padding:12px 16px;border-top:1px solid var(--color-line-2);vertical-align:middle}
+  tbody tr:first-child td{border-top:0}
+  td b{font-weight:500} td small{display:block;color:var(--color-ink-3);font-size:var(--text-xs)}
+  td.r{text-align:right}
+  .since{color:var(--color-pending);font-weight:500;font-size:var(--text-sm)}
+  .none{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .foot{padding:12px 16px;border-top:1px solid var(--color-line);color:var(--color-ink-3);font-size:var(--text-sm)}
+  .emptyv{padding:48px 24px;text-align:center}
+  .emptyv h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .emptyv p{color:var(--color-ink-2);margin:4px auto 16px;max-width:440px}
+</style>
+</head>
+<body>
+<div class="app" data-app="payroll" data-crumb="Payroll / <b>Export history</b>" data-badge="6">
+  <div><main class="page">
+    <div class="ph"><div><h1>Export history</h1><p>Every payroll export you've made. Download any of them again exactly as it was.</p></div><a class="btn" href="#">Export columns</a></div>
+    <div class="sheet" data-sheet></div>
+  </main></div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const empty=new URLSearchParams(location.search).get('state')==='empty';
+const H=[['November 2025','Jordan Lee','22 Nov at 10:21','43','1 change since: Tom Becker\'s unpaid days, by Daniel Kim today'],
+ ['October 2025','Jordan Lee','31 Oct at 16:05','42','1 change since: Lina Cho\'s back-dated raise, now in November as an adjustment'],
+ ['September 2025','Jordan Lee','30 Sep at 15:40','42',''],['August 2025','Jordan Lee','29 Aug at 11:12','41',''],['July 2025','Jordan Lee','31 Jul at 17:30','41','']];
+const s=document.querySelector('[data-sheet]');
+if(empty)s.innerHTML='<div class="emptyv"><h2>No exports yet</h2><p>When a pay period is close to ending, "Payroll export" appears at the top of your inbox. Your first export asks you to match your accountant\'s columns.</p><a class="btn pri" href="#">Open the current period</a></div>';
+else s.innerHTML=`<table><thead><tr><th>Period</th><th>Exported</th><th>Rows</th><th>Changed since export</th><th></th></tr></thead><tbody>
+ ${H.map(([p,by,when,rows,ch],i)=>`<tr><td><b>${p}</b></td><td>${when}<small>By ${by}</small></td><td>${rows}</td><td>${ch?`<span class="since">${ch}</span>`:'<span class="none">No changes</span>'}</td>
+  <td class="r">${i===0?'<a class="btn pri" href="#">Export again</a> ':''}<button class="btn sm">Download</button></td></tr>`).join('')}</tbody></table>
+ <div class="foot">Kept for 7 years, the same as your records. Downloads are logged in the access log.</div>`;
+</script>
+</body>
+</html>

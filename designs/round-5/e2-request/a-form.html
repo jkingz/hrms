@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request leave — A · One form</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- A · One form: type, dates and note on one screen; the summary updates under the dates; Send is pinned to the bottom.
+     views: ?state=short | overlap | sent -->
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:140px"></main>
+<script src="req.js"></script>
+<script>
+const p=document.querySelector('[data-p]');
+if(STATE==='sent')p.innerHTML=SENT;
+else p.innerHTML=`<div class="ehead"><a href="#" aria-label="Back">‹</a><h1>Request leave</h1></div>
+ <section class="psec" style="margin-top:8px"><h2>Type</h2>${typesHTML()}</section>
+ <section class="psec"><h2>Dates</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+   <label class="fld">First day<input value="${R.from.replace(/ 202\d/,'')}" ${STATE==='overlap'?'aria-invalid="true"':''}></label><label class="fld">Last day<input value="${R.to.replace(/ 202\d/,'')}" ${STATE==='overlap'?'aria-invalid="true"':''}></label></div></section>
+ <section class="psec">${MSG[STATE]||''}<div style="margin-top:${MSG[STATE]?12:0}px">${summary()}</div></section>
+ <section class="psec"><label class="fld">Note for Daniel <span style="font-weight:400;color:var(--color-ink-3)">optional</span><textarea>Family trip. Ana can cover the front desk.</textarea></label></section>`+footer('Send request');
+</script>
+</body>
+</html>

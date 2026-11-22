@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup — A · Queue</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- views: ?state=first | partial (default) | done. Same split as the approved Inbox: the steps are the day-one queue -->
+<style>
+  .body{display:grid;grid-template-columns:400px minmax(0,1fr);height:calc(100vh - var(--size-topbar))}
+  .queue{background:var(--color-surface);border-right:1px solid var(--color-line);overflow:auto}
+  .qhead{padding:20px 20px 16px;border-bottom:1px solid var(--color-line)}
+  .qhead h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .qhead p{color:var(--color-ink-2);margin:4px 0 12px}
+  .meter{height:6px;border-radius:6px;background:var(--color-line-2);overflow:hidden}
+  .meter span{display:block;height:100%;background:var(--color-ok)}
+  .prog{font-size:var(--text-sm);color:var(--color-ink-2);margin-top:8px}
+  .grp{font-size:var(--text-xs);line-height:var(--leading-xs);font-weight:600;color:var(--color-ink-3);padding:16px 20px 6px}
+  .item{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;width:100%;padding:12px 20px;border:0;border-top:1px solid var(--color-line-2);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;align-items:center}
+  .grp + .item{border-top:0}
+  .item:hover{background:var(--color-surface-hover)}
+  .item[aria-selected="true"]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .item b{font-weight:500;display:block}
+  .item .s{color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs);display:block}
+  .num{width:28px;height:28px;border-radius:50%;border:1px solid var(--color-line-input);display:grid;place-items:center;font-size:var(--text-xs);font-weight:600;color:var(--color-ink-2)}
+  .num.ok{background:var(--color-ok-tint);border-color:transparent;color:var(--color-ok)}
+  .num svg{width:14px;height:14px}
+  .pane{overflow:auto;padding:24px}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);max-width:760px}
+  .chead{padding:20px 24px;border-bottom:1px solid var(--color-line)}
+  .chead .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .chead h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-top:2px}
+  .cbody{padding:8px 24px 16px}
+  .row{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .row:first-child{border-top:0}
+  .row .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .row .v{font-weight:500}
+  .row .v.p{font-weight:400}
+  .okn{background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-sm);padding:8px 12px;font-size:var(--text-sm);margin:12px 0 4px}
+  .bar{display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line)}
+  .bar .meta{margin-right:auto}
+  .after{max-width:760px;margin-top:16px;color:var(--color-ink-3);font-size:var(--text-sm)}
+  .donebanner{max-width:760px;background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-lg);padding:16px 20px;font-weight:500}
+  .donebanner p{color:var(--color-ink-2);font-weight:400;margin-top:2px}
+  @media (max-width:1279px){.body{grid-template-columns:340px minmax(0,1fr)}}
+  @media (max-width:1099px){.body{grid-template-columns:300px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top"><span class="crumb"><b>Inbox</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button></div>
+    <div class="body">
+      <section class="queue" aria-label="Setup steps">
+        <div class="qhead">
+          <h1>Set up Brightwell Co.</h1>
+          <p>Do these in order, or skip one and come back. Your inbox takes over when you're done.</p>
+          <div class="meter" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="5" data-meter><span></span></div>
+          <div class="prog" data-prog></div>
+        </div>
+        <div data-list role="listbox" aria-label="Steps"></div>
+      </section>
+      <section class="pane" aria-live="polite" data-pane></section>
+    </div>
+  </div>
+</div>
+<script src="../round-5/s3-setup/steps.js"></script>
+<script>
+const check='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+let sel=(nextStep||STEPS[4]).id;
+const m=document.querySelector('[data-meter]');m.setAttribute('aria-valuenow',doneCount);m.firstChild.style.width=doneCount*20+'%';
+document.querySelector('[data-prog]').textContent=progressText;
+function render(){
+  const todo=STEPS.filter(s=>!s.done), done=STEPS.filter(s=>s.done);
+  const row=(s,i)=>`<button class="item" role="option" aria-selected="${s.id===sel}" data-id="${s.id}"><span class="num ${s.done?'ok':''}">${s.done?check:STEPS.indexOf(s)+1}</span><span><b>${s.name}</b><span class="s">${s.done?'Done · '+s.by:s===nextStep?'Next · about '+s.min+' min':'About '+s.min+' min'}</span></span>${s===nextStep?'<span class="chip pending">Next</span>':''}</button>`;
+  document.querySelector('[data-list]').innerHTML=(todo.length?'<div class="grp">To do</div>'+todo.map(row).join(''):'')+(done.length?'<div class="grp">Done</div>'+done.map(row).join(''):'');
+  const s=STEPS.find(x=>x.id===sel), n=STEPS.indexOf(s)+1;
+  const pane=document.querySelector('[data-pane]');
+  pane.innerHTML=(STATE==='done'?`<div class="donebanner" role="status">Setup done. Your inbox takes over from here<p>Requests, profile changes and reminders will show up in this list. Change any of these in Settings.</p></div><div style="height:16px"></div>`:'')+
+  `<article class="card" aria-labelledby="ph"><div class="chead"><div class="k">Step ${n} of 5 · about ${s.min} minutes</div><h2 id="ph">${s.name}</h2></div>
+    <div class="cbody">${s.done?`<div class="okn">Done. ${s.summary}</div>`:''}
+      <div class="row"><span class="k">What it does</span><span class="v p">${s.what}</span></div>
+      <div class="row"><span class="k">You'll need</span><span class="v p">${s.need}</span></div>
+      ${s.done?`<div class="row"><span class="k">Set by</span><span class="v">${s.by}</span></div>`:''}</div>
+    <div class="bar">${s.done?`<span class="meta">You can change this any time in Settings</span><a class="btn edit" href="#">Change ${s.name.toLowerCase()}</a>`:
+      `<span class="meta">${s.alt?`<a class="link" href="#">${s.alt}</a>`:'Saved as you go. Stop any time'}</span><button class="btn">Skip for now</button><a class="btn ${s===nextStep?'pri':'edit'}" href="#">${s.cta}</a>`}</div></article>
+  ${!s.done&&s.id==='invite'&&!STEPS[3].done?'<p class="after">Invite links need people to send them to. Import people first, or invite whoever you add by hand.</p>':''}`;
+}
+document.querySelector('[data-list]').addEventListener('click',e=>{const b=e.target.closest('.item');if(b){sel=b.dataset.id;render()}});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll readiness — A · Split</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../queue.css">
+<!-- A · Split: flags and each kind of change are queue items; the pane shows one at a time. Export sits in the queue header.
+     views: ?state=clean | confirm | exported | changed -->
+<style>
+  .qhead h1{font-size:var(--text-xl);line-height:var(--leading-xl)}
+  .qhead .exp{margin-top:12px;display:grid;gap:8px}
+  .qhead .exp .btn{width:100%;justify-content:center}
+  .grp{font-size:var(--text-xs);line-height:var(--leading-xs);font-weight:600;color:var(--color-ink-3);padding:16px 20px 6px}
+  .qi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:12px 20px;border-top:1px solid var(--color-line-2);width:100%;background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;color:inherit;text-align:left;cursor:pointer;align-items:center}
+  .grp + .qi{border-top:0}
+  .qi:hover{background:var(--color-surface-hover)}
+  .qi[aria-selected="true"]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .qi b{font-weight:500} .qi .n{font-weight:600;font-size:var(--text-sm);color:var(--color-ink-2)}
+  .qi.warn b,.qi.warn .n{color:var(--color-pending)}
+  .cbody{padding:12px 24px 20px;display:grid;gap:12px}
+</style>
+</head>
+<body>
+<div class="app" data-app="payroll" data-crumb="Payroll / <b>November 2025</b>" data-badge="6">
+  <div>
+    <div class="body">
+      <section class="queue" aria-label="What's in this export"><div class="qhead"><h1>November 2025</h1><div class="prog">${PERIOD}</div><div class="exp" data-exp></div></div><div role="listbox" aria-label="Checks" data-list></div></section>
+      <main class="pane"><article class="card" data-card></article></main>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="payroll.js"></script>
+<script>
+payInit();
+document.querySelector('.qhead .prog').textContent=`${PERIOD.range} · closes ${PERIOD.closes}`;
+document.querySelector('[data-exp]').innerHTML=exportedNote()+exportBtn();
+let sel=FLAGS.length?'flags':'pay';
+function render(){
+  const items=(FLAGS.length?`<div class="grp">Fix first</div><button class="qi warn" role="option" aria-selected="${sel==='flags'}" data-k="flags"><b>Missing bank details</b><span class="n">${FLAGS.length}</span></button>`:'')
+   +`<div class="grp">In this export · ${nChanges} changes</div>`+CHANGES.map(([k,t,it])=>`<button class="qi" role="option" aria-selected="${sel===k}" data-k="${k}"><b>${t}</b><span class="n">${it.length}</span></button>`).join('');
+  document.querySelector('[data-list]').innerHTML=items;
+  const c=document.querySelector('[data-card]');
+  if(sel==='flags'){c.innerHTML=`<div class="chead"><div class="k">Fix first</div><h2>2 people have no bank account</h2><p>Their rows export with the bank column empty. Fix them now, or export anyway and they'll be listed when you confirm.</p></div>
+   <div class="cbody">${FLAGS.map(([n,p,f])=>`<div class="flag" style="border-color:var(--color-line-2)">${av(n)}<span><b>${n}</b><small>${p}</small></span><button class="btn sm">${f}</button></div>`).join('')}</div>`;return}
+  const [k,t,it]=CHANGES.find(x=>x[0]===sel);
+  c.innerHTML=`<div class="chead"><div class="k">In this export</div><h2>${t} · ${it.length}</h2></div><div class="cbody">${CLEAN&&sel==='pay'?'<p class="clean">No flags. Everyone has the details payroll needs</p>':''}${it.map(([n,w,d])=>`<div class="chg">${av(n)}<b>${n}</b><span><span class="w">${w}</span><small>${d}</small></span></div>`).join('')}${k==='pay'?`<p class="next">${NEXT}</p>`:''}</div>`;
+}
+document.querySelector('[data-list]').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){sel=b.dataset.k;render()}});
+render();
+</script>
+</body>
+</html>

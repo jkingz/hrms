@@ -1,0 +1,38 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "designs",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4410",
+        "--directory",
+        "designs"
+      ],
+      "port": 4410
+    },
+    {
+      "name": "designs-2",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4411",
+        "--directory",
+        "designs"
+      ],
+      "port": 4411
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "zsh",
+      "runtimeArgs": [
+        "-c",
+        "export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH LEPTOS_TAILWIND_VERSION=v4.3.5 && cargo leptos watch"
+      ],
+      "port": 3000
+    }
+  ]
+}

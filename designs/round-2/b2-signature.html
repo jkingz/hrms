@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B2 · Signature — Marisol Ortega</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --rail:#14233B; --rail-ink:#C9D3E3; --bg:#EEF1F5; --surface:#FFFFFF; --ink:#16202E; --ink-2:#465264; --ink-3:#5E6A7C;
+    --line:#DDE2EA; --line-2:#F0F2F6; --cobalt:#2B59C3; --cobalt-tint:#E8EEFB; --amber:#8A5300; --amber-tint:#FFF3DB; --amber-line:#F0C674;
+    --green:#1F7A4D; --green-tint:#E4F4EA;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  :focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+  .app{display:grid;grid-template-columns:64px 1fr 380px;min-height:100vh}
+  .nav{background:var(--rail);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+  .logo{width:34px;height:34px;border-radius:8px;background:var(--cobalt);color:#fff;display:grid;place-items:center;font-weight:700;margin-bottom:12px}
+  .nav a{width:56px;padding:8px 0;border-radius:8px;color:var(--rail-ink);text-decoration:none;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative}
+  .nav a svg{width:20px;height:20px}
+  .nav a[aria-current]{background:rgba(255,255,255,.1);color:#fff}
+  .nav .badge{position:absolute;top:4px;right:9px;background:#F2B544;color:#14233B;font-size:10px;font-weight:700;border-radius:8px;padding:0 5px}
+
+  .main{padding:20px 28px 48px;min-width:0}
+  .idrow{display:flex;gap:14px;align-items:center}
+  .av{width:48px;height:48px;border-radius:12px;background:#D7E1F5;color:var(--rail);display:grid;place-items:center;font-weight:700;font-size:17px}
+  .idrow h1{font-size:22px;margin:0;font-weight:600}
+  .sub{color:var(--ink-2)}
+  .chip{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--green-tint);color:var(--green);margin-left:8px}
+  .legend{margin-left:auto;display:flex;gap:16px;font-size:12px;color:var(--ink-3)}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .tick{width:3px;height:14px;border-radius:2px;background:var(--cobalt);display:inline-block}
+  .tick.p{background:#E3A21A}
+
+  .tabs{display:flex;gap:4px;margin:16px 0 16px;border-bottom:1px solid var(--line)}
+  .tabs a{padding:9px 12px;color:var(--ink-2);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--cobalt);font-weight:600}
+
+  .sheet{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .grp{padding:4px 20px 10px;border-bottom:1px solid var(--line)}
+  .grp:last-child{border-bottom:0}
+  .ghead{display:flex;align-items:center;justify-content:space-between;padding:14px 0 6px}
+  .ghead h2{font-size:15px;margin:0;font-weight:600}
+  .edit{font:inherit;font-weight:600;color:var(--cobalt);background:none;border:0;cursor:pointer;padding:4px 8px;border-radius:6px;min-height:30px}
+  .edit:hover{background:var(--cobalt-tint)}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+
+  /* signature: every field is selectable; its whole story opens in the inspector */
+  .f{position:relative;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--line-2);padding:9px 10px 9px 14px;display:grid;grid-template-columns:130px 1fr auto;gap:12px;align-items:baseline;cursor:pointer;border-radius:6px}
+  .f:hover{background:#F6F8FB}
+  .f .k{color:var(--ink-3)} .f .v{font-weight:500}
+  .f .t{font-size:12px;color:var(--ink-3)}
+  .f.changed::before,.f.pending::before{content:"";position:absolute;left:2px;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--cobalt)}
+  .f.pending::before{background:#E3A21A}
+  .f[aria-pressed="true"]{background:var(--cobalt-tint);box-shadow:inset 0 0 0 1.5px var(--cobalt);border-top-color:transparent}
+  .f.wide{grid-column:1/-1}
+  .mask{letter-spacing:.12em}
+
+  /* inspector */
+  .insp{background:var(--surface);border-left:1px solid var(--line);padding:20px 22px;display:flex;flex-direction:column;gap:18px}
+  .insp .eyebrow{font-size:12px;color:var(--ink-3)}
+  .insp h3{font-size:20px;margin:2px 0 0;font-weight:600}
+  .now-v{font-size:26px;font-weight:600;letter-spacing:-.01em}
+  .now-v small{font-size:14px;font-weight:500;color:var(--ink-2)}
+  .status{display:flex;gap:8px;align-items:center;background:var(--green-tint);color:var(--green);border-radius:8px;padding:8px 10px;font-weight:500;font-size:13px}
+  .story{list-style:none;margin:0;padding:0}
+  .story li{position:relative;padding:0 0 18px 22px;border-left:2px solid var(--line);margin-left:5px}
+  .story li:last-child{border-left-color:transparent}
+  .story li::before{content:"";position:absolute;left:-7px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:2px solid var(--ink-3)}
+  .story li.cur::before{background:var(--cobalt);border-color:var(--cobalt)}
+  .story .amt{font-weight:600}
+  .story .who{font-size:13px;color:var(--ink-3)}
+  .story .delta{display:inline-block;font-size:12px;font-weight:600;color:var(--green);margin-left:6px}
+  .btn{font:inherit;font-weight:600;border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;min-height:36px}
+  .btn.pri{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+  .insp .acts{display:flex;gap:8px;margin-top:auto}
+  .needs{border:1px solid var(--amber-line);background:var(--amber-tint);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--amber)}
+  .needs b{display:block;font-size:14px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox<span class="badge">6</span></a>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+
+  <main class="main">
+    <div class="idrow">
+      <div class="av" aria-hidden="true">MO</div>
+      <div><h1>Marisol Ortega<span class="chip">Active</span></h1><div class="sub">Operations Coordinator in Operations, reports to Daniel Kim</div></div>
+      <div class="legend"><span><i class="tick"></i>Changed in the last 30 days</span><span><i class="tick p"></i>Waiting for you</span></div>
+    </div>
+    <nav class="tabs" aria-label="Profile sections">
+      <a href="#" aria-current="page">Overview</a><a href="#">Job and pay</a><a href="#">Personal</a><a href="#">Bank and ID</a><a href="#">Documents</a><a href="#">Leave</a><a href="#">History</a>
+    </nav>
+
+    <div class="sheet">
+      <div class="grp">
+        <div class="ghead"><h2>Job and pay</h2><button class="edit">Edit</button></div>
+        <div class="grid">
+          <button class="f changed" aria-pressed="true"><span class="k">Salary</span><span class="v">USD 4,850.00 / month</span><span class="t">18 Nov</span></button>
+          <button class="f"><span class="k">Frequency</span><span class="v">Monthly</span><span class="t"></span></button>
+          <button class="f"><span class="k">Job title</span><span class="v">Operations Coordinator</span><span class="t">Jun 2025</span></button>
+          <button class="f"><span class="k">Manager</span><span class="v">Daniel Kim</span><span class="t"></span></button>
+          <button class="f"><span class="k">Employment</span><span class="v">Full-time, permanent</span><span class="t"></span></button>
+          <button class="f"><span class="k">Start date</span><span class="v">14 Mar 2022</span><span class="t"></span></button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="ghead"><h2>Personal</h2><button class="edit">Edit</button></div>
+        <div class="grid">
+          <button class="f pending"><span class="k">Mobile phone</span><span class="v">+1 415 555 0182</span><span class="t">1 change</span></button>
+          <button class="f"><span class="k">Date of birth</span><span class="v">9 Aug 1994</span><span class="t"></span></button>
+          <button class="f changed wide"><span class="k">Home address</span><span class="v">2140 Larkin Street, San Francisco, CA 94109</span><span class="t">6 Nov</span></button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="ghead"><h2>Bank and ID</h2><button class="edit">Edit</button></div>
+        <div class="grid">
+          <button class="f"><span class="k">Bank account</span><span class="v mask">•••• 4412</span><span class="t">Hidden</span></button>
+          <button class="f"><span class="k">Tax ID</span><span class="v mask">•••–••–7730</span><span class="t">Hidden</span></button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="ghead"><h2>Documents</h2><button class="edit">Upload</button></div>
+        <div class="grid">
+          <button class="f pending"><span class="k">Work permit</span><span class="v">Expires 15 Jan 2026</span><span class="t">54 days</span></button>
+          <button class="f"><span class="k">Contract</span><span class="v">Signed 10 Mar 2022</span><span class="t"></span></button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="insp" aria-label="Field inspector: Salary">
+    <div>
+      <div class="eyebrow">Job and pay</div>
+      <h3>Salary</h3>
+    </div>
+    <div class="now-v">USD 4,850.00 <small>per month</small></div>
+    <div class="status">In the December payroll export, effective 1 Dec 2025</div>
+    <ol class="story" aria-label="Salary history">
+      <li class="cur"><div class="amt">USD 4,850.00 <span class="delta">+7.8%</span></div><div class="who">From 1 Dec 2025. Set by Jordan Lee on 18 Nov. Reason: annual review</div></li>
+      <li><div class="amt">USD 4,500.00</div><div class="who">Imported from your spreadsheet on 2 Nov 2025. Changes before then are not in Brightwell</div></li>
+    </ol>
+    <div class="needs"><b>2 other fields need you</b>Mobile phone change and work permit renewal</div>
+    <div class="acts"><button class="btn pri">Change salary</button><button class="btn">Close</button></div>
+  </aside>
+</div>
+</body>
+</html>

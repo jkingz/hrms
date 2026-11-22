@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export columns</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- S17, supporting. First export only: match Brightwell fields to your accountant's column names. Saved for next time.
+     views: default · ?state=error (two columns share a name) -->
+<style>
+  .page{max-width:1000px;padding:var(--space-6) var(--space-6) var(--space-12)}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2);margin:4px 0 16px;max-width:680px}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:12px 16px;border-bottom:1px solid var(--color-line)}
+  td{padding:8px 16px;border-top:1px solid var(--color-line-2);vertical-align:middle}
+  tbody tr:first-child td{border-top:0}
+  td.f{font-weight:500}
+  td.f small{display:block;font-weight:400;font-size:var(--text-xs);color:var(--color-ink-3)}
+  td.ex{color:var(--color-ink-2);font-size:var(--text-sm)}
+  input[type=text]{font:inherit;height:var(--size-input);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 10px;width:220px;background:var(--color-surface);color:var(--color-ink)}
+  input:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
+  input[aria-invalid="true"]{border-color:var(--color-danger)}
+  .ferr{display:block;font-size:var(--text-xs);color:var(--color-danger);font-weight:500;margin-top:4px}
+  input[type=checkbox]{width:16px;height:16px;accent-color:var(--color-action)}
+  tr.off td{color:var(--color-ink-3)} tr.off input[type=text]{background:var(--color-bg);color:var(--color-ink-3)}
+  .preview{padding:16px;border-top:1px solid var(--color-line)}
+  .preview h2{font-size:var(--text-sm);font-weight:500;color:var(--color-ink-3);margin-bottom:8px}
+  .preview pre{margin:0;background:var(--color-bg);border-radius:var(--radius-md);padding:12px 14px;font-size:var(--text-xs);line-height:20px;overflow:auto;color:var(--color-ink-2)}
+  .bar{display:flex;gap:8px;align-items:center;padding:16px;border-top:1px solid var(--color-line)}
+  .bar .meta{margin-right:auto;font-size:var(--text-sm)}
+  .alert{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);color:var(--color-danger);border-radius:var(--radius-md);padding:12px 16px;font-size:var(--text-sm);font-weight:500;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="app" data-app="payroll" data-crumb="Payroll / November 2025 / <b>Export columns</b>" data-badge="6">
+  <div><main class="page" data-page></main></div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const err=new URLSearchParams(location.search).get('state')==='error';
+// field, hint, column name, example (Daniel Kim), included
+const M=[['Employee ID','Brightwell\'s own ID for each person','emp_id','BW-0007',1],['Name','First and last','full_name','Daniel Kim',1],['Salary, monthly','In USD','gross_monthly','7200.00',1],
+ ['Pay change effective','Only when pay changed this period','effective_date','2025-11-01',1],['Bank account','Full number, only in the file','account_no','•••• 3310',1],
+ ['Start date','','start_date','2019-05-02',1],['Last day','Leavers only',err?'start_date':'end_date','',1],['Unpaid leave days','','unpaid_days','0',1],['Unused annual days','Leavers only','leave_balance','',1],['Department','','dept','Operations',0]];
+function render(){
+  const on=M.filter(m=>m[4]);
+  document.querySelector('[data-page]').innerHTML=`<div class="ph"><h1>Match your accountant's columns</h1><p>Name each column the way your payroll provider expects it. This is saved, so next month's export just downloads. Change it any time in Settings.</p></div>
+  ${err?'<div class="alert" role="alert">Two columns are both called start_date. Give Last day its own name, like end_date.</div>':''}
+  <div class="sheet"><table><thead><tr><th style="width:40px"><span style="position:absolute;left:-9999px">Include</span></th><th>Brightwell field</th><th>Column name in your file</th><th>Example from this export</th></tr></thead><tbody>
+  ${M.map(([f,h,c,e,i],k)=>{const bad=err&&k===6;return `<tr class="${i?'':'off'}"><td><input type="checkbox" ${i?'checked':''} aria-label="Include ${f}" data-k="${k}"></td><td class="f">${f}${h?`<small>${h}</small>`:''}</td><td><input type="text" value="${c}" aria-label="Column name for ${f}" ${bad?'aria-invalid="true" aria-describedby="cerr"':''}>${bad?'<span class="ferr" id="cerr">Already used by Start date</span>':''}</td><td class="ex">${e||'—'}</td></tr>`}).join('')}
+  </tbody></table>
+  <div class="preview"><h2>First two lines of the file</h2><pre>${on.map(m=>m[2]).join(',')}\n${on.map(m=>m[3]).join(',')}</pre></div>
+  <div class="bar"><span class="meta">${on.length} columns · 43 rows · comma-separated, UTF-8</span><a class="btn" href="#">Back</a><button class="btn pri">Save mapping &amp; export</button></div></div>`;
+}
+document.querySelector('[data-page]').addEventListener('change',e=>{const c=e.target.closest('[data-k]');if(c){M[c.dataset.k][4]=c.checked?1:0;render()}});
+render();
+</script>
+</body>
+</html>

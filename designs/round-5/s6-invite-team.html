@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invite your team</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="../queue.css">
+<!-- S6, supporting. Step 5 of setup, in the S3 queue pane. views: default (choose) · ?state=done (links created) | empty (everyone invited) -->
+<style>
+  .cbody{padding:8px 24px 16px}
+  .tools{display:flex;gap:12px;align-items:center;padding:12px 0}
+  .tools .meta{margin-left:auto;font-size:var(--text-sm)}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid var(--color-line)}
+  td{padding:10px 12px 10px 0;border-top:1px solid var(--color-line-2);vertical-align:middle}
+  tr:first-child td{border-top:0}
+  td.cb{width:32px}
+  input[type=checkbox]{width:16px;height:16px;accent-color:var(--color-action);margin:0}
+  .who{display:flex;gap:10px;align-items:center}
+  .who b{font-weight:500;display:block}
+  .who small{color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .no td{color:var(--color-ink-3)}
+  .st{font-size:var(--text-sm);color:var(--color-ink-2)}
+  .st.p{color:var(--color-pending);font-weight:500}
+  .copied{color:var(--color-ok);font-weight:500;font-size:var(--text-sm)}
+  .more{color:var(--color-ink-3);font-size:var(--text-sm);padding:12px 0 0}
+  .note{background:var(--color-bg);border-radius:var(--radius-md);padding:12px 16px;font-size:var(--text-sm);color:var(--color-ink-2);margin-top:12px}
+  .empty{padding:32px 0;text-align:center}
+  .empty h3{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .empty p{color:var(--color-ink-2);margin:4px 0 16px}
+</style>
+</head>
+<body>
+<div class="app" data-app="inbox" data-crumb="<b>Inbox</b>">
+  <div>
+    <div class="body">
+      <nav class="queue" aria-label="Setup steps"><div class="qhead"><h1>Set up Brightwell Co.</h1><div class="prog" data-prog></div></div><div data-list></div></nav>
+      <main class="pane"><article class="card" data-card></article></main>
+    </div>
+  </div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const state=new URLSearchParams(location.search).get('state')||'choose';
+const check='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+const NAMES=['Company and formats','Leave policy','Holidays','Import people','Invite your team'], fin=state==='empty';
+document.querySelector('[data-list]').innerHTML=NAMES.map((n,i)=>{const d=i<4||fin;return `<a class="item" href="#" ${i===4?'aria-current="step"':''}><span class="num ${d?'ok':''}">${d?check:i+1}</span><span><b>${n}</b><span class="s">${d?'Done':'In progress'}</span></span></a>`}).join('');
+document.querySelector('[data-prog]').textContent=fin?'Setup done':'4 of 5 done · about 5 minutes left';
+const P=[['Marisol Ortega','marisol@brightwell.co','Operations'],['Daniel Kim','daniel@brightwell.co','Operations'],['Priya Nair','priya@brightwell.co','Design'],['Leo Martins','leo@brightwell.co','Design'],['Tom Becker','tom@brightwell.co','Operations'],['Lina Cho','lina@brightwell.co','Logistics'],['Sam Okafor','sam@brightwell.co','Customer Support']];
+const ini=n=>n.split(' ').map(x=>x[0]).join('');
+const done=state==='done';
+let copied=null;
+function render(){
+  const card=document.querySelector('[data-card]');
+  if(fin){card.innerHTML=`<div class="chead"><div class="k">Step 5 of 5</div><h2>Invite your team</h2></div><div class="cbody"><div class="empty"><h3>Everyone's invited</h3><p>41 people have a link. 33 have already set a password. New people you add get a link when you save them.</p><a class="btn pri" href="#">Go to your inbox</a></div></div>`;return}
+  card.innerHTML=`<div class="chead"><div class="k">Step 5 of 5 · about 5 minutes</div><h2>Invite your team</h2>
+    <p>Brightwell HR doesn't send email yet. Create a link for each person, then send it the way you usually reach them. Links work for 7 days.</p></div>
+   <div class="cbody">
+    <div class="tools">${done?'<button class="btn edit" data-all>Copy all links as a list</button>':`<label class="st" style="display:flex;gap:8px;align-items:center"><input type="checkbox" checked aria-label="Select everyone who can be invited">Select all 41</label>`}<span class="meta">${done?'41 links created · expire 29 Nov':'43 people · 41 can be invited · 2 need a work email'}</span></div>
+    <table><thead><tr>${done?'':'<th class="cb"><span style="position:absolute;left:-9999px">Select</span></th>'}<th>Person</th><th>Department</th><th>${done?'Invite link':'Status'}</th>${done?'<th></th>':''}</tr></thead><tbody>
+    ${P.map(([n,e,d],i)=>`<tr>${done?'':`<td class="cb"><input type="checkbox" checked aria-label="Invite ${n}"></td>`}<td><div class="who"><span class="av" aria-hidden="true">${ini(n)}</span><span><b>${n}</b><small>${e}</small></span></div></td><td>${d}</td>
+      <td class="st">${done?`brightwell.hr/join/${['k7d2','p9x4','m3q8','t6w1','r2h5','v8n3','c5j9'][i]}…`:'Not invited'}</td>${done?`<td style="text-align:right">${copied===i?'<span class="copied" role="status">Copied</span>':`<button class="btn sm" data-copy="${i}">Copy link</button>`}</td>`:''}</tr>`).join('')}
+    <tr class="no">${done?'':'<td class="cb"><input type="checkbox" disabled aria-label="Hana Ito can\'t be invited yet"></td>'}<td><div class="who"><span class="av" aria-hidden="true">HI</span><span><b>Hana Ito</b><small>No work email</small></span></div></td><td>Customer Support</td><td class="st p">Add a work email to invite</td>${done?'<td style="text-align:right"><a class="btn sm" href="#">Add email</a></td>':''}</tr>
+    </tbody></table>
+    <p class="more">Showing 8 of 43 · <a class="link" href="#">Show everyone</a></p>
+    <div class="note">Each person opens the link on their phone, sets a password and adds their personal, bank and emergency details. Their submissions come to your inbox for review.</div>
+   </div>
+   <div class="bar">${done?'<span class="meta">You can copy a link again from each person\'s profile</span><a class="btn pri" href="#">Finish setup</a>':'<span class="meta">41 selected</span><button class="btn">Skip for now</button><a class="btn pri" href="?state=done">Create 41 invite links</a>'}</div>`;
+}
+document.querySelector('[data-card]').addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b){copied=+b.dataset.copy;render()}});
+render();
+</script>
+</body>
+</html>

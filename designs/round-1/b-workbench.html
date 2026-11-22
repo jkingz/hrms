@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B · Workbench — Marisol Ortega</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --rail:#14233B; --rail-ink:#C9D3E3; --bg:#EEF1F5; --surface:#FFFFFF; --ink:#16202E; --ink-2:#465264; --ink-3:#5E6A7C;
+    --line:#DDE2EA; --cobalt:#2B59C3; --cobalt-tint:#E8EEFB; --amber:#8A5300; --amber-tint:#FFF3DB; --amber-line:#F0C674;
+    --green:#1F7A4D; --green-tint:#E4F4EA;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  :focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+  .app{display:grid;grid-template-columns:64px 1fr;min-height:100vh}
+
+  /* slim icon rail with labels under icons */
+  .nav{background:var(--rail);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+  .logo{width:34px;height:34px;border-radius:8px;background:var(--cobalt);color:#fff;display:grid;place-items:center;font-weight:700;margin-bottom:12px}
+  .nav a{width:56px;padding:8px 0;border-radius:8px;color:var(--rail-ink);text-decoration:none;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative}
+  .nav a svg{width:20px;height:20px}
+  .nav a[aria-current]{background:rgba(255,255,255,.1);color:#fff}
+  .nav .badge{position:absolute;top:4px;right:9px;background:#F2B544;color:#14233B;font-size:10px;font-weight:700;border-radius:8px;padding:0 5px}
+
+  .top{display:flex;align-items:center;gap:16px;padding:10px 24px;background:var(--surface);border-bottom:1px solid var(--line)}
+  .search{flex:1;max-width:420px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--ink-3)}
+  .search kbd{margin-left:auto;font:inherit;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+  .who{margin-left:auto;font-size:13px;color:var(--ink-2)}
+
+  .head{background:var(--surface);padding:18px 24px 0;border-bottom:1px solid var(--line)}
+  .idrow{display:flex;gap:16px;align-items:center}
+  .av{width:52px;height:52px;border-radius:12px;background:#D7E1F5;color:var(--rail);display:grid;place-items:center;font-weight:700;font-size:18px}
+  .idrow h1{font-size:22px;margin:0;font-weight:600}
+  .sub{color:var(--ink-2)}
+  .chips{display:flex;gap:8px;margin-left:16px}
+  .chip{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px}
+  .chip.ok{background:var(--green-tint);color:var(--green)}
+  .chip.warn{background:var(--amber-tint);color:var(--amber)}
+  .hact{margin-left:auto;display:flex;gap:8px}
+  .tabs{display:flex;gap:4px;margin-top:16px}
+  .tabs a{padding:10px 12px;color:var(--ink-2);text-decoration:none;font-weight:500;border-bottom:2px solid transparent}
+  .tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--cobalt);font-weight:600}
+  .tabs .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#E3A21A;margin-left:6px;vertical-align:middle}
+
+  .body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20px 24px 48px;align-items:start}
+  .sheet{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .grp{padding:4px 20px 8px;border-bottom:1px solid var(--line)}
+  .grp:last-child{border-bottom:0}
+  .ghead{display:flex;align-items:center;justify-content:space-between;padding:14px 0 6px}
+  .ghead h2{font-size:15px;margin:0;font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px}
+  .f{padding:9px 0;border-top:1px solid #F0F2F6;display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:baseline}
+  .f .k{color:var(--ink-3)}
+  .f .v{font-weight:500}
+  .f .t{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
+  .f.wide{grid-column:1/-1}
+
+  /* signature: inline diff with decision */
+  .diff{grid-column:1/-1;border:1px solid var(--amber-line);background:var(--amber-tint);border-radius:8px;padding:10px 12px;margin:8px 0;display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:center}
+  .diff .k{color:var(--amber);font-weight:600}
+  .was{color:var(--ink-3);text-decoration:line-through}
+  .now{font-weight:600;background:#FFE3A3;border-radius:4px;padding:1px 6px}
+  .diff .t{font-size:12px;color:var(--amber);display:block;margin-top:2px}
+
+  .btn{font:inherit;font-weight:600;border-radius:8px;padding:7px 12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;min-height:34px}
+  .btn.pri{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+  .btn.sm{padding:4px 10px;min-height:30px;font-size:13px}
+  .edit{font:inherit;font-weight:600;color:var(--cobalt);background:none;border:0;cursor:pointer;padding:4px 6px;border-radius:6px}
+  .edit:hover{background:var(--cobalt-tint)}
+  .mask{letter-spacing:.12em}
+  .reveal{font:inherit;font-size:12px;font-weight:600;color:var(--cobalt);background:var(--cobalt-tint);border:0;border-radius:6px;padding:3px 8px;margin-left:8px;cursor:pointer}
+
+  /* right rail */
+  .rail h3{font-size:13px;margin:0 0 10px;color:var(--ink-2);font-weight:600}
+  .needs{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  .need{display:flex;gap:10px;padding:10px 0;border-top:1px solid #F0F2F6}
+  .need:first-of-type{border-top:0;padding-top:0}
+  .need .ic{width:8px;height:8px;border-radius:50%;background:#E3A21A;margin-top:6px;flex:none}
+  .need p{margin:0}
+  .need small{color:var(--ink-3)}
+  .tl{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .ev{position:relative;padding:0 0 14px 18px;border-left:2px solid var(--line);margin-left:4px}
+  .ev:last-child{padding-bottom:0}
+  .ev::before{content:"";position:absolute;left:-6px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--surface);border:2px solid var(--cobalt)}
+  .ev p{margin:0}
+  .ev small{color:var(--ink-3)}
+  .delta{font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox<span class="badge">6</span></a>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+
+  <div>
+    <div class="top">
+      <div class="search" role="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <span class="who">Brightwell &amp; Co. Jordan Lee, HR admin</span>
+    </div>
+
+    <header class="head">
+      <div class="idrow">
+        <div class="av" aria-hidden="true">MO</div>
+        <div>
+          <h1>Marisol Ortega</h1>
+          <div class="sub">Operations Coordinator in Operations, reports to Daniel Kim</div>
+        </div>
+        <div class="chips"><span class="chip ok">Active</span><span class="chip warn">2 need you</span></div>
+        <div class="hact"><button class="btn">Record leave</button><button class="btn">Offboard</button></div>
+      </div>
+      <nav class="tabs" aria-label="Profile sections">
+        <a href="#" aria-current="page">Overview</a><a href="#">Job and pay</a><a href="#">Personal<span class="dot" aria-label="1 pending"></span></a><a href="#">Bank and ID</a><a href="#">Documents<span class="dot" aria-label="1 expiring"></span></a><a href="#">Leave</a><a href="#">History</a>
+      </nav>
+    </header>
+
+    <div class="body">
+      <div class="sheet">
+        <div class="grp">
+          <div class="ghead"><h2>Job</h2><button class="edit">Edit</button></div>
+          <div class="grid">
+            <div class="f"><span class="k">Job title</span><span class="v">Operations Coordinator<span class="t">Since 1 Jun 2025</span></span></div>
+            <div class="f"><span class="k">Department</span><span class="v">Operations</span></div>
+            <div class="f"><span class="k">Manager</span><span class="v">Daniel Kim</span></div>
+            <div class="f"><span class="k">Employment</span><span class="v">Full-time, permanent</span></div>
+            <div class="f"><span class="k">Start date</span><span class="v">14 Mar 2022<span class="t">4 years, 8 months</span></span></div>
+            <div class="f"><span class="k">Work email</span><span class="v">marisol@brightwell.co</span></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="ghead"><h2>Pay</h2><button class="edit">Edit</button></div>
+          <div class="grid">
+            <div class="f"><span class="k">Salary</span><span class="v">USD 4,850.00 / month<span class="t">From 1 Dec 2025, was 4,500.00</span></span></div>
+            <div class="f"><span class="k">Frequency</span><span class="v">Monthly</span></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="ghead"><h2>Personal</h2><button class="edit">Edit</button></div>
+          <div class="grid">
+            <div class="diff" role="group" aria-label="Pending change to mobile phone">
+              <span class="k">Mobile phone</span>
+              <span><span class="was">+1 415 555 0182</span>&ensp;<span class="now">+1 415 555 0247</span><span class="t">Changed by Marisol on 20 Nov</span></span>
+              <span style="display:flex;gap:6px"><button class="btn sm">Reject</button><button class="btn sm pri">Approve</button></span>
+            </div>
+            <div class="f"><span class="k">Date of birth</span><span class="v">9 Aug 1994</span></div>
+            <div class="f"><span class="k">Personal email</span><span class="v">marisol.ortega@fastmail.com</span></div>
+            <div class="f wide"><span class="k">Home address</span><span class="v">2140 Larkin Street, San Francisco, CA 94109</span></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="ghead"><h2>Bank and ID</h2><button class="edit">Edit</button></div>
+          <div class="grid">
+            <div class="f"><span class="k">Bank account</span><span class="v"><span class="mask">•••• 4412</span><button class="reveal" aria-label="Reveal bank account. Reveals are logged">Reveal</button></span></div>
+            <div class="f"><span class="k">Tax ID</span><span class="v"><span class="mask">•••–••–7730</span><button class="reveal" aria-label="Reveal tax ID. Reveals are logged">Reveal</button></span></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="ghead"><h2>Emergency contact</h2><button class="edit">Edit</button></div>
+          <div class="grid">
+            <div class="f"><span class="k">Name</span><span class="v">Lucía Ortega, sister</span></div>
+            <div class="f"><span class="k">Phone</span><span class="v">+1 650 555 0119</span></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="rail">
+        <div class="needs">
+          <h3>Needs you</h3>
+          <div class="need"><span class="ic"></span><div><p>Review new mobile number</p><small>Submitted 20 Nov</small></div></div>
+          <div class="need"><span class="ic"></span><div><p>Work permit expires 15 Jan 2026</p><small>In 54 days. <button class="edit" style="padding:0">Request renewal</button></small></div></div>
+        </div>
+        <div class="tl">
+          <h3>Recent changes</h3>
+          <div class="ev"><p>Salary <span class="delta">4,500.00 → 4,850.00</span></p><small>Jordan Lee, 18 Nov. Effective 1 Dec</small></div>
+          <div class="ev"><p>Home address updated</p><small>Marisol, 6 Nov. Approved by Jordan Lee</small></div>
+          <div class="ev"><p>Tax ID revealed</p><small>Jordan Lee, 5 Nov</small></div>
+          <div class="ev"><p>Imported from spreadsheet</p><small>Jordan Lee, 2 Nov</small></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+</body>
+</html>

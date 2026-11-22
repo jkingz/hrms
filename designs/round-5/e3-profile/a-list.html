@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My profile — A · Section list</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- A · Section list: one row per section with its status; tapping opens that section to read and edit.
+     The editing state shows the Personal section open. views: ?state=editing | returned | sent -->
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:160px"></main>
+<script src="me.js"></script>
+<script>
+const p=document.querySelector('[data-p]');
+if(EDIT){
+  p.innerHTML=`<div class="ehead"><a href="?" aria-label="Back to my profile">‹</a><h1>Personal</h1></div>
+  <section class="psec" style="margin-top:8px"><div class="pcard">${SECTIONS[0][1].filter(f=>f[0]!=='Home address').map(f=>`<div class="prow"><span style="flex:1;min-width:0"><span class="fl">${f[0]}</span><br>${valueHTML(f)}</span>${statusChip(f[2])}</div>`).join('')}</div></section>
+  <section class="psec"><h2>Home address</h2>${addressForm}</section>
+  <div class="pfoot"><div><a class="pbtn pri" href="?state=sent">Send for review</a><a class="pbtn" href="?">Cancel</a></div></div>`;
+} else {
+  const status=s=>{const f=s[1];if(f.some(x=>x[2]==='returned'))return statusChip('returned');if(f.some(x=>x[2]==='todo'))return statusChip('todo');const n=f.filter(x=>x[2]==='pending').length;return n?`<span class="chip">${n} with HR</span>`:''};
+  p.innerHTML=`<div class="ehead"><h1 style="padding-left:8px">My profile</h1></div>${meHead}
+  ${SENT?'<section class="psec"><p class="okbar" role="status">Sent. Jordan in HR will review your new address. You\'ll get a notification when it\'s approved.</p></section>':''}
+  <section class="psec"><div class="pcard">${SECTIONS.map(s=>`<a class="prow" href="?state=editing"><span style="flex:1"><b>${s[0]}</b><small>${s[1].slice(0,2).map(f=>f[2]==='hidden'?'Hidden':f[1]).join(' · ')}</small></span>${status(s)}<span class="chev" aria-hidden="true">›</span></a>`).join('')}</div></section>
+  <section class="psec"><h2>Set by HR</h2><div class="pcard">${HR_OWNED.map(([l,v])=>`<div class="prow"><span><small>${l}</small><b>${v}</b></span></div>`).join('')}<p class="hrowned">Ask Jordan Lee if any of these are wrong</p></div></section>
+  <section class="psec"><a class="pbtn" href="#">Download my data</a></section>`+tabbar('Profile');
+}
+</script>
+</body>
+</html>

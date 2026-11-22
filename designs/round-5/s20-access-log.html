@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access log</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- S20, supporting. Who saw sensitive data, of whom, and when. Read-only. views: default · ?state=empty -->
+<style>
+  .page{max-width:1100px;padding:var(--space-6) var(--space-6) var(--space-12)}
+  .ph{display:flex;align-items:flex-end;gap:16px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2)}
+  .ph .btn{margin-left:auto}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .tools{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--color-line)}
+  select{font:inherit;height:var(--size-control);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;background:var(--color-surface);color:var(--color-ink)}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:10px 16px;border-bottom:1px solid var(--color-line)}
+  td{padding:10px 16px;border-top:1px solid var(--color-line-2);vertical-align:top}
+  tbody tr:first-child td{border-top:0}
+  td.when{white-space:nowrap;color:var(--color-ink-2)} td b{font-weight:500}
+  .day td{background:var(--color-bg);font-size:var(--text-xs);font-weight:600;color:var(--color-ink-3);padding:6px 16px}
+  .foot{padding:12px 16px;border-top:1px solid var(--color-line);color:var(--color-ink-3);font-size:var(--text-sm)}
+  .emptyv{padding:48px 24px;text-align:center} .emptyv h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600} .emptyv p{color:var(--color-ink-2);margin:4px auto 0;max-width:460px}
+</style>
+</head>
+<body>
+<div class="app" data-app="settings" data-crumb="Settings / <b>Access log</b>" data-badge="6">
+  <div><main class="page">
+    <div class="ph"><div><h1>Access log</h1><p>Every time someone revealed, exported or downloaded sensitive data. Nobody can edit or delete these entries.</p></div><button class="btn">Download log as CSV</button></div>
+    <div class="sheet" data-sheet></div>
+  </main></div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const empty=new URLSearchParams(location.search).get('state')==='empty';
+const L=[['Today',[['10:21','Jordan Lee','Exported payroll','November 2025 · 43 people, including bank accounts'],['09:58','Jordan Lee','Revealed Tax ID','Ana Petrova, while reviewing her submission']]],
+ ['Thu 20 Nov',[['15:02','Jordan Lee','Changed a role','Sam Okafor: HR admin → Employee']]],
+ ['Wed 5 Nov',[['11:40','Jordan Lee','Revealed Tax ID','Marisol Ortega'],['11:38','Jordan Lee','Revealed bank account','Marisol Ortega']]],
+ ['Fri 31 Oct',[['16:05','Jordan Lee','Exported payroll','October 2025 · 42 people, including bank accounts']]],
+ ['Mon 27 Oct',[['09:15','Marisol Ortega','Downloaded her own data','Everything held about her, as a ZIP']]]];
+const s=document.querySelector('[data-sheet]');
+if(empty)s.innerHTML='<div class="emptyv"><h2>Nothing logged yet</h2><p>When anyone reveals a hidden salary, bank account or ID, exports payroll, or downloads data, it shows here with who, what and when.</p></div>';
+else s.innerHTML=`<div class="tools"><select aria-label="Who"><option>Anyone</option><option>Jordan Lee</option><option>Priya Nair</option></select><select aria-label="What"><option>All actions</option><option>Reveals</option><option>Exports</option><option>Downloads</option><option>Role changes</option></select><select aria-label="Whose data"><option>Anyone's data</option><option>Marisol Ortega</option><option>Ana Petrova</option></select></div>
+ <table><thead><tr><th style="width:90px">Time</th><th style="width:170px">Who</th><th style="width:220px">Did what</th><th>Whose data</th></tr></thead><tbody>
+ ${L.map(([d,rows])=>`<tr class="day"><td colspan="4">${d}</td></tr>`+rows.map(([t,w,a,o])=>`<tr><td class="when">${t}</td><td><b>${w}</b></td><td>${a}</td><td>${o}</td></tr>`).join('')).join('')}</tbody></table>
+ <div class="foot">Kept for 7 years. Showing the last 30 days</div>`;
+</script>
+</body>
+</html>

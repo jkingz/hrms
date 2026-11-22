@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["app", "frontend", "server"]
+
+# applies to the wasm build (TRD §13: bundle under 1 MB compressed)
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+
+# Exact versions, per TRD §1. Bump deliberately; Leptos changes API between minors.
+[workspace.dependencies]
+leptos = "=0.8.23"
+leptos_meta = "=0.8.7"
+leptos_router = "=0.8.17"
+leptos_axum = "=0.8.10"
+axum = "=0.8.9"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net"] }
+console_error_panic_hook = "=0.1.7"
+wasm-bindgen = "=0.2.130"
+
+[[workspace.metadata.leptos]]
+name = "hrms"
+bin-package = "server"
+lib-package = "frontend"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+# Tailwind v4, themed from designs/tokens.css (ADR 0002). Version: LEPTOS_TAILWIND_VERSION (see README).
+tailwind-input-file = "style/tailwind.css"
+assets-dir = "public"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+browserquery = "defaults"
+env = "DEV"
+bin-features = []
+bin-default-features = false
+lib-features = []
+lib-default-features = false

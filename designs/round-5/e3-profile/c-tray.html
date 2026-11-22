@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My profile — C · Changes tray</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- C · Changes tray: tap any field to change it; changes collect in a tray above the tab bar and go to HR together,
+     so HR reviews one submission, not five. views: ?state=editing | returned | sent -->
+<style>
+  .need{display:grid;gap:8px}
+  .f{display:flex;gap:12px;align-items:center;padding:10px 16px;min-height:56px;border-top:1px solid var(--color-line-2);text-decoration:none;color:inherit}
+  .f:first-child{border-top:0}
+  .f > span:first-child{flex:1;min-width:0}
+  .f .chev{color:var(--color-ink-3)}
+  .f.changed{background:var(--color-action-tint)}
+  .tray{position:fixed;left:0;right:0;bottom:56px;display:flex;justify-content:center;z-index:4;padding:0 12px 8px}
+  .tray > div{width:100%;max-width:406px;background:var(--color-ink);color:#fff;border-radius:var(--radius-lg);padding:12px 12px 12px 16px;display:flex;gap:12px;align-items:center;box-shadow:var(--shadow-dialog)}
+  .tray b{font-weight:600;display:block} .tray small{color:#C9D1DE;font-size:var(--text-xs)}
+  .tray .pbtn{width:auto;min-height:44px;padding:0 16px;margin-left:auto;font-size:var(--text-md);flex:none}
+  .ret{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);border-radius:var(--radius-lg);padding:14px 16px;display:grid;gap:8px}
+  .ret b{color:var(--color-danger);font-weight:600} .ret p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .ret .pbtn{min-height:44px;font-size:var(--text-md)}
+</style>
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:180px"></main>
+<script src="me.js"></script>
+<script>
+const p=document.querySelector('[data-p]');
+const permit=SECTIONS[3][1][0];
+p.innerHTML=`<div class="ehead"><h1 style="padding-left:8px">My profile</h1></div>${meHead}
+ ${SENT?'<section class="psec"><p class="okbar" role="status">2 changes sent to Jordan in HR. They stay marked "With HR" until approved.</p></section>':''}
+ <section class="psec">${RET?`<div class="ret" role="alert"><b>Your work permit was returned</b><p>${permit[3]}</p><a class="pbtn pri" href="#">Upload again</a></div>`:`<div class="task"><span class="from">To do</span><b>Upload your work permit renewal</b><p>Your current permit expires on 15 Jan 2026.</p><a class="pbtn pri" href="#">Upload renewal</a></div>`}</section>
+ ${SECTIONS.map(([name,fs])=>`<section class="psec"><h2>${name}</h2><div class="pcard">${fs.filter(f=>!(name==='Documents'&&f[0]==='Work permit')).map(f=>{const ch=EDIT&&(f[0]==='Home address'||(name==='Emergency contact'&&f[0]==='Phone'));
+   return `<a class="f ${ch?'changed':''}" href="#"><span><span class="fl">${f[0]}</span><br>${valueHTML(ch?[f[0],f[1],'','']:f)}${ch?'<span class="fsub" style="color:var(--color-action)">Changed, not sent yet</span>':''}</span>${statusChip(ch?'':f[2])}<span class="chev" aria-hidden="true">›</span></a>`}).join('')}</div></section>`).join('')}
+ <section class="psec"><h2>Set by HR</h2><div class="pcard">${HR_OWNED.map(([l,v])=>`<div class="prow"><span><small>${l}</small><b>${v}</b></span></div>`).join('')}</div></section>`
+ +(EDIT?`<div class="tray" role="region" aria-label="Changes to send"><div><span><b>2 changes to send</b><small>Home address · Emergency phone</small></span><a class="pbtn pri" href="?state=sent">Send to HR</a></div></div>`:'')+tabbar('Profile');
+</script>
+</body>
+</html>

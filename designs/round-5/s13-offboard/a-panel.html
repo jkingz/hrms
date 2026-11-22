@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offboard — A · Panel on the profile</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- A · Panel: offboarding opens in the profile's side panel (where the field inspector lives), next to her record.
+     views: ?state=blocked | confirm | done -->
+<style>
+  .head{background:var(--color-surface);padding:20px 24px;border-bottom:1px solid var(--color-line);display:flex;gap:16px;align-items:center}
+  .head .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .head h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;display:flex;gap:8px;align-items:center}
+  .head p{color:var(--color-ink-2)}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1376px;align-items:start}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);opacity:.72}
+  .grp{padding:0 var(--space-6) 8px} .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;min-height:var(--size-section-head)} .ghead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .grid{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+  .f{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .f .k{font-size:var(--text-sm);color:var(--color-ink-3)} .f .v{font-weight:500}
+  .panel{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);position:sticky;top:24px}
+  .phead{padding:20px 20px 12px;border-bottom:1px solid var(--color-line)}
+  .phead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .phead p{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .pbody{padding:16px 20px;display:grid;gap:16px}
+  .pbody h3{font-size:var(--text-sm);font-weight:600;margin-bottom:-6px}
+  .rep{grid-template-columns:32px minmax(0,1fr) 170px!important}
+  .kv{font-size:var(--text-sm);color:var(--color-ink-2)} .kv b{color:var(--color-ink);font-weight:600}
+  .warnline{font-size:var(--text-sm);color:var(--color-pending)}
+  .pfoot{display:flex;gap:8px;justify-content:flex-end;padding:16px 20px;border-top:1px solid var(--color-line)}
+  @media (max-width:1279px){.body{grid-template-columns:minmax(0,1fr) 400px}.grid{grid-template-columns:1fr}}
+  @media (max-width:1099px){.body{grid-template-columns:1fr}.sheet{display:none}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="People / <b>Lina Cho</b>" data-badge="6">
+  <div>
+    <header class="head"><span class="av" aria-hidden="true">LC</span><div><h1>Lina Cho <span class="chip ok" data-chip>Active</span></h1><p>Logistics Lead · Logistics · Reports to Daniel Kim · Since 2 Feb 2021 · Manages 3 people</p></div></header>
+    <div class="body">
+      <div class="sheet" aria-hidden="true">
+        <section class="grp"><div class="ghead"><h2>Job</h2></div><div class="grid"><div class="f"><span class="k">Job title</span><span class="v">Logistics Lead</span></div><div class="f"><span class="k">Department</span><span class="v">Logistics</span></div><div class="f"><span class="k">Manager</span><span class="v">Daniel Kim</span></div><div class="f"><span class="k">Start date</span><span class="v">2 Feb 2021</span></div></div></section>
+        <section class="grp"><div class="ghead"><h2>Leave</h2></div><div class="grid"><div class="f"><span class="k">Annual</span><span class="v">7 of 20 days left</span></div><div class="f"><span class="k">Next leave</span><span class="v">22–23 Dec, approved</span></div></div></section>
+        <section class="grp"><div class="ghead"><h2>Team</h2></div><div class="grid"><div class="f"><span class="k">Reports</span><span class="v">Omar Haddad, Ben Hart, Leo Brandt</span></div></div></section>
+      </div>
+      <aside class="panel" aria-labelledby="ph" data-panel></aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="off.js"></script>
+<script>
+offInit();
+const p=document.querySelector('[data-panel]');
+if(STATE==='done'){p.innerHTML=DONE;const c=document.querySelector('[data-chip]');c.className='chip';c.textContent='Offboarding · last day 19 Dec'}
+else p.innerHTML=`<div class="phead"><h2 id="ph">Offboard Lina</h2><p>Nothing changes until you confirm. You can cancel until her last day.</p></div>
+ <div class="pbody">${BLOCKED?`<div class="alert" role="alert">${BLOCK_MSG}</div>`:''}
+  ${field.last}${field.reason}
+  <h3>Her 3 reports need a new manager</h3><div>${reassign()}</div>
+  <p class="fhint" style="font-size:var(--text-sm);line-height:20px">${PENDING}</p>
+  <h3>Leave</h3><p class="kv"><b>${LEAVE.left}</b> unused on 19 Dec. ${LEAVE.note}</p><p class="warnline">${LEAVE.after}</p></div>
+ <div class="pfoot"><button class="btn">Cancel</button><button class="btn pri" data-confirm>Offboard Lina…</button></div>`;
+</script>
+</body>
+</html>

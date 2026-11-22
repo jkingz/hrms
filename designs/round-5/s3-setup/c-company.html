@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup — C · Company so far</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- views: ?state=first | partial (default) | done. Signature: the company record builds up; empty sections are the to-do -->
+<style>
+  .page{display:grid;grid-template-columns:280px minmax(0,1fr);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1240px;align-items:start}
+  .steps{position:sticky;top:24px}
+  .steps h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .steps > p{color:var(--color-ink-2);margin:4px 0 16px;font-size:var(--text-sm)}
+  .steps ol{list-style:none;padding:0;margin:0}
+  .steps li a{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:8px 10px;margin:0 -10px;border-radius:var(--radius-sm);text-decoration:none;color:var(--color-ink-2)}
+  .steps li a:hover{background:var(--color-surface)}
+  .steps li a[aria-current]{background:var(--color-surface);color:var(--color-ink);box-shadow:inset 0 0 0 1px var(--color-line)}
+  .steps .m{font-size:var(--text-xs);color:var(--color-ink-3)}
+  .num{width:24px;height:24px;border-radius:50%;border:1px solid var(--color-line-input);display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--color-ink-2);background:var(--color-surface)}
+  .num.ok{background:var(--color-ok-tint);border-color:transparent;color:var(--color-ok)}
+  .num svg{width:12px;height:12px}
+  .meter{height:6px;border-radius:6px;background:var(--color-line);overflow:hidden;margin:16px 0 6px}
+  .meter span{display:block;height:100%;background:var(--color-ok)}
+  .prog{font-size:var(--text-sm);color:var(--color-ink-2)}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .idrow{display:flex;gap:16px;align-items:center;padding:20px var(--space-6);border-bottom:1px solid var(--color-line)}
+  .idrow .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .idrow h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .idrow p{color:var(--color-ink-2)}
+  .grp{padding:0 var(--space-6) 8px}
+  .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head)}
+  .ghead h3{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ghead .meta{font-size:var(--text-sm)}
+  .ghead .actions{margin-left:auto}
+  .f{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .f .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .f .v{font-weight:500}
+  .f .t{display:block;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3);font-weight:400}
+  /* the empty section is the to-do: dashed slot, one sentence, the action */
+  .slot{border:1px dashed var(--color-line-input);border-radius:var(--radius-md);padding:16px;margin:0 0 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center}
+  .slot p{color:var(--color-ink-2)}
+  .slot small{color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .slot .acts{grid-row:1/3;grid-column:2;display:flex;gap:8px}
+  .slot.next{border-color:var(--color-action-line);background:var(--color-action-tint)}
+  .lt{width:100%;border-collapse:collapse;margin-bottom:8px}
+  .lt th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:8px 0;border-top:1px solid var(--color-line-2)}
+  .lt td{font-weight:500;padding:8px 0;border-top:1px solid var(--color-line-2)}
+  .donebanner{background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-lg);padding:16px 20px;font-weight:500;margin-bottom:16px}
+  .donebanner p{color:var(--color-ink-2);font-weight:400;margin-top:2px}
+  @media (max-width:1099px){.page{grid-template-columns:1fr}.steps{position:static}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top"><span class="crumb"><b>Inbox</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button></div>
+    <div class="page">
+      <nav class="steps" aria-label="Setup steps">
+        <h1>Set up your company</h1>
+        <p>Each step fills in a part of Brightwell Co. Skip any and come back.</p>
+        <ol data-nav></ol>
+        <div class="meter" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="5" data-meter><span></span></div>
+        <div class="prog" data-prog></div>
+      </nav>
+      <main>
+        <div class="donebanner" role="status" data-donebanner hidden>Setup done. Your inbox takes over from here<p>Requests, profile changes and reminders will show up in the inbox. Change any of this in Settings.</p></div>
+        <div class="sheet">
+          <div class="idrow"><span class="av" aria-hidden="true">BC</span><div><h2>Brightwell Co.</h2><p>Created today by Jordan Lee · you're the HR admin</p></div></div>
+          <div data-secs></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+<script src="steps.js"></script>
+<script>
+const check='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+const m=document.querySelector('[data-meter]');m.setAttribute('aria-valuenow',doneCount);m.firstChild.style.width=doneCount*20+'%';
+document.querySelector('[data-prog]').textContent=progressText;
+document.querySelector('[data-donebanner]').hidden=STATE!=='done';
+document.querySelector('[data-nav]').innerHTML=STEPS.map((s,i)=>`<li><a href="#s-${s.id}" ${s===nextStep?'aria-current="step"':''}><span class="num ${s.done?'ok':''}">${s.done?check:i+1}</span><span>${s.name}</span><span class="m">${s.done?'Done':s.min+' min'}</span></a></li>`).join('');
+const FILLED={
+ company:`<div class="f"><span class="k">Currency</span><span class="v">USD</span></div><div class="f"><span class="k">Dates</span><span class="v">22 Nov 2025</span></div><div class="f"><span class="k">Keep records</span><span class="v">7 years after someone leaves<span class="t">Then they're deleted, with a reminder in your inbox first</span></span></div>`,
+ leave:`<table class="lt"><thead><tr><th>Type</th><th>Days a year</th><th>Carry-over</th></tr></thead><tbody><tr><td>Annual</td><td>20</td><td>Up to 5 days</td></tr><tr><td>Sick</td><td>10</td><td>No</td></tr><tr><td>Unpaid</td><td>No limit</td><td>—</td></tr></tbody></table>`,
+ holidays:`<div class="f"><span class="k">2025</span><span class="v">11 days<span class="t">Next: Thu 27 Nov, Thanksgiving</span></span></div><div class="f"><span class="k">2026</span><span class="v">11 days</span></div>`,
+ import:`<div class="f"><span class="k">People</span><span class="v">43 imported<span class="t">From staff-2025.csv</span></span></div><div class="f"><span class="k">To fix</span><span class="v" style="color:var(--color-pending)">4 rows, waiting in your inbox</span></div>`,
+ invite:`<div class="f"><span class="k">Invited</span><span class="v">41 of 43<span class="t">2 people have no work email yet</span></span></div>`
+};
+const TITLE={company:'Company and formats',leave:'Leave policy',holidays:'Holidays',import:'People',invite:'Invites'};
+document.querySelector('[data-secs]').innerHTML=STEPS.map(s=>{
+  const isNext=s===nextStep;
+  return `<section class="grp" id="s-${s.id}" aria-labelledby="h-${s.id}"><div class="ghead"><h3 id="h-${s.id}">${TITLE[s.id]}</h3><span class="meta" style="color:var(--color-${s.done?'ink-3':'pending'})">${s.done?s.by:'Not set up yet'}</span>${s.done?'<div class="actions"><button class="btn edit">Change</button></div>':''}</div>
+  ${s.done?FILLED[s.id]:`<div class="slot ${isNext?'next':''}"><p>${s.what}</p><small>About ${s.min} minutes. You'll need: ${s.need.charAt(0).toLowerCase()+s.need.slice(1)}</small><span class="acts"><button class="btn sm">Skip for now</button><a class="btn ${isNext?'pri':'edit'}" href="#">${s.cta}</a></span></div>`}</section>`;
+}).join('');
+</script>
+</body>
+</html>

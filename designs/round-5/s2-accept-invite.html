@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join Brightwell Co. — Brightwell HR</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- phone screen (375). views: ?state=expired | error | loading
+     New phone pattern: 44px inputs and buttons, 20px side padding, full-width primary at the bottom of the form -->
+<style>
+  body{background:var(--color-surface)}
+  .phone{max-width:430px;margin:0 auto;min-height:100vh;padding:24px 20px 32px;display:flex;flex-direction:column}
+  .co{display:flex;align-items:center;gap:12px;margin:8px 0 28px}
+  .co .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .co b{display:block;font-weight:600}
+  .co small{color:var(--color-ink-3);font-size:var(--text-sm)}
+  h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:8px}
+  .lead{color:var(--color-ink-2);margin-bottom:24px}
+  form{display:grid;gap:18px}
+  label{display:flex;flex-direction:column;gap:6px;font-size:var(--text-sm);font-weight:500;color:var(--color-ink-2)}
+  input{font:inherit;font-size:16px;color:var(--color-ink);height:44px;border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 12px;width:100%}
+  input:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
+  input[readonly]{background:var(--color-bg);color:var(--color-ink-2)}
+  .fhint{font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3);font-weight:400}
+  .pw{position:relative}
+  .pw input{padding-right:72px}
+  .pw button{position:absolute;right:0;top:0;height:44px;min-width:64px;font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:none;border:0;cursor:pointer}
+  .submit{width:100%;justify-content:center;min-height:48px;font-size:16px;margin-top:6px}
+  .alert{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);color:var(--color-danger);border-radius:var(--radius-md);padding:12px 14px;font-size:var(--text-sm);font-weight:500}
+  .spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+  .then{margin-top:28px;padding-top:20px;border-top:1px solid var(--color-line)}
+  .then h2{font-size:var(--text-sm);font-weight:500;color:var(--color-ink-3);margin-bottom:8px}
+  .then li{margin:4px 0;color:var(--color-ink-2)}
+  .then ol{padding-left:20px;margin:0}
+  .fine{margin-top:auto;padding-top:24px;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3)}
+  .expired{background:var(--color-bg);border-radius:var(--radius-lg);padding:20px}
+  .expired h1{font-size:var(--text-lg);line-height:var(--leading-lg)}
+  .expired p{color:var(--color-ink-2)}
+  .expired p + p{margin-top:12px}
+</style>
+</head>
+<body>
+<main class="phone">
+  <div class="co"><span class="av" aria-hidden="true">BC</span><span><b>Brightwell Co.</b><small>on Brightwell HR</small></span></div>
+
+  <div data-live>
+    <h1>Jordan Lee invited you to join Brightwell Co.</h1>
+    <p class="lead">Set a password to request leave, see your balance and keep your details up to date.</p>
+    <form onsubmit="return false" novalidate>
+      <div class="alert" role="alert" data-alert hidden>Couldn't set your password: the connection dropped. Nothing was saved. Try again.</div>
+      <label>Your email<input type="email" value="ana@brightwell.co" readonly aria-describedby="emhelp"><span class="fhint" id="emhelp">From your invite. Ask Jordan if it's wrong</span></label>
+      <label>Choose a password
+        <span class="pw"><input type="password" autocomplete="new-password" aria-describedby="pwhelp" value="tidal-orchard-7"><button type="button" data-show aria-pressed="false">Show</button></span>
+        <span class="fhint" id="pwhelp">At least 10 characters. A short phrase works well</span></label>
+      <button class="btn pri submit" type="submit" data-submit><span data-label>Set password &amp; continue</span></button>
+    </form>
+    <div class="then">
+      <h2>Next, about 10 minutes</h2>
+      <ol><li>Add your personal and emergency details</li><li>Add your bank account for pay</li><li>Upload your ID and signed contract</li></ol>
+    </div>
+  </div>
+
+  <div class="expired" data-expired hidden role="status">
+    <h1>This invite link has expired</h1>
+    <p>Links last 7 days for your security. Ask Jordan Lee at Brightwell Co. for a new one.</p>
+    <p>Nothing about you has been saved yet.</p>
+  </div>
+
+  <p class="fine">Only Brightwell Co.'s HR team sees your bank and ID details. You can download everything held about you at any time from your account.</p>
+</main>
+<script>
+const state=new URLSearchParams(location.search).get('state');
+const pw=document.querySelector('.pw input'), show=document.querySelector('[data-show]');
+show.onclick=()=>{const on=pw.type==='password';pw.type=on?'text':'password';show.textContent=on?'Hide':'Show';show.setAttribute('aria-pressed',on)};
+if(state==='expired'){document.querySelector('[data-live]').hidden=true;document.querySelector('[data-expired]').hidden=false}
+if(state==='error')document.querySelector('[data-alert]').hidden=false;
+if(state==='loading'){const b=document.querySelector('[data-submit]');b.disabled=true;b.setAttribute('aria-busy','true');b.insertAdjacentHTML('afterbegin','<span class="spin" aria-hidden="true"></span>');b.querySelector('[data-label]').textContent='Setting your password'}
+</script>
+</body>
+</html>

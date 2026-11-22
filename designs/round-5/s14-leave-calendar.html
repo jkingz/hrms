@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave calendar</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="calendar.css">
+<!-- S14, supporting. One month, people down the side, days across. Pending is dashed and labelled; approved is solid.
+     views: default · ?role=manager (Daniel's team only) · ?state=loading -->
+<style>
+  .page{padding:var(--space-6) var(--space-6) var(--space-12)}
+  .ph{display:flex;align-items:center;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .tabs{display:flex;gap:20px;margin-left:8px}
+  .tabs a{color:var(--color-ink-3);text-decoration:none;font-weight:500;padding-bottom:4px;border-bottom:2px solid transparent}
+  .tabs a[aria-current]{color:var(--color-ink);border-bottom-color:var(--color-ink)}
+  .ph .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .mnav{display:flex;align-items:center;gap:4px}
+  .mnav b{font-weight:600;min-width:140px;text-align:center}
+  .mnav button{width:32px;height:32px;border:1px solid var(--color-line);border-radius:var(--radius-sm);background:var(--color-surface);cursor:pointer;color:var(--color-ink-2)}
+  select{font:inherit;height:var(--size-control);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;background:var(--color-surface);color:var(--color-ink)}
+  .sum{display:flex;gap:24px;align-items:center;margin-bottom:12px;font-size:var(--text-sm);color:var(--color-ink-2)}
+  .sum b{color:var(--color-pending);font-weight:600}
+  .legend{margin-left:auto;display:flex;gap:16px;color:var(--color-ink-3);font-size:var(--text-xs)}
+  .legend i{display:inline-block;width:18px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:auto}
+  @media (max-width:1279px){.cal{grid-template-columns:150px repeat(31,30px)}}
+</style>
+</head>
+<body>
+<div class="app" data-app="leave" data-crumb="<b>Leave</b>" data-badge="6">
+  <div>
+    <main class="page">
+      <div class="ph"><h1>Leave</h1><nav class="tabs" aria-label="Leave views"><a href="#" aria-current="page">Calendar</a><a href="#">Requests <span style="color:var(--color-pending);font-size:12px;font-weight:600">4</span></a></nav>
+        <div class="acts"><div class="mnav"><button aria-label="November 2025">‹</button><b>December 2025</b><button aria-label="January 2026">›</button></div>
+          <select aria-label="Department" data-dept><option>All departments</option><option>Operations</option><option>Design</option><option>Logistics</option><option>Customer Support</option></select>
+          <button class="btn edit">Record leave</button></div></div>
+      <div class="sum" data-sum><span><b>3 requests waiting</b> this month</span><span>Daniel Kim's team would have 2 of 4 off on 17–18 Dec</span>
+        <span class="legend" aria-hidden="true"><span><i style="background:var(--color-ink-2)"></i>Approved</span><span><i style="background:var(--color-pending-tint);border:1.5px dashed var(--color-pending)"></i>Pending</span><span><i style="background:var(--color-surface-muted)"></i>Holiday</span><span><i style="background:var(--color-bg);border:1px solid var(--color-line)"></i>Weekend</span></span></div>
+      <div class="sheet"><div class="cal" role="grid" aria-label="Leave in December 2025" data-cal></div></div>
+    </main>
+  </div>
+</div>
+<script src="../nav.js"></script>
+<script src="leave-data.js"></script>
+<script>
+const role=new URLSearchParams(location.search).get('role');
+const cal=document.querySelector('[data-cal]');
+const days=[...Array(MONTH.days)].map((_,i)=>i+1);
+function render(){
+  const team=role==='manager'?TEAM.filter(t=>REQ.team.includes(t[0])):TEAM;
+  if(STATE==='loading'){cal.setAttribute('aria-busy','true');cal.innerHTML='<div style="grid-column:1/-1;padding:16px">'+'<span class="sk" style="width:100%;height:28px;margin-bottom:12px"></span>'.repeat(8)+'</div>';return}
+  cal.innerHTML=calendarHTML(team);
+  if(role==='manager'){document.querySelector('[data-sum]').firstElementChild.innerHTML='<b>1 request waiting</b> for you';document.querySelector('[data-dept]').hidden=true}
+}
+cal.addEventListener('click',e=>{if(e.target.closest('.bar.pending'))location.href='s15-leave-request/c-calendar.html'});
+render();
+</script>
+</body>
+</html>

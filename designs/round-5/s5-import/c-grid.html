@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import people — C · Your spreadsheet</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- C · Your spreadsheet: the file as a grid you recognise. Each column header carries its match; problem cells are marked in place.
+     views: ?state=empty | loading | error | done -->
+<style>
+  .page{display:grid;grid-template-columns:minmax(0,1fr) var(--size-side-panel);gap:var(--space-6);padding:var(--space-6);height:calc(100vh - var(--size-topbar))}
+  .left{display:flex;flex-direction:column;min-width:0;min-height:0}
+  .ph{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph span{color:var(--color-ink-2)}
+  .ph a{margin-left:auto}
+  .grid{flex:1;overflow:auto;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  table{border-collapse:separate;border-spacing:0;font-size:var(--text-sm);min-width:100%}
+  th,td{border-right:1px solid var(--color-line-2);border-bottom:1px solid var(--color-line-2);padding:0 10px;height:36px;white-space:nowrap;text-align:left}
+  thead th{position:sticky;background:var(--color-surface);z-index:1}
+  thead tr:first-child th{top:0;height:52px;padding:8px 6px;border-bottom:0;vertical-align:bottom}
+  thead tr:nth-child(2) th{top:52px;background:var(--color-bg);font-weight:500;color:var(--color-ink-2);border-bottom:1px solid var(--color-line)}
+  th.rn,td.rn{position:sticky;left:0;background:var(--color-bg);color:var(--color-ink-3);text-align:right;width:48px;z-index:2;font-weight:400}
+  thead th.rn{z-index:3}
+  select{font:inherit;font-size:var(--text-sm);height:32px;border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 6px;background:var(--color-surface);color:var(--color-ink);width:100%;min-width:140px}
+  select:focus,input:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
+  th.chk select{border-color:var(--color-pending);background:var(--color-pending-tint);color:var(--color-pending);font-weight:500}
+  th.skip select{color:var(--color-ink-3)}
+  td.skip,th.skip{color:var(--color-ink-3);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--color-line-2) 6px 7px)}
+  tr.bad td.rn{color:var(--color-pending);font-weight:600}
+  td.bad{background:var(--color-pending-tint);color:var(--color-pending);font-weight:600;box-shadow:inset 0 0 0 1px var(--color-pending-line);cursor:pointer}
+  td.sel{box-shadow:inset 0 0 0 2px var(--color-action);padding:0}
+  td.sel input{font:inherit;font-weight:500;border:0;height:34px;padding:0 10px;width:100%;min-width:200px;background:var(--color-surface)}
+  .gap td{color:var(--color-ink-3);text-align:center;font-size:var(--text-xs);height:24px;background:var(--color-bg)}
+  aside{overflow:auto}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+  .card h2,.card h3{font-size:var(--text-sm);line-height:var(--leading-sm);margin:0 0 8px;color:var(--color-ink-3);font-weight:500}
+  .big{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .big span{font-size:var(--text-md);font-weight:400;color:var(--color-ink-2)}
+  .meter{height:6px;border-radius:6px;background:var(--color-pending-tint);overflow:hidden;margin:10px 0}
+  .meter span{display:block;height:100%;background:var(--color-ok)}
+  .card .pri{width:100%;justify-content:center;margin-top:8px}
+  .card p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .it{display:block;width:100%;text-align:left;font:inherit;background:none;border:0;border-top:1px solid var(--color-line-2);padding:10px 0;cursor:pointer;color:inherit}
+  .it:first-of-type{border-top:0;padding-top:2px}
+  .it b{font-weight:500;display:block}
+  .it span{display:block;color:var(--color-pending);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .it:hover b{color:var(--color-action)}
+  .it[aria-pressed="true"] b{color:var(--color-action)}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox</a>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top"><span class="crumb">Setup / <b>Import people</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button></div>
+    <div data-root></div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script>
+document.head.insertAdjacentHTML('beforeend',`<style>${STATE_CSS}</style>`);
+const root=document.querySelector('[data-root]');
+let sel=null;
+function render(){
+  if(STATE!=='review'){root.innerHTML=`<main style="padding:24px">${otherState()}</main>`;return}
+  const head1=COLS.map(c=>`<th class="${c[2]==='check'?'chk':c[2]==='skip'?'skip':''}"><select aria-label="Field for column ${c[0]}">${FIELDS.map(f=>`<option ${f===c[1]?'selected':''}>${f}</option>`).join('')}</select></th>`).join('');
+  const head2=COLS.map(c=>`<th class="${c[2]==='skip'?'skip':''}">${c[0]}</th>`).join('');
+  let last=1, body='';
+  ROWS.forEach(([r,v,p])=>{
+    if(r-last>1)body+=`<tr class="gap"><td class="rn"></td><td colspan="${COLS.length}">${r-last-1} more rows, no problems</td></tr>`;
+    last=r;
+    const cells=[...v,'—'].map((x,i)=>{
+      const isBad=p&&p[0]===i, isSel=sel===r&&isBad;
+      if(isSel)return `<td class="sel"><input value="${x}" aria-label="${COLS[i][1]}, row ${r}. ${p[1]}" data-edit></td>`;
+      return `<td class="${isBad?'bad':''}${COLS[i][2]==='skip'?' skip':''}" ${isBad?`data-r="${r}" title="${p[1]}" tabindex="0"`:''}>${x||(isBad?'Empty':'')}</td>`;
+    }).join('');
+    body+=`<tr class="${p?'bad':''}"><td class="rn">${r}</td>${cells}</tr>`;
+  });
+  body+=`<tr class="gap"><td class="rn"></td><td colspan="${COLS.length}">${FILE.rows+1-last} more rows, no problems</td></tr>`;
+  const chk=COLS.filter(c=>c[2]==='check');
+  root.innerHTML=`<div class="page"><div class="left">
+    <div class="ph"><h1>${FILE.name}</h1><span>${FILE.rows} rows · ${COLS.length} columns</span><a class="btn sm" href="#">Replace file</a></div>
+    <div class="grid"><table><thead><tr><th class="rn" aria-label="Goes into"></th>${head1}</tr><tr><th class="rn">Row</th>${head2}</tr></thead><tbody>${body}</tbody></table></div></div>
+    <aside>
+      <div class="card"><h2>Ready to import</h2><div class="big">${FILE.ready} <span>of ${FILE.rows} people</span></div>
+        <div class="meter" aria-hidden="true"><span style="width:${FILE.ready/FILE.rows*100}%"></span></div>
+        <p>Rows with problems wait in your inbox. Nothing is saved until you import.</p><button class="btn pri">Import ${FILE.ready} people</button></div>
+      <div class="card"><h3>Columns to check · ${chk.length}</h3>${chk.map(c=>`<button class="it"><b>${c[0]} → ${c[1]}</b><span>${c[3]}</span></button>`).join('')}</div>
+      <div class="card"><h3>Rows to fix · ${PROBLEMS.length}</h3>${PROBLEMS.map(([r,v,p])=>`<button class="it" data-r="${r}" aria-pressed="${sel===r}"><b>Row ${r} · ${v[0]}</b><span>${p[1]}</span></button>`).join('')}</div>
+    </aside></div>`;
+  const ed=root.querySelector('[data-edit]');if(ed){ed.focus();ed.select()}
+}
+root.addEventListener('click',e=>{const t=e.target.closest('[data-r]');if(t){sel=+t.dataset.r;render()}});
+root.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('td[data-r]')){sel=+e.target.dataset.r;render()}if(e.key==='Escape'&&sel){sel=null;render()}});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+-- Self-check for 0001_initial.sql. Run on a scratch database after the migration:
+--   psql -v ON_ERROR_STOP=1 -f migrations/0001_initial.sql -f migrations/check.sql
+-- Runs as a non-owner role so RLS applies, then rolls everything back.
+begin;
+create role hrms_check_app;
+grant usage on schema public to hrms_check_app;
+grant select, insert, update, delete on all tables in schema public to hrms_check_app;
+set local role hrms_check_app;
+
+do $$
+declare
+    a uuid := gen_random_uuid();
+    b uuid := gen_random_uuid();
+    ea uuid; eb uuid; lt uuid; dk uuid; n int;
+begin
+    perform set_config('app.company_id', a::text, true);
+    insert into company (id, name) values (a, 'A');
+    insert into employee (company_id, first_name, last_name, work_email, start_date) values (a, 'Ana', 'A', 'ana@a.test', '2026-01-05') returning id into ea;
+    insert into leave_type (company_id, name) values (a, 'Annual') returning id into lt;
+
+    perform set_config('app.company_id', b::text, true);
+    insert into company (id, name) values (b, 'B');
+    insert into employee (company_id, first_name, last_name, work_email, start_date) values (b, 'Bo', 'B', 'bo@b.test', '2026-01-05') returning id into eb;
+
+    -- tenant B cannot see tenant A
+    select count(*) into n from employee;
+    assert n = 1, 'RLS: B should see only its own employee';
+
+    -- cannot point at another tenant's employee as manager
+    begin
+        update employee set manager_id = ea where id = eb;
+        assert false, 'cross-tenant manager should fail';
+    exception when foreign_key_violation then null;
+    end;
+
+    -- no tenant set: nothing visible
+    perform set_config('app.company_id', '', true);
+    select count(*) into n from employee;
+    assert n = 0, 'RLS: no tenant should see nothing';
+
+    perform set_config('app.company_id', a::text, true);
+
+    -- overlapping pending/approved leave is blocked; withdrawn and cancelled are ignored
+    insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days)
+        values (a, ea, lt, '2026-12-01', '2026-12-03', 3);
+    begin
+        insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days)
+            values (a, ea, lt, '2026-12-03', '2026-12-04', 2);
+        assert false, 'overlapping leave should fail';
+    exception when exclusion_violation then null;
+    end;
+    update leave_request set status = 'withdrawn' where employee_id = ea;
+    insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days)
+        values (a, ea, lt, '2026-12-03', '2026-12-04', 2);
+
+    -- leave split by month: one row per month, keyed on the first day
+    insert into leave_request_month (company_id, request_id, month, days)
+        select a, id, '2026-12-01', days from leave_request where employee_id = ea and status = 'pending';
+    begin
+        insert into leave_request_month (company_id, request_id, month, days)
+            select a, id, '2026-12-15', 1 from leave_request where employee_id = ea and status = 'pending';
+        assert false, 'month must be the first day';
+    exception when check_violation then null;
+    end;
+
+    -- audit is append-only, except during purge
+    insert into field_change (company_id, employee_id, entity, field, new_value, source)
+        values (a, ea, 'employee', 'job_title', 'Designer', 'manual');
+    begin
+        update field_change set new_value = 'x';
+        assert false, 'audit update should fail';
+    exception when raise_exception then null;
+    end;
+    begin
+        delete from employee where id = ea;
+        assert false, 'deleting with history outside purge should fail';
+    exception when raise_exception then null;
+    end;
+    perform set_config('app.purge', 'on', true);
+    delete from employee where id = ea;
+    select count(*) into n from field_change;
+    assert n = 0, 'purge should remove the history too';
+
+    -- purging someone who authored other employees' history keeps that history and its author name
+    declare hr uuid; eh uuid; u uuid; o uuid;
+    begin
+        perform set_config('app.purge', 'off', true);
+        insert into employee (company_id, first_name, last_name, work_email, start_date) values (a, 'Hal', 'H', 'hal@a.test', '2020-01-06') returning id into eh;
+        insert into app_user (company_id, employee_id, email, role) values (a, eh, 'hal@a.test', 'hr_admin') returning id into u;
+        insert into employee (company_id, first_name, last_name, work_email, start_date) values (a, 'Olu', 'O', 'olu@a.test', '2021-01-04') returning id into o;
+        insert into field_change (company_id, employee_id, entity, field, new_value, source, changed_by, changed_by_name)
+            values (a, o, 'employee', 'job_title', 'Lead', 'manual', u, 'Hal H');
+        perform set_config('app.purge', 'on', true);
+        delete from employee where id = eh;
+        select count(*) into n from field_change where employee_id = o and changed_by is null and changed_by_name = 'Hal H';
+        assert n = 1, 'purge should keep others'' history with the author name';
+
+    -- rehire: an archived employee's email can be reused; two live records cannot share it
+    perform set_config('app.purge', 'off', true);
+    update employee set end_date = '2026-03-31', delete_after = '2032-03-31' where id = o;
+    insert into employee (company_id, first_name, last_name, work_email, start_date, previous_employee_id)
+        values (a, 'Olu', 'O', 'olu@a.test', '2026-09-01', o);
+    begin
+        insert into employee (company_id, first_name, last_name, work_email, start_date) values (a, 'Dup', 'D', 'olu@a.test', '2026-09-01');
+        assert false, 'duplicate live work email should fail';
+    exception when unique_violation then null;
+    end;
+    end;
+
+    -- file size limit
+    begin
+        insert into employee (id, company_id, first_name, last_name, work_email, start_date) values (ea, a, 'Ana', 'A', 'ana@a.test', '2026-01-05');
+        insert into document_kind (company_id, name) values (a, 'contract') returning id into dk;
+        insert into document (company_id, employee_id, kind_id, filename, mime_type, size_bytes, storage_key)
+            values (a, ea, dk, 'big.pdf', 'application/pdf', 10485761, 'k1');
+        assert false, 'file over 10 MB should fail';
+    exception when check_violation then null;
+    end;
+
+    raise notice 'schema check: all passed';
+end $$;
+rollback;

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documents</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="../phone.css">
+<!-- E4, supporting (phone). Her documents with expiry; one asked for. views: default · ?state=uploading | empty -->
+<style>
+  .ehead{display:flex;align-items:center;gap:8px;padding:12px 12px 4px}
+  .ehead a{width:44px;height:44px;display:grid;place-items:center;color:var(--color-ink-2);text-decoration:none;font-size:22px}
+  .ehead h1{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ic{width:36px;height:36px;border-radius:var(--radius-md);background:var(--color-bg);display:grid;place-items:center;color:var(--color-ink-3);flex:none}
+  .bar{height:6px;border-radius:6px;background:var(--color-line-2);overflow:hidden;margin-top:6px} .bar span{display:block;height:100%;width:64%;background:var(--color-action)}
+  .note{font-size:var(--text-xs);color:var(--color-ink-3);padding:0 20px;margin-top:12px}
+</style>
+</head>
+<body>
+<main class="phone" data-p></main>
+<script src="e1-home/home.js"></script>
+<script>
+const st=new URLSearchParams(location.search).get('state');
+const doc='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5"/></svg>';
+const D=[['Work permit','Expires Thu 15 Jan 2026, in 54 days','pending','Renewal asked for'],['Passport','Expires Aug 2031','',''],['Employment contract','Signed 10 Mar 2022 · added by HR','',''],['Payslip agreement','Signed 14 Mar 2022 · added by HR','','']];
+document.querySelector('[data-p]').innerHTML=`<div class="ehead"><a href="#" aria-label="Back to my profile">‹</a><h1>Documents</h1></div>
+ ${st==='empty'?`<section class="psec"><div class="pcard" style="padding:20px"><b style="font-weight:600">No documents yet</b><p style="color:var(--color-ink-2);font-size:var(--text-sm);margin:4px 0 12px">Upload your ID and anything HR asks for. Only you and HR can see them.</p><a class="pbtn pri" href="#">Upload a document</a></div></section>`:`
+ <section class="psec"><div class="task"><span class="from">To do</span><b>Work permit renewal</b><p>Take a photo of the new permit or choose a PDF, up to 10 MB.</p>${st==='uploading'?`<div><b style="font-size:var(--text-sm);font-weight:500">permit-2026.jpg · 3.1 MB</b><div class="bar" role="progressbar" aria-label="Uploading" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100"><span></span></div></div>`:'<a class="pbtn pri" href="#">Upload renewal</a>'}</div></section>
+ <section class="psec"><h2>Your documents</h2><div class="pcard">${D.map(([n,s,c,t])=>`<a class="prow" href="#"><span class="ic">${doc}</span><span style="flex:1;min-width:0"><b>${n}</b><small style="${c?'color:var(--color-pending)':''}">${s}</small></span>${t?'<span class="chip pending">To do</span>':''}<span class="chev" aria-hidden="true">›</span></a>`).join('')}</div></section>
+ <section class="psec"><a class="pbtn" href="#">Upload another document</a></section>
+ <p class="note">Only you and HR can open these. HR is reminded 60 days before anything expires.</p>`}`+tabbar('Profile');
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review submission — C · Check against documents</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- C · Check against documents: fields on the left, the uploaded document on the right, so details can be checked against the source.
+     views: ?state=returning | error | done -->
+<style>
+  .page{display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:var(--space-6);padding:var(--space-6);height:calc(100vh - var(--size-topbar))}
+  .left{display:flex;flex-direction:column;min-height:0}
+  .ph{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+  .ph .av{width:40px;height:40px;font-size:14px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .sheet{flex:1;overflow:auto;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+  .sec{font-size:var(--text-xs);line-height:var(--leading-xs);font-weight:600;color:var(--color-ink-3);padding:16px 20px 6px}
+  .row{display:grid;grid-template-columns:24px 120px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--color-line-2);cursor:pointer}
+  .sec + .row{border-top:0}
+  .row:hover{background:var(--color-surface-hover)}
+  .row[aria-selected="true"]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .row .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .row .v{font-weight:500;overflow-wrap:anywhere}
+  .row .v small{display:block;font-weight:400;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .row.ret .v{text-decoration:line-through;color:var(--color-ink-3)}
+  .row.ret .k{color:var(--color-pending);font-weight:600}
+  .tick{width:20px;height:20px;border-radius:50%;border:1px solid var(--color-line-input);display:grid;place-items:center}
+  .tick.ok{background:var(--color-ok-tint);border-color:transparent;color:var(--color-ok)}
+  .tick.ret{background:var(--color-pending-tint);border-color:var(--color-pending-line);color:var(--color-pending);font-size:12px;font-weight:700}
+  .tick svg{width:11px;height:11px}
+  .mask{letter-spacing:.14em;color:var(--color-ink-2)}
+  .reveal{font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:var(--color-surface);border:1px solid var(--color-action-line);border-radius:var(--radius-sm);min-height:28px;padding:0 10px;margin-left:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .doc{display:inline-flex;gap:6px;align-items:center;color:var(--color-action);text-decoration:none}
+  .missing{margin:12px 20px 16px;background:var(--color-pending-tint);border:1px solid var(--color-pending-line);color:var(--color-pending);border-radius:var(--radius-md);padding:10px 14px;font-size:var(--text-sm)}
+  .bar{display:flex;gap:8px;align-items:center;padding:14px 20px;background:var(--color-surface);border:1px solid var(--color-line);border-top:0;border-radius:0 0 var(--radius-lg) var(--radius-lg)}
+  .bar .meta{margin-right:auto;font-size:var(--text-sm)}
+  .bar .err{margin-right:auto}
+  .viewer{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);display:flex;flex-direction:column;min-height:0}
+  .vhead{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--color-line)}
+  .vhead b{font-weight:500} .vhead .meta{margin-right:auto}
+  .vtabs{display:flex;gap:6px}
+  .vtabs button{font:inherit;font-size:var(--text-sm);font-weight:500;min-height:28px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink-2);cursor:pointer}
+  .vtabs [aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:#fff}
+  .stage{flex:1;background:var(--color-bg);display:grid;place-items:center;padding:24px;overflow:auto;border-radius:0 0 var(--radius-lg) var(--radius-lg)}
+  /* mock scan: the bottom is cut off, which is the reason it gets returned */
+  .scan{width:440px;height:300px;background:#E9E3D6;border-radius:6px;box-shadow:0 1px 3px rgba(20,28,41,.2);padding:20px;display:grid;grid-template-columns:110px 1fr;gap:16px;position:relative;overflow:hidden;font-family:ui-monospace,monospace;font-size:11px;color:#4A4536}
+  .scan .ph2{background:#C9C1AE;border-radius:4px;height:140px}
+  .scan dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px}
+  .scan dt{color:#7A735F}
+  .scan dd{margin:0;font-weight:600}
+  .scan dd.hl{background:rgba(42,85,189,.18);outline:2px solid var(--color-action);border-radius:2px}
+  .scan .cut{position:absolute;left:0;right:0;bottom:0;height:46px;background:var(--color-bg)}
+  .scan .mrz{grid-column:1/-1;letter-spacing:.12em}
+  .vnote{padding:10px 16px;border-top:1px solid var(--color-line);font-size:var(--text-sm);color:var(--color-ink-2)}
+  .done{padding:24px}
+  .done h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:6px}
+  .done p{color:var(--color-ink-2);max-width:560px}
+  .done .acts{display:flex;gap:8px;margin-top:16px}
+  @media (max-width:1279px){.page{grid-template-columns:minmax(0,1fr) 440px}.scan{width:380px}}
+  /* the document stays beside the fields: side-by-side checking is the point of this screen */
+  @media (max-width:1099px){.page{grid-template-columns:minmax(0,1fr) 340px}.scan{transform:scale(.68)}.stage{padding:0}.row{grid-template-columns:24px 96px minmax(0,1fr) auto}}
+</style>
+</head>
+<body>
+<div class="app" data-app="inbox" data-crumb="Inbox / <b>Review Ana Petrova</b>" data-badge="6">
+  <div>
+    <div class="page" data-page>
+      <div class="left">
+        <div class="ph"><span class="av" aria-hidden="true">AP</span><div><h1>Ana Petrova completed her profile</h1><p data-sub></p></div></div>
+        <div class="sheet" role="listbox" aria-label="Submitted fields" data-list></div>
+        <div class="bar" data-bar></div>
+      </div>
+      <section class="viewer" aria-label="Uploaded documents">
+        <div class="vhead"><b data-dname>passport-scan.pdf</b><span class="meta">1.2 MB · uploaded 21 Nov</span><div class="vtabs" role="group" aria-label="Document"><button aria-pressed="true" data-doc="passport">Passport</button><button aria-pressed="false" data-doc="contract">Contract</button></div></div>
+        <div class="stage" data-stage></div>
+        <div class="vnote" data-vnote>Check the highlighted detail against what Ana typed. Press J and K to move between fields.</div>
+      </section>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="review.js"></script>
+<script>
+document.querySelector('[data-sub]').textContent=SUBMITTED;
+let sel='dob', doc='passport';
+function stage(){
+  const s=document.querySelector('[data-stage]');
+  if(doc==='contract'){s.innerHTML='<div class="scan" style="background:#fff;display:block;font-family:var(--font-sans);font-size:12px;color:var(--color-ink-2)"><b style="font-size:14px;color:var(--color-ink)">Employment contract</b><p style="margin:10px 0">Brightwell Co. and Ana Petrova. Role: Support Specialist. Start date: 17 Nov 2025…</p><p style="margin-top:150px">Signed: <i>A. Petrova</i> · 15 Nov 2025</p></div>';return}
+  s.innerHTML=`<div class="scan" role="img" aria-label="Passport photo page. Name Ana Petrova, born 3 June 1996, expires 14 August 2031. The bottom of the page is cut off"><div class="ph2"></div><dl>
+    <dt>Surname</dt><dd>PETROVA</dd><dt>Given names</dt><dd>ANA</dd><dt>Date of birth</dt><dd class="${sel==='dob'?'hl':''}">03 JUN 1996</dd><dt>Sex</dt><dd>F</dd><dt>Date of expiry</dt><dd class="${sel==='passport'?'hl':''}">14 AUG 2031</dd><dt>Passport no.</dt><dd>•••••4871</dd></dl>
+    <div class="mrz">P&lt;USAPETROVA&lt;&lt;ANA&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div><div class="cut" aria-hidden="true"></div></div>`;
+}
+function render(){
+  if(STATE==='done'){document.querySelector('.left').innerHTML=`<div class="sheet" style="border-radius:var(--radius-lg)">${DONE_HTML}</div>`;stage();return}
+  let sec='',h='';
+  FIELDS.forEach(f=>{if(f[1]!==sec){sec=f[1];h+=`<div class="sec">${sec}</div>`}
+    const r=RETURNED.has(f[0]);
+    h+=`<div class="row ${r?'ret':''}" role="option" aria-selected="${f[0]===sel}" data-id="${f[0]}" tabindex="${f[0]===sel?0:-1}"><span class="tick ${r?'ret':'ok'}" aria-label="${r?'Returned':'Looks right'}">${r?'!':check}</span><span class="k">${f[2]}</span><span class="v">${value(f)}${f[5]&&f[5].sub?`<small>${f[5].sub}</small>`:''}</span><button class="btn sm" data-ret="${f[0]}">${r?'Keep':'Return…'}</button></div>`;
+    if(r)h+=`<div style="padding:0 20px 12px 56px"><label style="display:flex;flex-direction:column;gap:6px;font-size:var(--text-sm);font-weight:500;color:var(--color-ink-2)">Note to Ana<textarea style="font:inherit;font-weight:400;border:1px solid var(--color-line-input);border-radius:6px;padding:8px 10px;min-height:56px" placeholder="Say what's wrong and what to send instead">${STATE==='returning'?RET_NOTE:''}</textarea></label></div>`});
+  document.querySelector('[data-list]').innerHTML=h+`<p class="missing">${MISSING}</p>`;
+  document.querySelector('[data-bar]').innerHTML=`${STATE==='error'?`<p class="err" role="alert">${ERRMSG}</p>`:`<span class="meta">${nApprove()} look right${RETURNED.size?` · ${RETURNED.size} returned`:''}</span>`}<button class="btn pri">${approveLabel()} <kbd>A</kbd></button>`;
+  stage();
+}
+const check='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+document.querySelector('[data-page]').addEventListener('click',e=>{
+  const rb=e.target.closest('[data-ret]');if(rb){const id=rb.dataset.ret;RETURNED.has(id)?RETURNED.delete(id):RETURNED.add(id);sel=id;render();return}
+  const r=e.target.closest('.row');if(r){sel=r.dataset.id;if(sel==='contract')doc='contract';else if(['dob','passport'].includes(sel))doc='passport';render();syncTabs()}
+  const d=e.target.closest('[data-doc]');if(d){doc=d.dataset.doc;syncTabs();stage()}
+});
+function syncTabs(){document.querySelectorAll('[data-doc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.doc===doc));document.querySelector('[data-dname]').textContent=doc==='passport'?'passport-scan.pdf':'contract-signed.pdf'}
+document.addEventListener('keydown',e=>{if(e.target.closest('textarea'))return;const ids=FIELDS.map(f=>f[0]),i=ids.indexOf(sel);
+  if(e.key==='j'&&ids[i+1]){sel=ids[i+1];render();document.querySelector(`[data-id="${sel}"]`).focus()}
+  if(e.key==='k'&&ids[i-1]){sel=ids[i-1];render();document.querySelector(`[data-id="${sel}"]`).focus()}});
+if(STATE==='returning')sel='passport';
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request leave — B · Pick on a calendar</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="../phone.css">
+<!-- B · Pick on a calendar: tap the first and last day on a month view that already shows holidays, weekends and booked leave.
+     views: ?state=short | overlap | sent -->
+<style>
+  .types-row{display:flex;gap:6px}
+  .types-row label{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--color-line-input);border-radius:var(--radius-md);background:var(--color-surface);font-weight:500;cursor:pointer}
+  .types-row input{position:absolute;opacity:0}
+  .types-row label:has(input:checked){border-color:var(--color-action);background:var(--color-action-tint);color:var(--color-action);box-shadow:inset 0 0 0 1px var(--color-action)}
+  .types-row label:has(input:focus-visible){outline:2px solid var(--color-action);outline-offset:2px}
+  .mon{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:12px}
+  .mh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .mh b{font-weight:600} .mh button{width:44px;height:44px;border:0;background:none;font-size:20px;color:var(--color-ink-2);border-radius:var(--radius-md)}
+  .g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+  .g .w{font-size:11px;color:var(--color-ink-3);padding:4px 0}
+  .g button{height:44px;border:0;background:none;font:inherit;border-radius:var(--radius-sm);color:var(--color-ink);position:relative}
+  .g button.we{color:var(--color-ink-3)}
+  .g button.hol{color:var(--color-ink-3);text-decoration:line-through}
+  .g button.in{background:var(--color-action-tint);border-radius:0}
+  .g button.end{background:var(--color-action);color:#fff;border-radius:var(--radius-sm)}
+  .g button.in.hol{color:var(--color-ink-3)}
+  .g button.bk::after{content:"";position:absolute;bottom:6px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--color-ink-2)}
+  .g button.clash{background:var(--color-danger-tint);color:var(--color-danger);border-radius:0}
+  .key{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--color-ink-3)}
+  .key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:140px"></main>
+<script src="../round-5/e2-request/req.js"></script>
+<script>
+const p=document.querySelector('[data-p]');
+function month(){
+  const ov=STATE==='overlap';
+  // January 2026 starts on a Thursday; December 2025 on a Monday
+  const first=ov?1:4, days=31, hol=ov?[25]:[1,19], booked=ov?[23,24,26]:[], a=ov?22:19, b=ov?31:23;
+  let h=['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>`<span class="w">${d}</span>`).join('')+'<span></span>'.repeat((first+6)%7);
+  for(let d=1;d<=days;d++){const dow=(first+d-1)%7,we=dow===0||dow===6,inr=d>=a&&d<=b,end=d===a||d===b,cl=ov&&booked.includes(d)&&inr;
+    h+=`<button class="${we?'we':''} ${hol.includes(d)?'hol':''} ${cl?'clash':end?'end':inr?'in':''} ${booked.includes(d)?'bk':''}" aria-label="${d}${hol.includes(d)?', holiday':''}${booked.includes(d)?', you have leave booked':''}">${d}</button>`}
+  return `<div class="mon"><div class="mh"><button aria-label="Previous month">‹</button><b>${ov?'December 2025':'January 2026'}</b><button aria-label="Next month">›</button></div><div class="g">${h}</div>
+   <div class="key"><span><i style="background:var(--color-action)"></i>Your request</span><span><s>19</s> Holiday</span><span>• Already booked</span></div></div>`;
+}
+if(STATE==='sent')p.innerHTML=SENT;
+else p.innerHTML=`<div class="ehead"><a href="#" aria-label="Back">‹</a><h1>Request leave</h1></div>
+ <section class="psec" style="margin-top:8px"><div class="types-row" role="radiogroup" aria-label="Type of leave">${TYPES.map(([t],i)=>`<label><input type="radio" name="t" ${i===0?'checked':''}>${t}</label>`).join('')}</div></section>
+ <section class="psec" style="margin-top:12px"><h2>Tap your first and last day</h2>${month()}</section>
+ <section class="psec" style="margin-top:12px">${MSG[STATE]||''}<div style="margin-top:${MSG[STATE]?12:0}px">${summary()}</div></section>`+footer(`Send request · ${R.range}`);
+</script>
+</body>
+</html>

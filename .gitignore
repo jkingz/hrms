@@ -1,0 +1,11 @@
+# Rust / cargo-leptos
+/target/
+# Node (Tailwind build)
+node_modules/
+# Secrets and local config
+.env
+.env.*
+.claude/settings.local.json
+# Tool caches
+**/.impeccable/hook.cache.json
+.DS_Store

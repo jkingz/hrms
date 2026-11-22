@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add employee — C · Consequences</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- C · Consequences: the form on the left, and on the right what this record changes, updated as you type:
+     the invite Ruth will open, her manager's team, her leave and the payroll export. views: ?state=error | saved -->
+<style>
+  .page{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1300px;align-items:start}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2);margin:4px 0 16px}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:4px var(--space-6) 20px}
+  .grp + .grp{border-top:1px solid var(--color-line)}
+  .grp h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600;margin:16px 0 12px}
+  .g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 32px}
+  .g .w{grid-column:1/-1}
+  .formbar{display:flex;gap:8px;justify-content:flex-end;padding:16px var(--space-6);border-top:1px solid var(--color-line)}
+  .formbar .btn:first-child{margin-right:auto}
+  aside h2{font-size:var(--text-sm);font-weight:500;color:var(--color-ink-3);margin:0 0 8px}
+  .fx{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden}
+  .fx > div{padding:14px 16px;border-top:1px solid var(--color-line-2);display:grid;grid-template-columns:20px 1fr;gap:10px}
+  .fx > div:first-child{border-top:0}
+  .fx svg{width:16px;height:16px;color:var(--color-ink-3);margin-top:2px}
+  .fx b{font-weight:500;display:block}
+  .fx small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .phone{margin-top:16px;border:1px solid var(--color-line);border-radius:24px;background:var(--color-surface);padding:20px 18px;width:240px;justify-self:center}
+  .phone .co{display:flex;gap:8px;align-items:center;font-size:var(--text-xs);color:var(--color-ink-3);margin-bottom:12px}
+  .phone .co span{width:24px;height:24px;border-radius:6px;background:#DCE5F6;color:var(--color-rail);display:grid;place-items:center;font-weight:600;font-size:10px}
+  .phone h3{font-size:var(--text-md);line-height:var(--leading-md);font-weight:600}
+  .phone p{font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-2);margin:6px 0 12px}
+  .phone i{display:block;height:28px;border:1px solid var(--color-line-input);border-radius:6px;margin-bottom:8px}
+  .phone i.b{background:var(--color-action);border-color:var(--color-action)}
+  .cap{text-align:center;font-size:var(--text-xs);color:var(--color-ink-3);margin-top:8px}
+  @media (max-width:1099px){.page{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="People / <b>Add employee</b>" data-badge="6">
+  <div>
+    <div class="page">
+      <main>
+        <div class="ph"><h1>Add employee</h1><p>Fill in what HR owns. The employee adds their personal, bank and emergency details after you invite them.</p></div>
+        <form class="sheet" onsubmit="return false" novalidate data-form></form>
+      </main>
+      <aside aria-label="What this changes" data-aside>
+        <h2>What this changes</h2>
+        <div class="fx">
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7"/></svg><span><b data-team>Sam Okafor's team goes from 4 to 5</b><small>Sam approves Ruth's leave. He won't see her pay</small></span></div>
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17"/></svg><span><b>Leave starts on 5 Jan 2026</b><small>Annual 20 days and Sick 10 days for 2026, from your leave policy</small></span></div>
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5"/></svg><span><b>January payroll export: 1 new hire</b><small>USD 3,900.00 per month from 5 Jan</small></span></div>
+        </div>
+        <div class="phone" aria-hidden="true"><div class="co"><span>BC</span>Brightwell Co.</div><h3 data-ph>Jordan Lee invited you to join Brightwell Co.</h3><p data-pemail>ruth.alvarez@brightwell.co</p><i></i><i class="b"></i></div>
+        <p class="cap">What Ruth sees when she opens her invite link</p>
+      </aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="form.js"></script>
+<script>
+document.head.insertAdjacentHTML('beforeend',`<style>${FORM_CSS}</style>`);
+const f=document.querySelector('[data-form]');
+if(STATE==='saved'){f.style.padding='32px 24px';f.innerHTML=SAVED}
+else{
+  f.innerHTML=`${ERR?'<div style="padding:20px 24px 0"><div class="alert" role="alert">2 things to fix. Nothing was saved yet.</div></div>':''}
+  <section class="grp"><h2>Person</h2><div class="g">${F.first}${F.last}<div class="w">${F.email}</div></div></section>
+  <section class="grp"><h2>Job</h2><div class="g">${F.title}${F.dept}${F.mgr}${F.start}<div class="w">${F.type}</div></div></section>
+  <section class="grp"><h2>Pay</h2><div class="g">${F.pay}${F.eff}</div></section>
+  <div class="formbar"><button class="btn" type="button">Cancel</button><button class="btn" type="button">Save without invite</button><button class="btn pri">Save &amp; invite</button></div>`;
+  // the consequences follow the form
+  f.addEventListener('input',()=>{const i=f.querySelectorAll('input');document.querySelector('[data-pemail]').textContent=i[2].value;
+    const m=f.querySelectorAll('select')[1].value;document.querySelector('[data-team]').textContent=m==='No manager'?'No manager: her leave requests come to you':`${m}'s team gets one more person`});
+  f.addEventListener('change',()=>f.dispatchEvent(new Event('input')));
+}
+</script>
+</body>
+</html>

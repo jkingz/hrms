@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review submission — A · In the inbox</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../queue.css">
+<!-- A · In the inbox: the submission opens in the Inbox decision pane; each field can be sent back with a note.
+     views: ?state=returning | error | done -->
+<style>
+  .qhead h1{font-size:var(--text-xl);line-height:var(--leading-xl)}
+  .qi{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;padding:12px 20px;border-top:1px solid var(--color-line-2);text-decoration:none;color:inherit}
+  .qi:hover{background:var(--color-surface-hover)}
+  .qi[aria-current]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .qi b{font-weight:500;display:block} .qi .s{color:var(--color-ink-2);font-size:var(--text-sm)} .qi .w{font-size:var(--text-xs);color:var(--color-ink-3)}
+  .grp{font-size:var(--text-xs);line-height:var(--leading-xs);font-weight:600;color:var(--color-ink-3);padding:16px 20px 6px}
+  .grp + .qi{border-top:0}
+  .chead{display:flex;gap:12px;align-items:flex-start}
+  .chead .av{width:40px;height:40px;font-size:14px}
+  .chead .open{margin-left:auto}
+  .cbody{padding:4px 24px 16px}
+  .sec{font-size:var(--text-sm);font-weight:600;margin:16px 0 4px}
+  .f{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr) auto;gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2);align-items:center}
+  .f .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .f .v{font-weight:500;overflow-wrap:anywhere}
+  .f .v small{display:block;font-weight:400;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3)}
+  .f .new{font-size:var(--text-xs);color:var(--color-ink-3);margin-right:4px}
+  .f.ret{background:var(--color-pending-tint);border:1px solid var(--color-pending-line);border-radius:var(--radius-md);padding:12px;margin:4px -12px}
+  .f.ret .k{color:var(--color-pending);font-weight:600}
+  .f.ret .v{text-decoration:line-through;text-decoration-color:#A3ACBA;color:var(--color-ink-2)}
+  .noteb{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:var(--text-sm);font-weight:500;color:var(--color-ink-2)}
+  .noteb textarea{font:inherit;font-weight:400;color:var(--color-ink);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:8px 10px;min-height:60px;resize:vertical;background:var(--color-surface)}
+  .noteb textarea:focus{outline:2px solid var(--color-action);outline-offset:0}
+  .noteb small{font-weight:400;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .missing{margin-top:16px;background:var(--color-pending-tint);border:1px solid var(--color-pending-line);color:var(--color-pending);border-radius:var(--radius-md);padding:10px 14px;font-size:var(--text-sm)}
+  .reveal{font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:none;border:1px solid var(--color-action-line);border-radius:var(--radius-sm);min-height:28px;padding:0 10px;margin-left:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .doc{display:inline-flex;gap:6px;align-items:center;color:var(--color-action);text-decoration:none}
+  .bar .err{margin-right:auto}
+  .done{padding:24px}
+  .done h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:6px}
+  .done p{color:var(--color-ink-2);max-width:560px}
+  .done .acts{display:flex;gap:8px;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="app" data-app="inbox" data-crumb="<b>Inbox</b>" data-badge="6">
+  <div>
+    <div class="body">
+      <section class="queue" aria-label="Items that need you"><div class="qhead"><h1>Inbox</h1><div class="prog">6 things need you, most urgent first.</div></div>
+        <div class="grp">Pinned</div><a class="qi" href="#"><span class="av sys">PE</span><span><b>Payroll export · November</b><span class="s">Period closes Sun 30 Nov</span></span><span class="w">In 8 days</span></a>
+        <div class="grp">Blocking</div><a class="qi" href="#"><span class="av">PN</span><span><b>Priya Nair has no manager</b><span class="s">Her annual leave request came to you</span></span><span class="w">2h</span></a>
+        <div class="grp">Approvals</div><a class="qi" href="#"><span class="av">MO</span><span><b>Marisol Ortega changed her mobile</b><span class="s">+1 415 555 0182 → 0247</span></span><span class="w">2 days</span></a>
+        <a class="qi" href="#" aria-current="true"><span class="av">AP</span><span><b>Ana Petrova completed her profile</b><span class="s">9 fields and 2 documents to review</span></span><span class="w">Yesterday</span></a>
+        <div class="grp">Reminders</div><a class="qi" href="#"><span class="av">MO</span><span><b>Marisol's work permit expires</b><span class="s">15 Jan 2026. No renewal uploaded</span></span><span class="w">In 54 days</span></a>
+      </section>
+      <main class="pane"><article class="card" data-card></article></main>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="review.js"></script>
+<script>
+const card=document.querySelector('[data-card]');
+function render(){
+  if(STATE==='done'){card.innerHTML=DONE_HTML;return}
+  let sec='',rows='';
+  FIELDS.forEach(f=>{
+    if(f[1]!==sec){sec=f[1];rows+=`<h3 class="sec">${sec}</h3>`}
+    const r=RETURNED.has(f[0]);
+    rows+=`<div class="f ${r?'ret':''}"><span class="k">${f[2]}</span><span class="v"><span class="new">${r?'Returned':'New'}</span>${value(f)}${f[5]&&f[5].sub?`<small>${f[5].sub}</small>`:''}</span>
+      <button class="btn sm" data-ret="${f[0]}">${r?'Keep':'Return…'}</button>
+      ${r?`<label class="noteb">Note to Ana<textarea placeholder="Say what's wrong and what to send instead">${STATE==='returning'&&f[0]==='passport'?RET_NOTE:''}</textarea><small>Ana sees this on her home screen and uploads a new one. The rest is approved now</small></label>`:''}</div>`;
+  });
+  card.innerHTML=`<div class="chead"><span class="av">AP</span><div><div class="k">Profile submission</div><h2 id="ph">Ana Petrova completed her profile</h2><p>Support Specialist · Customer Support · started 17 Nov. ${SUBMITTED}</p></div><a class="btn open" href="#">Open profile</a></div>
+   <div class="cbody">${rows}<p class="missing">${MISSING}</p></div>
+   <div class="bar">${STATE==='error'?`<p class="err" role="alert">${ERRMSG}</p>`:`<span class="meta">Each field is logged as submitted by Ana and approved by you</span>`}<button class="btn pri">${approveLabel()} <kbd>A</kbd></button></div>`;
+}
+card.addEventListener('click',e=>{const b=e.target.closest('[data-ret]');if(!b)return;const id=b.dataset.ret;RETURNED.has(id)?RETURNED.delete(id):RETURNED.add(id);render();if(RETURNED.has(id))card.querySelector(`[data-ret="${id}"]`).closest('.f').querySelector('textarea').focus()});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll readiness — B · Report</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- B · Report: one sheet in the brief's order — flags, then counts, then each change by type — with a bar that always offers the export.
+     views: ?state=clean | confirm | exported | changed -->
+<style>
+  .page{max-width:1000px;padding:var(--space-6) var(--space-6) 120px}
+  .ph{display:flex;align-items:flex-end;gap:16px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2)}
+  .ph a{margin-left:auto}
+  .top2{display:grid;gap:12px;margin-bottom:16px}
+  .counts{display:grid;grid-template-columns:repeat(5,1fr);background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);margin-bottom:16px}
+  .counts a{padding:14px 16px;border-left:1px solid var(--color-line-2);text-decoration:none;color:inherit}
+  .counts a:first-child{border-left:0}
+  .counts a:hover{background:var(--color-surface-hover)}
+  .counts b{display:block;font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .counts span{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:0 var(--space-6) 12px;scroll-margin-top:16px} .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head)}
+  .ghead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ghead .meta{font-size:var(--text-sm)}
+  .grp .chg:first-of-type{border-top:0}
+  .sbar{position:fixed;left:var(--size-rail);right:0;bottom:0;background:var(--color-surface);border-top:1px solid var(--color-line);display:flex;gap:16px;align-items:center;padding:12px var(--space-6)}
+  .sbar .sum b{font-weight:600} .sbar .sum span{display:block;color:var(--color-ink-3);font-size:var(--text-sm)}
+  .sbar .acts{margin-left:auto;display:flex;gap:8px}
+  @media (max-width:1099px){.counts{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="app" data-app="payroll" data-crumb="Payroll / <b>November 2025</b>" data-badge="6">
+  <div><main class="page" data-page></main></div>
+</div>
+<script src="../../nav.js"></script>
+<script src="payroll.js"></script>
+<script>
+payInit();
+document.querySelector('[data-page]').innerHTML=`<div class="ph"><div><h1>Payroll export · ${PERIOD.name}</h1><p>${PERIOD.range} · closes ${PERIOD.closes}. Last export: ${PERIOD.last}</p></div><a class="btn" href="#">Export history</a></div>
+ <div class="top2">${exportedNote()}${FLAGS.length?`<div class="flags"><h3>Fix first · ${FLAGS.length} people have no bank account</h3>${FLAGS.map(([n,p,f])=>`<div class="flag">${av(n)}<span><b>${n}</b><small>${p}</small></span><button class="btn sm">${f}</button></div>`).join('')}</div>`:'<p class="clean">No flags. Everyone in this export has the details payroll needs</p>'}</div>
+ <nav class="counts" aria-label="Changes in this period">${CHANGES.map(([k,t,it])=>`<a href="#g-${k}"><b>${k==='unpaid'?'2 days':it.length}</b><span>${t}</span></a>`).join('')}</nav>
+ <div class="sheet">${CHANGES.map(([k,t,it])=>`<section class="grp" id="g-${k}" aria-labelledby="h-${k}"><div class="ghead"><h2 id="h-${k}">${t}</h2><span class="meta" style="color:var(--color-ink-3)">${it.length}</span></div>
+  ${it.map(([n,w,d])=>`<div class="chg">${av(n)}<b>${n}</b><span><span class="w">${w}</span><small>${d}</small></span></div>`).join('')}${k==='pay'?`<p class="next" style="padding:8px 0 4px">${NEXT}</p>`:''}</section>`).join('')}</div>
+ <div class="sbar" role="region" aria-label="Export"><div class="sum"><b>${PERIOD.rows} rows · ${nChanges} changes since October</b><span>${FLAGS.length?`${FLAGS.length} rows will have an empty bank account`:'Ready to export'}</span></div><div class="acts">${exportBtn()}</div></div>`;
+</script>
+</body>
+</html>

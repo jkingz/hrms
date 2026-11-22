@@ -1,0 +1,29 @@
+# Local development (TRD §15: Postgres in Docker). `docker compose up db` for the database only.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: hrms
+      POSTGRES_USER: postgres
+      # local only: no password, and the port is bound to this machine alone
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "hrms"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:

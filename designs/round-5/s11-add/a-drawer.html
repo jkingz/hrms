@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add employee — A · Drawer</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- A · Drawer: opens over People, so the directory stays behind it. views: ?state=error | saved -->
+<style>
+  body{overflow:hidden}
+  .behind{position:fixed;inset:0;width:100%;height:100%;border:0}
+  .scrim{position:fixed;inset:0;background:var(--color-scrim)}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:480px;max-width:92vw;background:var(--color-surface);box-shadow:var(--shadow-drawer);display:flex;flex-direction:column}
+  .dhead{display:flex;align-items:flex-start;gap:12px;padding:20px 24px;border-bottom:1px solid var(--color-line)}
+  .dhead h1{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .dhead p{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .x{margin-left:auto;width:32px;height:32px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);cursor:pointer;display:grid;place-items:center;color:var(--color-ink-2)}
+  .dbody{flex:1;overflow:auto;padding:8px 24px 24px}
+  h2.sec{font-size:var(--text-sm);font-weight:600;color:var(--color-ink);margin:20px 0 12px;display:flex;gap:8px;align-items:baseline}
+  h2.sec span{font-weight:400;color:var(--color-ink-3)}
+  .g{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .g .w{grid-column:1/-1}
+  .pnote{margin-top:12px;background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-sm);padding:8px 12px;font-size:var(--text-sm)}
+  .dfoot{display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line)}
+  .dfoot .btn:first-child{margin-right:auto}
+</style>
+</head>
+<body>
+<iframe class="behind" src="../s8-people.html" title="People directory" tabindex="-1" inert aria-hidden="true"></iframe>
+<div class="scrim"></div>
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dh">
+  <div class="dhead"><div><h1 id="dh">Add employee</h1><p>Only what HR owns. Ruth adds her own personal, bank and emergency details.</p></div>
+    <button class="x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="dbody" data-body></div>
+  <div class="dfoot" data-foot><button class="btn">Cancel</button><button class="btn">Save without invite</button><button class="btn pri">Save &amp; invite</button></div>
+</aside>
+<script src="form.js"></script>
+<script>
+document.head.insertAdjacentHTML('beforeend',`<style>${FORM_CSS}</style>`);
+const b=document.querySelector('[data-body]');
+if(STATE==='saved'){b.innerHTML=`<div style="padding-top:24px">${SAVED}</div>`;document.querySelector('[data-foot]').innerHTML='<button class="btn" style="margin-left:auto">Close</button>'}
+else b.innerHTML=`${ERR?'<div class="alert" role="alert" style="margin-top:16px">2 things to fix. Nothing was saved yet.</div>':''}
+  <h2 class="sec">Person</h2><div class="g">${F.first}${F.last}<div class="w">${F.email}</div></div>
+  <h2 class="sec">Job</h2><div class="g"><div class="w">${F.title}</div>${F.dept}${F.mgr}${F.start}<div class="w">${F.type}</div></div>
+  <h2 class="sec">Pay <span>Hidden from managers</span></h2><div class="g">${F.pay}${F.eff}</div>
+  ${ERR?'':'<p class="pnote">Goes in the January payroll export as a new hire</p>'}`;
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request leave — C · Three steps</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- C · Three steps: one question per screen (type, dates, check), ending on a review that reads like the request Daniel will see.
+     views: ?step=1 | 2 | 3 (default) · ?state=short | overlap | sent -->
+<style>
+  .dots{display:flex;gap:6px;padding:0 20px;margin-top:4px}
+  .dots i{flex:1;height:4px;border-radius:4px;background:var(--color-line)}
+  .dots i.on{background:var(--color-action)}
+  .q{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;padding:16px 20px 0}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden}
+  .card .r{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border-top:1px solid var(--color-line-2)}
+  .card .r:first-child{border-top:0}
+  .card .r span{color:var(--color-ink-3);font-size:var(--text-sm)} .card .r b{font-weight:500;text-align:right}
+  .card .r a{color:var(--color-action);font-weight:500;text-decoration:none;font-size:var(--text-sm);min-height:44px;display:inline-flex;align-items:center}
+  .preview{font-size:var(--text-sm);color:var(--color-ink-3);margin:8px 0 0}
+</style>
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:140px"></main>
+<script src="req.js"></script>
+<script>
+const step=+(new URLSearchParams(location.search).get('step')||3);
+const p=document.querySelector('[data-p]');
+const head=`<div class="ehead"><a href="${step>1?'?step='+(step-1):'#'}" aria-label="Back">‹</a><h1>Request leave</h1><span style="margin-left:auto;color:var(--color-ink-3);font-size:var(--text-sm);padding-right:8px">Step ${step} of 3</span></div><div class="dots" aria-hidden="true">${[1,2,3].map(i=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div>`;
+if(STATE==='sent')p.innerHTML=SENT;
+else if(step===1)p.innerHTML=head+`<p class="q">What kind of leave?</p><section class="psec">${typesHTML()}</section>`+`<div class="pfoot"><div><a class="pbtn pri" href="?step=2">Next: dates</a></div></div>`;
+else if(step===2)p.innerHTML=head+`<p class="q">Which days?</p><section class="psec"><div style="display:grid;gap:12px"><label class="fld">First day<input value="${R.from}"></label><label class="fld">Last day<input value="${R.to}"></label></div></section><section class="psec">${summary()}</section>`+`<div class="pfoot"><div><a class="pbtn pri" href="?step=3">Next: check and send</a></div></div>`;
+else p.innerHTML=head+`<p class="q">Check and send</p>
+ <section class="psec">${MSG[STATE]||''}<div class="card" style="margin-top:${MSG[STATE]?12:0}px">
+  <div class="r"><span>Type</span><b>Annual leave</b><a href="?step=1">Change</a></div>
+  <div class="r"><span>Dates</span><b>${R.range}</b><a href="?step=2">Change</a></div>
+  <div class="r"><span>Days counted</span><b>${R.counted}</b></div>
+  <div class="r"><span>Balance after</span><b style="${after<0?'color:var(--color-pending)':''}">${after<0?'Short by '+(-after)+' days':after+' of '+BAL.now+' days'}</b></div></div>
+  <p class="preview">${R.notes[0]}, so it isn't counted.</p></section>
+ <section class="psec"><label class="fld">Note for Daniel <span style="font-weight:400;color:var(--color-ink-3)">optional</span><textarea>Family trip. Ana can cover the front desk.</textarea></label></section>`+footer('Send request');
+</script>
+</body>
+</html>

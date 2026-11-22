@@ -1,0 +1,78 @@
+/* Generated from designs/tokens.css by app/tests/theme_sync.rs (`cargo nextest run`). Do not edit. */
+@theme static {
+  /* ---- colour: neutrals ---- */
+  --color-bg:            #F2F4F7; /* page background */
+  --color-surface:       #FFFFFF; /* sheets, cards, inputs */
+  --color-surface-hover: #F6F8FB; /* hover on rows and quiet buttons */
+  --color-surface-muted: #E9ECF1; /* archived banner, neutral chip */
+  --color-ink:           #141C29; /* primary text, values */
+  --color-ink-2:         #3F4A5C; /* secondary text, sub-lines */
+  --color-ink-3:         #5B6576; /* labels, meta, timestamps (5.9:1 on white) */
+  --color-line:          #E1E5EC; /* surface borders, section dividers */
+  --color-line-2:        #EDF0F4; /* row dividers inside a section */
+  --color-line-input:    #C5CCD8; /* input borders (3:1 non-text contrast) */
+
+  /* ---- colour: navigation rail ---- */
+  --color-rail:          #132038;
+  --color-rail-ink:      #BCC8DB;
+  --color-rail-active:   rgba(255,255,255,.08);
+  --color-badge:         #F2B544; /* inbox count; text uses --color-rail */
+
+  /* ---- colour: roles ---- */
+  --color-action:        #2A55BD; /* primary buttons, links, focus, history dot */
+  --color-action-tint:   #EAF0FC; /* selected row, hover on edit */
+  --color-action-line:   #BFCDEE; /* outlined edit/reveal buttons */
+  --color-pending:       #855000; /* waiting for a decision, expiring, missing */
+  --color-pending-tint:  #FFF7E6;
+  --color-pending-line:  #F3D9A4;
+  --color-ok:            #1D7349; /* active status, payroll note, completeness */
+  --color-ok-tint:       #E6F4EC;
+  --color-danger:        #B42318; /* errors, conflicts, destructive confirm */
+  --color-danger-tint:   #FDECEA;
+  --color-danger-line:   #F4C7C2;
+  --color-scrim:         rgba(20,28,41,.25);
+
+  /* ---- type ---- */
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --text-xs:   12px; --leading-xs: 16px; /* meta under values, kbd, chips */
+  --text-sm:   13px; --leading-sm: 20px; /* field labels, section meta */
+  --text-md:   14px; --leading-md: 20px; /* body, values, buttons */
+  --text-lg:   16px; --leading-lg: 24px; /* section headings */
+  --text-xl:   24px; --leading-xl: 28px; /* page title, inspector value */
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
+
+  /* ---- space: 4px base ---- */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+
+  /* ---- size ---- */
+  --size-rail: 64px;
+  --size-topbar: 52px;
+  --size-section-head: 56px;
+  --size-control: 32px;      /* buttons, search */
+  --size-control-sm: 28px;   /* reveal, edit-in-row; never below 24px */
+  --size-input: 36px;
+  --size-label-col: 132px;   /* field label column */
+  --size-side-panel: 320px;
+  --size-drawer: 380px;
+
+  /* ---- radius ---- */
+  --radius-xs: 4px;   /* kbd */
+  --radius-sm: 6px;   /* buttons, inputs, chips, rows */
+  --radius-md: 8px;   /* pending diff, conflict, nav items */
+  --radius-lg: 10px;  /* sheets, cards, avatar, dialogs */
+
+  /* ---- elevation: flat by default; shadow only for things floating above the page ---- */
+  --shadow-drawer: -8px 0 24px rgba(20,28,41,.12);
+  --shadow-dialog: 0 12px 32px rgba(20,28,41,.18);
+
+  /* ---- focus ---- */
+  --focus-ring: 2px solid var(--color-action);
+  --focus-offset: 2px;
+
+  /* ---- breakpoints (for reference; CSS media queries can't read variables) ----
+     wide   >= 1280  two field columns + 320 side panel
+     medium 1100–1279 one field column + 288 side panel
+     narrow < 1100   side panel below; history opens as a drawer
+     phone  < 768    employee screens (designed in roll-out) */
+}

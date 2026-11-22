@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home — B · Leave forward</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- B · Leave forward: the task stays first but slim; the annual balance is the hero, with Request leave inside it.
+     views: ?state=empty | returned -->
+<style>
+  .slim{display:flex;gap:12px;align-items:center;background:var(--color-pending-tint);border:1px solid var(--color-pending-line);border-radius:var(--radius-lg);padding:12px 12px 12px 16px;text-decoration:none;color:inherit;min-height:56px}
+  .slim b{font-weight:600;display:block;font-size:var(--text-sm)} .slim small{color:var(--color-pending);font-size:var(--text-xs)}
+  .slim .chev{margin-left:auto;color:var(--color-pending)}
+  .hero{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:20px}
+  .hero .k{color:var(--color-ink-3);font-size:var(--text-sm)}
+  .hero .v{font-size:44px;line-height:48px;font-weight:600;letter-spacing:-.01em}
+  .hero .v span{font-size:var(--text-md);font-weight:400;color:var(--color-ink-2);letter-spacing:0}
+  .track{display:flex;height:10px;border-radius:10px;background:var(--color-line-2);overflow:hidden;margin:12px 0 6px}
+  .track .used{background:var(--color-ink-3)} .track .booked{background:var(--color-action-line)}
+  .hero .meta{font-size:var(--text-xs)}
+  .hero .pbtn{margin-top:16px}
+  .sick{display:flex;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-line-2);font-size:var(--text-sm)}
+  .sick b{font-weight:600}
+</style>
+</head>
+<body>
+<main class="phone" data-p></main>
+<script src="home.js"></script>
+<script>
+const [k,l,t,n]=BAL[0];
+document.querySelector('[data-p]').innerHTML=companyTop+
+ `<section class="psec" style="margin-top:8px">${TASK?`<a class="slim" href="#"><span><b>${TASK.title}</b><small>${TASK.when} · tap to see what's needed</small></span><span class="chev" aria-hidden="true">›</span></a>`:''}</section>
+ <section class="psec" style="margin-top:${TASK?12:8}px"><div class="hero"><div class="k">Annual leave left for 2025</div><div class="v">${l} <span>of ${t} days</span></div>
+  <div class="track" aria-hidden="true"><span class="used" style="width:${(t-l-3)/t*100}%"></span><span class="booked" style="width:${3/t*100}%"></span></div>
+  <div class="meta">${t-l-3} taken · 3 booked for 23–27 Dec · up to 5 carry over into 2026</div>
+  <a class="pbtn pri" href="#">Request leave</a>
+  <div class="sick"><span>Sick leave</span><b>${BAL[1][1]} of ${BAL[1][2]} days left</b></div></div></section>
+ <section class="psec"><h2>Your requests <a href="#">See all</a></h2><div class="pcard">${REQS.map(([a,b,c,d,e])=>`<a class="prow" href="#"><span><b>${a}</b><small>${b}</small></span><span class="end"><span class="chip ${c}">${d}</span><small style="margin-top:4px">${e}</small></span></a>`).join('')}</div></section>
+ <section class="psec"><h2>Coming holidays</h2><div class="pcard">${HOLS.map(([a,b])=>`<div class="prow"><span><b>${b}</b><small>${a}</small></span></div>`).join('')}</div></section>`+tabbar('Home');
+</script>
+</body>
+</html>

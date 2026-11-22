@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add employee — B · New record</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- B · New record: the form is shaped like the profile it will become, with a side panel saying what happens on save.
+     views: ?state=error | saved -->
+<style>
+  .head{background:var(--color-surface);padding:20px 24px;border-bottom:1px solid var(--color-line);display:flex;gap:16px;align-items:center}
+  .head .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .head h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;display:flex;gap:8px;align-items:center}
+  .head p{color:var(--color-ink-2)}
+  .body{display:grid;grid-template-columns:minmax(0,1fr) var(--size-side-panel);gap:var(--space-6);padding:var(--space-6) var(--space-6) var(--space-12);max-width:1376px;align-items:start}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:0 var(--space-6) 20px}
+  .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head)}
+  .ghead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ghead .meta{font-size:var(--text-sm)}
+  .g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 40px}
+  .g .w{grid-column:1/-1}
+  .formbar{display:flex;gap:8px;justify-content:flex-end;padding:16px var(--space-6);border-top:1px solid var(--color-line)}
+  .formbar .btn:first-child{margin-right:auto}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px}
+  .card h2{font-size:var(--text-sm);line-height:var(--leading-sm);margin:0 0 8px;color:var(--color-ink-3);font-weight:500}
+  .story{list-style:none;margin:0;padding:0}
+  .story li{position:relative;padding:0 0 14px 20px}
+  .story li::before{content:"";position:absolute;left:0;top:5px;width:8px;height:8px;border-radius:50%;border:2px solid var(--color-ink-3);background:var(--color-surface)}
+  .story li:first-child::before{background:var(--color-action);border-color:var(--color-action)}
+  .story li:not(:last-child)::after{content:"";position:absolute;left:5px;top:18px;bottom:0;width:2px;background:var(--color-line)}
+  .story b{font-weight:500} .story small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .pnote{background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-sm);padding:8px 12px;font-size:var(--text-sm)}
+  @media (max-width:1279px){.g{grid-template-columns:minmax(0,1fr)}.body{grid-template-columns:minmax(0,1fr) 288px}}
+  @media (max-width:1099px){.body{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="People / <b>Add employee</b>" data-badge="6">
+  <div>
+    <header class="head"><span class="av" aria-hidden="true">RA</span><div><h1>Ruth Alvarez <span class="chip">New, not saved</span></h1><p>Support Specialist · Customer Support · Reports to Sam Okafor · Starts 5 Jan 2026</p></div></header>
+    <div class="body">
+      <form class="sheet" onsubmit="return false" novalidate data-form></form>
+      <aside>
+        <div class="card"><h2>When you save</h2><ol class="story">
+          <li><b>Ruth's record is created</b><small>With history from today. Logged as added by Jordan Lee</small></li>
+          <li><b>You copy her invite link</b><small>Brightwell HR doesn't send email yet. The link works for 7 days</small></li>
+          <li><b>Ruth adds her own details</b><small>Personal, bank, ID and emergency contact, from her phone</small></li>
+          <li><b>Her submission comes to your inbox</b><small>You approve it before it's part of her record</small></li></ol></div>
+        <div class="card"><h2>Payroll</h2><p class="pnote">Goes in the January export as a new hire, USD 3,900.00 from 5 Jan</p></div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script src="../../nav.js"></script>
+<script src="form.js"></script>
+<script>
+document.head.insertAdjacentHTML('beforeend',`<style>${FORM_CSS}</style>`);
+const f=document.querySelector('[data-form]');
+if(STATE==='saved'){f.style.padding='32px 24px';f.innerHTML=SAVED;document.querySelector('.chip').className='chip ok';document.querySelector('.chip').textContent='Invited'}
+else f.innerHTML=`${ERR?'<div style="padding:20px 24px 0"><div class="alert" role="alert">2 things to fix. Nothing was saved yet.</div></div>':''}
+  <section class="grp"><div class="ghead"><h2>Person</h2></div><div class="g">${F.first}${F.last}<div class="w">${F.email}</div></div></section>
+  <section class="grp"><div class="ghead"><h2>Job</h2></div><div class="g">${F.title}${F.dept}${F.mgr}${F.start}<div class="w">${F.type}</div></div></section>
+  <section class="grp"><div class="ghead"><h2>Pay</h2><span class="meta" style="color:var(--color-ink-3)">Hidden from managers. Every change is logged</span></div><div class="g">${F.pay}${F.eff}</div></section>
+  <section class="grp"><div class="ghead"><h2>Personal, bank and ID</h2><span class="meta" style="color:var(--color-ink-3)">Ruth adds these herself after you invite her</span></div></section>
+  <div class="formbar"><button class="btn" type="button">Cancel</button><button class="btn" type="button">Save without invite</button><button class="btn pri">Save &amp; invite</button></div>`;
+// the header is the record being made: it follows the name fields
+f.addEventListener('input',()=>{const [a,b]=[...f.querySelectorAll('input')];if(!b)return;const n=(a.value+' '+b.value).trim()||'New employee';
+  document.querySelector('.head h1').firstChild.textContent=n+' ';document.querySelector('.head .av').textContent=n.split(' ').map(x=>x[0]).join('').slice(0,2)});
+</script>
+</body>
+</html>

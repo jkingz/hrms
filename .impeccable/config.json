@@ -1,0 +1,161 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-3/winner.html"
+        ],
+        "createdAt": "2026-11-21T17:57:56.776Z",
+        "reason": "Claude: flagged .top/.sheet/.grp get their inset from fixed heights with flex centering (52px top bar, 56px section headers), not padding; verified visually in screenshots at 1440 and 1024"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-2/b3-craft.html"
+        ],
+        "createdAt": "2026-11-21T17:57:56.797Z",
+        "reason": "Claude: flagged .top/.sheet/.grp get their inset from fixed heights with flex centering (52px top bar, 56px section headers), not padding; verified visually in screenshots at 1440 and 1024"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s7-inbox/a-split.html"
+        ],
+        "createdAt": "2026-11-21T18:37:54.168Z",
+        "reason": "agent: flagged .top is the locked 52px bar with align-items:center (text centred, not flush); b-stack .ev rows have 10px padding under their divider"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s7-inbox/b-stack.html"
+        ],
+        "createdAt": "2026-11-21T18:37:54.189Z",
+        "reason": "agent: flagged .top is the locked 52px bar with align-items:center (text centred, not flush); b-stack .ev rows have 10px padding under their divider"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s7-inbox/c-focus.html"
+        ],
+        "createdAt": "2026-11-21T18:37:54.209Z",
+        "reason": "agent: flagged .top is the locked 52px bar with align-items:center (text centred, not flush); b-stack .ev rows have 10px padding under their divider"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/s7-inbox.html"
+        ],
+        "createdAt": "2026-11-21T18:47:42.904Z",
+        "reason": "agent: copy of round-5/s7-inbox/a-split.html; flagged .top is the 52px bar with align-items:center"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/s9-employee-profile.html"
+        ],
+        "createdAt": "2026-11-21T18:47:42.920Z",
+        "reason": "agent: copy of round-3/winner.html (already ignored); .top, .sheet and section heads are 52/56px rows with centred text"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s3-setup/a-queue.html"
+        ],
+        "createdAt": "2026-11-21T19:12:31.587Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s3-setup/b-checklist.html"
+        ],
+        "createdAt": "2026-11-21T19:12:31.606Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s3-setup/c-company.html"
+        ],
+        "createdAt": "2026-11-21T19:12:31.624Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s4-setup-steps.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.826Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s5-import/a-steps.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.847Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s5-import/b-page.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.869Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/round-5/s5-import/c-grid.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.890Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/s3-setup-checklist.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.910Z",
+        "reason": "agent: flagged .top is the locked 52px top bar with align-items:center; text is centred, not flush"
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "designs/round-5/s5-import/c-grid.html"
+        ],
+        "createdAt": "2026-11-21T19:31:54.930Z",
+        "reason": "agent: hatch marks the 'Don't import' column in the spreadsheet grid; it carries meaning next to the header label, not decoration"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/s5-csv-import.html"
+        ],
+        "createdAt": "2026-11-21T20:00:49.195Z",
+        "reason": "agent: copy of round-5/s5-import/a-steps.html; flagged .top is the 52px top bar with centred text"
+      }
+    ]
+  }
+}

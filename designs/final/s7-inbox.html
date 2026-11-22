@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox — A · Split</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- views: ?state=loading | empty | error · ?role=manager (Daniel Kim: team leave only, no payroll or pay data) -->
+<style>
+  .body{display:grid;grid-template-columns:400px minmax(0,1fr);height:calc(100vh - var(--size-topbar))}
+  /* queue */
+  .queue{background:var(--color-surface);border-right:1px solid var(--color-line);overflow:auto}
+  .qhead{padding:20px 20px 12px;position:sticky;top:0;background:var(--color-surface);z-index:1;border-bottom:1px solid var(--color-line)}
+  .qhead h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .qhead p{color:var(--color-ink-2);margin:4px 0 12px}
+  .filters{display:flex;gap:6px;flex-wrap:wrap}
+  .filters button{font:inherit;font-size:var(--text-sm);font-weight:500;min-height:28px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink-2);cursor:pointer}
+  .filters button[aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:#fff}
+  .grp{font-size:var(--text-xs);line-height:var(--leading-xs);font-weight:600;color:var(--color-ink-3);padding:16px 20px 6px}
+  .item{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;width:100%;padding:12px 20px;border:0;border-top:1px solid var(--color-line-2);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;position:relative}
+  .grp + .item{border-top:0}
+  .item:hover{background:var(--color-surface-hover)}
+  .item[aria-selected="true"]{background:var(--color-action-tint);box-shadow:inset 0 0 0 1.5px var(--color-action)}
+  .item b{font-weight:500;display:block}
+  .item .s{color:var(--color-ink-2);font-size:var(--text-sm);display:block}
+  .item .when{font-size:var(--text-xs);color:var(--color-ink-3);white-space:nowrap}
+  .item .chip{margin-top:6px}
+  .item.failed{background:var(--color-danger-tint)}
+  /* decision pane */
+  .pane{overflow:auto;padding:24px 24px 0}
+  .pane > :last-child{margin-bottom:24px}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);max-width:760px}
+  .chead{display:flex;gap:12px;align-items:flex-start;padding:20px 24px;border-bottom:1px solid var(--color-line)}
+  .chead .av{width:40px;height:40px;font-size:14px}
+  .chead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .chead p{color:var(--color-ink-2)}
+  .chead .open{margin-left:auto}
+  .cbody{padding:8px 24px 16px}
+  .row{display:grid;grid-template-columns:var(--size-label-col) minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--color-line-2);align-items:first baseline}
+  .row:first-child{border-top:0}
+  .row .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .row .v{font-weight:500}
+  .row .t{display:block;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3);font-weight:400;margin-top:2px}
+  .note{border-radius:var(--radius-md);padding:12px 16px;margin:12px 0 4px;font-size:var(--text-sm)}
+  .note.pending{background:var(--color-pending-tint);border:1px solid var(--color-pending-line);color:var(--color-pending)}
+  .note.pending b{color:var(--color-ink);display:block;font-weight:600}
+  .note.danger{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);color:var(--color-danger)}
+  .flag{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .flag:first-child{border-top:0}
+  .flag .x{flex:1}
+  .counts{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--color-line-2);border:1px solid var(--color-line-2);border-radius:var(--radius-md);overflow:hidden;margin:12px 0}
+  .counts div{background:var(--color-surface);padding:10px 12px}
+  .counts b{font-size:var(--text-lg);font-weight:600;display:block}
+  .counts span{font-size:var(--text-xs);color:var(--color-ink-3)}
+  .week{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:6px}
+  .week span{font-size:var(--text-xs);text-align:center;border-radius:var(--radius-xs);padding:4px 0;background:var(--color-action-tint);color:var(--color-action);font-weight:500}
+  .bar{display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line);background:var(--color-surface);border-radius:0 0 var(--radius-lg) var(--radius-lg);position:sticky;bottom:0}
+  .bar .meta{margin-right:auto}
+  .empty{display:grid;place-items:center;text-align:center;height:100%;padding:48px}
+  .empty h1{font-size:var(--text-xl);line-height:var(--leading-xl);margin-bottom:8px}
+  .empty p{color:var(--color-ink-2);max-width:420px}
+  .empty ul{list-style:none;padding:0;margin:20px 0 0;text-align:left;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);width:420px}
+  .empty li{padding:12px 16px;border-top:1px solid var(--color-line-2)} .empty li:first-child{border-top:0}
+  .empty li small{display:block;color:var(--color-ink-3);font-size:var(--text-xs)}
+  @media (max-width:1279px){.body{grid-template-columns:340px minmax(0,1fr)}}
+  @media (max-width:1099px){.body{grid-template-columns:300px minmax(0,1fr)}.counts{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox<span class="badge" data-count>6</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top">
+      <span class="crumb"><b>Inbox</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button>
+    </div>
+
+    <div class="body" data-full>
+      <section class="queue" aria-label="Items that need you">
+        <div class="qhead">
+          <h1>Inbox</h1>
+          <p data-summary>6 things need you. Start with the payroll export.</p>
+          <div class="filters" role="group" aria-label="Filter by type">
+            <button aria-pressed="true" data-f="all">All 6</button><button aria-pressed="false" data-f="leave">Leave 1</button><button aria-pressed="false" data-f="edit">Profile changes 2</button><button aria-pressed="false" data-f="doc">Reminders 2</button><button aria-pressed="false" data-f="pay">Payroll 1</button>
+          </div>
+        </div>
+        <div data-list role="listbox" aria-label="Inbox items"></div>
+      </section>
+      <section class="pane" aria-live="polite" data-pane></section>
+    </div>
+
+    <div class="body" data-empty hidden style="grid-template-columns:1fr">
+      <div class="empty"><div>
+        <h1>You're up to date</h1>
+        <p>Nothing needs you right now. New requests, profile changes and reminders will show up here.</p>
+        <ul aria-label="Coming up">
+          <li>Ben Hart's last working day<small>Fri 28 Nov. His final pay goes in the November export</small></li>
+          <li>Payroll export · December<small>Opens here on 24 Dec, a week before the period closes</small></li>
+        </ul>
+      </div></div>
+    </div>
+  </div>
+</div>
+<div class="toast" role="status" hidden data-toast><span data-tmsg></span><button data-undo>Undo</button></div>
+
+<script>
+const ICON={pay:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>',doc:'<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/>',del:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'};
+const ic=k=>`<span class="av sys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg></span>`;
+const ITEMS=[
+ {id:'pay',f:'pay',g:'Pinned',av:ic('pay'),t:'Payroll export · November',s:'Period closes Sun 30 Nov',when:'In 8 days',chip:'<span class="chip pending">2 flags</span>',
+  head:'Payroll export · November',sub:'1–30 Nov 2025 · closes in 8 days',
+  body:`<div class="note pending"><b>2 things to fix before you export</b>Fix them now, or export anyway and they'll be listed in the confirmation.</div>
+   <div class="flag"><span class="av">AP</span><span class="x"><b>Ana Petrova</b><span class="meta" style="display:block">No bank account. Started 17 Nov</span></span><button class="btn sm">Ask Ana</button></div>
+   <div class="flag"><span class="av">SO</span><span class="x"><b>Sam Okafor</b><span class="meta" style="display:block">Bank account removed on 19 Nov</span></span><button class="btn sm">Ask Sam</button></div>
+   <div class="counts"><div><b>3</b><span>Pay changes</span></div><div><b>1</b><span>New hire</span></div><div><b>1</b><span>Leaver</span></div><div><b>2 days</b><span>Unpaid leave</span></div><div><b>1</b><span>Back-dated</span></div></div>`,
+  meta:'Last export: October, by you on 31 Oct',acts:'<button class="btn pri" data-go>Open readiness check</button>'},
+ {id:'priya',f:'leave',g:'Blocking',av:'<span class="av">PN</span>',t:'Priya Nair has no manager',s:'Her annual leave request came to you',when:'2h',chip:'',
+  head:'Priya Nair · Annual leave',sub:'Product Designer · Design · requested today at 09:14',
+  body:`<div class="note pending"><b>Priya has no manager, so this request came to you.</b>Assign one so her next request goes to them. <a class="link" href="#">Assign a manager</a></div>
+   <div class="row"><span class="k">Dates</span><span class="v">Mon 8 – Fri 12 Dec<span class="t">5 working days. No holidays in this range</span></span></div>
+   <div class="row"><span class="k">Annual balance</span><span class="v">14 <span class="arrow" aria-label="becomes">→</span> 9 days<span class="t">Of 20 for 2025. Carry-over up to 5 days</span></span></div>
+   <div class="row"><span class="k">Design team</span><span class="v">No one else is off<div class="week" aria-hidden="true"><span>Mon 8</span><span>Tue 9</span><span>Wed 10</span><span>Thu 11</span><span>Fri 12</span></div></span></div>
+   <div class="row"><span class="k">Note</span><span class="v" style="font-weight:400">"Family visit. I'll hand the onboarding flows to Leo before I go."</span></div>`,
+  meta:'Priya will be notified',acts:'<button class="btn">Decline…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>'},
+ {id:'phone',f:'edit',g:'Approvals',av:'<span class="av">MO</span>',t:'Marisol Ortega changed her mobile',s:'+1 415 555 0182 → 0247',when:'2 days',chip:'',
+  head:'Marisol Ortega · New mobile number',sub:'Operations Coordinator · submitted Thu 20 Nov',
+  body:`<div class="row"><span class="k">Mobile phone</span><span class="v"><span class="was">+1 415 555 0182</span><span class="arrow" aria-label="changed to">→</span><span class="now">+1 415 555 0247</span><span class="t">Changed by Marisol from her phone</span></span></div>
+   <div class="row"><span class="k">Last change</span><span class="v" style="font-weight:400">Home address, 6 Nov. Approved by you</span></div>
+   <div class="err" data-err hidden role="alert" style="padding:8px 0">Couldn't approve: the connection dropped. Nothing was changed. Select Approve to try again.</div>`,
+  meta:'Logged in Marisol\'s history',acts:'<button class="btn">Decline…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>'},
+ {id:'ana',f:'edit',g:'Approvals',av:'<span class="av">AP</span>',t:'Ana Petrova completed her profile',s:'9 fields and 2 documents to review',when:'Yesterday',chip:'',
+  head:'Ana Petrova · Profile submission',sub:'Customer Support · started Mon 17 Nov · submitted Fri 21 Nov',
+  body:`<div class="row"><span class="k">Personal</span><span class="v">Date of birth, personal email, mobile, home address</span></div>
+   <div class="row"><span class="k">Emergency</span><span class="v">Ilya Petrov, partner<span class="t">+1 628 555 0163</span></span></div>
+   <div class="row"><span class="k">Tax ID</span><span class="v"><span class="mask" role="img" aria-label="Hidden, ends in 2208">•••–••–2208</span></span></div>
+   <div class="row"><span class="k">Bank account</span><span class="v" style="color:var(--color-pending)">Not added yet<span class="t">This is one of the payroll flags</span></span></div>
+   <div class="row"><span class="k">Documents</span><span class="v">Passport scan, signed contract</span></div>`,
+  meta:'Review each field before approving',acts:'<button class="btn pri" data-open>Review submission</button>'},
+ {id:'permit',f:'doc',g:'Reminders',av:'<span class="av">MO</span>',t:'Marisol\'s work permit expires',s:'15 Jan 2026. No renewal uploaded',when:'In 54 days',chip:'',
+  head:'Marisol Ortega · Work permit',sub:'Expires Thu 15 Jan 2026, in 54 days',
+  body:`<div class="row"><span class="k">Current permit</span><span class="v">Uploaded by Marisol, 4 Nov<span class="t">Valid 16 Jan 2025 – 15 Jan 2026</span></span></div>
+   <div class="row"><span class="k">Renewal</span><span class="v" style="color:var(--color-pending)">Not uploaded</span></div>`,
+  meta:'Marisol sees the request on her home screen',acts:'<button class="btn pri" data-go>Request renewal</button>'},
+ {id:'kevin',f:'doc',g:'Reminders',av:ic('del'),t:'Kevin Walsh\'s record will be deleted',s:'Retention period ends 4 Dec',when:'In 12 days',chip:'',
+  head:'Kevin Walsh · Scheduled deletion',sub:'Left 4 Dec 2018 · 7-year retention ends Thu 4 Dec 2025',
+  body:`<div class="row"><span class="k">What's deleted</span><span class="v" style="font-weight:400">His profile, documents and history. Past payroll exports keep their rows</span></div>
+   <div class="row"><span class="k">Retention</span><span class="v" style="font-weight:400">7 years, set in Settings · Data retention</span></div>`,
+  meta:'Download the record first if you need a copy',acts:'<button class="btn">Download record</button><button class="btn pri" data-go>OK, delete on 4 Dec</button>'}
+];
+const DONE={pay:'Opened the readiness check',priya:'Approved Priya\'s leave, 8–12 Dec',phone:'Approved Marisol\'s new mobile',permit:'Asked Marisol for a renewal',kevin:'Kevin\'s record will be deleted on 4 Dec'};
+const q=new URLSearchParams(location.search), state=q.get('state');
+
+/* manager view: same screen, only their team's leave; no payroll, pay, bank or ID (design-system §9) */
+if(q.get('role')==='manager'){
+  const cal=(off)=>`<div class="week" aria-hidden="true">${['Mon 15','Tue 16','Wed 17','Thu 18','Fri 19'].map((d,k)=>`<span style="${off.includes(k)?'background:var(--color-surface-muted);color:var(--color-ink-2)':''}">${d}</span>`).join('')}</div>`;
+  ITEMS.splice(0,ITEMS.length,
+   {id:'tom',f:'leave',g:'Leave requests',av:'<span class="av">TB</span>',t:'Tom Becker wants 15–19 Dec off',s:'Annual leave · 5 working days',when:'3h',chip:'<span class="chip pending">Overlaps Sam</span>',
+    head:'Tom Becker · Annual leave',sub:'Operations Analyst · requested today at 08:40',
+    body:`<div class="row"><span class="k">Dates</span><span class="v">Mon 15 – Fri 19 Dec<span class="t">5 working days. No holidays in this range</span></span></div>
+     <div class="row"><span class="k">Annual balance</span><span class="v">6 <span class="arrow" aria-label="becomes">→</span> 1 day<span class="t">Of 20 for 2025</span></span></div>
+     <div class="row"><span class="k">Operations team</span><span class="v">Sam Okafor is off Wed 17 – Thu 18 Dec<span class="t">Approved. 2 of 5 people off on those days</span>${cal([2,3])}</span></div>
+     <div class="row"><span class="k">Note</span><span class="v" style="font-weight:400">"Moving flat. Can be reached by phone."</span></div>`,
+    meta:'Tom will be notified',acts:'<button class="btn">Decline…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>'},
+   {id:'lina',f:'leave',g:'Leave requests',av:'<span class="av">LC</span>',t:'Lina Cho wants 29–31 Dec off',s:'Annual leave · 3 working days',when:'Yesterday',chip:'',
+    head:'Lina Cho · Annual leave',sub:'Logistics Lead · requested Fri 21 Nov',
+    body:`<div class="row"><span class="k">Dates</span><span class="v">Mon 29 – Wed 31 Dec<span class="t">3 working days. Office closed 1 Jan, not counted</span></span></div>
+     <div class="row"><span class="k">Annual balance</span><span class="v">10 <span class="arrow" aria-label="becomes">→</span> 7 days<span class="t">5 can carry over into 2026</span></span></div>
+     <div class="row"><span class="k">Operations team</span><span class="v">No one else is off</span></div>`,
+    meta:'Lina will be notified',acts:'<button class="btn">Decline…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>'});
+  Object.assign(DONE,{tom:'Approved Tom\'s leave, 15–19 Dec',lina:'Approved Lina\'s leave, 29–31 Dec'});
+  const nav=document.querySelectorAll('.nav a');
+  nav[1].lastChild.textContent='My team';nav[2].lastChild.textContent='Leave';nav[3].remove();
+  nav[4].innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me';
+  document.querySelector('.filters').hidden=true;
+  document.querySelector('[data-empty] p').textContent='No leave requests from your team. New ones show up here, with who else is off.';
+  document.querySelector('[data-empty] ul').innerHTML='<li>Marisol Ortega is off 23–27 Dec<small>Approved by you on 12 Nov</small></li>';
+}
+const list=document.querySelector('[data-list]'), pane=document.querySelector('[data-pane]');
+let items=ITEMS.slice(), sel=ITEMS[0].id, filter='all', last=null;
+
+function renderList(){
+  let g='', h='';
+  items.filter(i=>filter==='all'||i.f===filter).forEach(i=>{
+    if(i.g!==g){g=i.g;h+=`<div class="grp" role="presentation">${g}</div>`}
+    h+=`<button class="item${state==='error'&&i.id==='phone'?' failed':''}" role="option" aria-selected="${i.id===sel}" data-id="${i.id}">${i.av}<span><b>${i.t}</b><span class="s">${i.s}</span>${i.chip}${state==='error'&&i.id==='phone'?'<span class="chip danger">Approve failed</span>':''}</span><span class="when">${i.when}</span></button>`;
+  });
+  list.innerHTML=h;
+  document.querySelector('[data-count]').textContent=items.length;
+  const n=items.length;document.querySelector('[data-summary]').textContent=n?`${n} thing${n>1?'s':''} need${n>1?'':'s'} you, most urgent first.`:'';
+}
+function renderPane(){
+  const i=items.find(x=>x.id===sel);
+  if(!i){pane.innerHTML='';return}
+  pane.innerHTML=`<article class="card" aria-labelledby="ph"><div class="chead">${i.av.replace('class="av','class="av lg')}<div><h2 id="ph">${i.head}</h2><p>${i.sub}</p></div><a class="btn open" href="#">Open ${i.id==='pay'?'payroll':'profile'}</a></div>
+    <div class="cbody">${i.body}</div><div class="bar"><span class="meta">${i.meta}</span>${i.acts}</div></article>`;
+  if(state==='error'&&i.id==='phone')pane.querySelector('[data-err]').hidden=false;
+}
+function render(){renderList();renderPane();if(!items.length){document.querySelector('[data-full]').hidden=true;document.querySelector('[data-empty]').hidden=false}}
+
+list.addEventListener('click',e=>{const b=e.target.closest('.item');if(b){sel=b.dataset.id;render()}});
+document.querySelector('.filters').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;document.querySelectorAll('.filters button').forEach(x=>x.setAttribute('aria-pressed',x===b));const f=items.find(i=>filter==='all'||i.f===filter);if(f)sel=f.id;render()});
+pane.addEventListener('click',e=>{
+  if(!e.target.closest('[data-go]'))return;
+  if(state==='error'&&sel==='phone')return;
+  const idx=items.findIndex(x=>x.id===sel);last={item:items[idx],idx};items.splice(idx,1);
+  sel=(items[idx]||items[idx-1]||{}).id;render();
+  const t=document.querySelector('[data-toast]');t.querySelector('[data-tmsg]').textContent=DONE[last.item.id];t.hidden=false;
+  clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,6000);
+});
+document.querySelector('[data-undo]').addEventListener('click',()=>{if(!last)return;items.splice(last.idx,0,last.item);sel=last.item.id;last=null;document.querySelector('[data-toast]').hidden=true;document.querySelector('[data-full]').hidden=false;document.querySelector('[data-empty]').hidden=true;render()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Tab')document.body.classList.add('kb');
+  if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey)return;
+  const vis=items.filter(i=>filter==='all'||i.f===filter),k=vis.findIndex(i=>i.id===sel);
+  if(e.key==='j'&&vis[k+1]){sel=vis[k+1].id;render()}
+  if(e.key==='k'&&vis[k-1]){sel=vis[k-1].id;render()}
+  if(e.key==='a'){const b=pane.querySelector('[data-go]');b&&b.textContent.startsWith('Approve')&&b.click()}
+});
+document.addEventListener('mousedown',()=>document.body.classList.remove('kb'));
+
+if(state==='empty'){items=[];render()}
+else if(state==='loading'){
+  document.querySelector('[data-summary]').innerHTML='<span class="sk" style="width:220px"></span>';
+  list.setAttribute('aria-busy','true');
+  list.innerHTML=Array.from({length:5},()=>`<div class="item" style="cursor:default"><span class="sk" style="width:32px;height:32px;border-radius:8px"></span><span><span class="sk" style="width:200px;margin:4px 0 8px"></span><span class="sk" style="width:140px"></span></span><span class="sk" style="width:36px"></span></div>`).join('');
+  pane.setAttribute('aria-busy','true');
+  pane.innerHTML='<div class="card" style="padding:24px"><span class="sk" style="width:260px;height:16px;margin-bottom:24px"></span>'+'<span class="sk" style="width:80%;margin-bottom:16px"></span>'.repeat(4)+'</div>';
+}
+else{if(state==='error')sel='phone';render()}
+</script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import people — B · One page</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- B · One page: columns and rows on one sheet, with a sticky bar that always says what will import.
+     views: ?state=empty | loading | error | done -->
+<style>
+  .page{max-width:1100px;padding:var(--space-6) var(--space-6) 120px}
+  .ph{display:flex;align-items:flex-end;gap:16px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2);margin-top:4px}
+  .ph .file{margin-left:auto;display:flex;gap:12px;align-items:center;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-md);padding:8px 8px 8px 14px}
+  .ph .file b{font-weight:500}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .grp{padding:0 var(--space-6) 12px}
+  .grp + .grp{border-top:1px solid var(--color-line)}
+  .ghead{display:flex;align-items:center;gap:12px;min-height:var(--size-section-head)}
+  .ghead h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .ghead .meta{font-size:var(--text-sm)}
+  .ghead .warn{color:var(--color-pending);font-weight:500}
+  .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:40px}
+  .c{display:grid;grid-template-columns:120px 24px minmax(0,1fr);gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--color-line-2)}
+  .c b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c .ar{color:var(--color-ink-3);text-align:center}
+  select{font:inherit;font-size:var(--text-md);height:var(--size-input);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;background:var(--color-surface);color:var(--color-ink);width:100%}
+  select:focus,input:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
+  .c.check{grid-column:1/-1;grid-template-columns:120px 24px 220px minmax(0,1fr) auto;background:var(--color-pending-tint);border:1px solid var(--color-pending-line);border-radius:var(--radius-md);padding:10px 12px;margin:6px 0}
+  .c.check .note{font-size:var(--text-sm);color:var(--color-pending)}
+  .c.skip b{color:var(--color-ink-3)}
+  .filters{display:flex;gap:6px;margin-left:auto}
+  .filters button{font:inherit;font-size:var(--text-sm);font-weight:500;min-height:28px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink-2);cursor:pointer}
+  .filters button[aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:#fff}
+  table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+  th{font-weight:400;color:var(--color-ink-3);text-align:left;padding:6px 12px 6px 0;white-space:nowrap}
+  td{padding:8px 12px 8px 0;border-top:1px solid var(--color-line-2);white-space:nowrap;vertical-align:top}
+  td.r{color:var(--color-ink-3);width:48px}
+  tr.bad td{background:var(--color-pending-tint)}
+  tr.bad td:first-child{padding-left:8px;border-radius:var(--radius-sm) 0 0 var(--radius-sm)}
+  .cell-bad{color:var(--color-pending);font-weight:600}
+  .fixrow td{background:var(--color-pending-tint);border-top:0;padding-top:0;white-space:normal}
+  .fixrow .in{display:flex;gap:8px;align-items:center;padding:0 0 8px 8px}
+  .fixrow .msg{color:var(--color-pending);font-weight:500;margin-right:8px}
+  .fixrow input{font:inherit;height:28px;border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;width:220px;background:var(--color-surface)}
+  .more{color:var(--color-ink-3);padding:12px 0 4px;font-size:var(--text-sm)}
+  .sbar{position:fixed;left:var(--size-rail);right:0;bottom:0;background:var(--color-surface);border-top:1px solid var(--color-line);display:flex;gap:16px;align-items:center;padding:12px var(--space-6)}
+  .sbar .sum b{font-weight:600}
+  .sbar .sum span{color:var(--color-ink-3);font-size:var(--text-sm);display:block}
+  .sbar .acts{margin-left:auto;display:flex;gap:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox</a>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top"><span class="crumb">Setup / <b>Import people</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button></div>
+    <main class="page" data-main></main>
+  </div>
+</div>
+<script src="data.js"></script>
+<script>
+document.head.insertAdjacentHTML('beforeend',`<style>${STATE_CSS}</style>`);
+const main=document.querySelector('[data-main]');
+let filter='problems';
+function render(){
+  if(STATE!=='review'){main.innerHTML=otherState();return}
+  const auto=COLS.filter(c=>c[2]!=='check'), chk=COLS.filter(c=>c[2]==='check');
+  const sel=c=>`<select aria-label="Field for ${c[0]}">${FIELDS.map(f=>`<option ${f===c[1]?'selected':''}>${f}</option>`).join('')}</select>`;
+  const rows=(filter==='problems'?PROBLEMS:ROWS);
+  main.innerHTML=`<div class="ph"><div><h1>Import people</h1><p>Check how your columns match, fix what you can, then import. Nothing is saved until you do.</p></div>
+    <div class="file"><b>${FILE.name}</b><span class="meta">${FILE.rows} rows</span><a class="btn sm" href="#">Replace file</a></div></div>
+   <div class="sheet">
+    <section class="grp" aria-labelledby="h-cols"><div class="ghead"><h2 id="h-cols">Columns</h2><span class="meta warn">${chk.length} to check</span><span class="meta">· ${auto.length-1} matched · 1 not imported</span></div>
+      ${chk.map(c=>`<div class="c check"><b>${c[0]}</b><span class="ar" aria-hidden="true">→</span>${sel(c)}<span class="note">${c[3]}</span><button class="btn sm">Looks right</button></div>`).join('')}
+      <div class="cols">${auto.map(c=>`<div class="c ${c[2]}"><b>${c[0]}</b><span class="ar" aria-hidden="true">→</span>${sel(c)}</div>`).join('')}</div></section>
+    <section class="grp" aria-labelledby="h-rows"><div class="ghead"><h2 id="h-rows">Rows</h2><span class="meta">${FILE.ready} ready · <span class="warn">${FILE.problems} need a fix</span></span>
+      <div class="filters" role="group" aria-label="Show rows"><button aria-pressed="${filter==='problems'}" data-f="problems">Need a fix ${FILE.problems}</button><button aria-pressed="${filter==='all'}" data-f="all">All ${FILE.rows}</button></div></div>
+      <table><thead><tr><th>Row</th>${COLS.slice(0,8).map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(([r,v,p])=>`<tr class="${p?'bad':''}"><td class="r">${r}</td>${v.slice(0,8).map((x,i)=>`<td class="${p&&p[0]===i?'cell-bad':''}">${x||(p&&p[0]===i?'Empty':'—')}</td>`).join('')}</tr>
+        ${p?`<tr class="fixrow"><td colspan="9"><div class="in"><span class="msg">${p[1]}</span><input value="${v[p[0]]}" aria-label="${COLS[p[0]][1]} for ${v[0]}">${p[2]?`<button class="btn sm edit">${p[2]}</button>`:''}<button class="btn sm">Skip row</button></div></td></tr>`:''}`).join('')}
+      </tbody></table>${filter==='all'?`<p class="more">Showing 8 of ${FILE.rows} rows</p>`:''}</section>
+   </div>
+   <div class="sbar" role="region" aria-label="Import summary"><div class="sum"><b>${FILE.ready} people ready to import</b><span>${FILE.problems} rows with problems will wait in your inbox. ${chk.length} columns still to check</span></div>
+    <div class="acts"><a class="btn" href="#">Download template</a><button class="btn pri">Import ${FILE.ready} people</button></div></div>`;
+}
+main.addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}});
+render();
+</script>
+</body>
+</html>

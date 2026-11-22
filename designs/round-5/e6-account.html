@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account and my data</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="../phone.css">
+<!-- E6, supporting (phone). Under Profile. views: default · ?state=preparing | ready -->
+<style>
+  .ehead{display:flex;align-items:center;gap:8px;padding:12px 12px 4px}
+  .ehead a{width:44px;height:44px;display:grid;place-items:center;color:var(--color-ink-2);text-decoration:none;font-size:22px}
+  .ehead h1{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .box{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;display:grid;gap:10px}
+  .box b{font-weight:600} .box p{color:var(--color-ink-2);font-size:var(--text-sm)}
+  .box ul{margin:0;padding-left:18px;color:var(--color-ink-2);font-size:var(--text-sm)}
+  .ok{background:var(--color-ok-tint);color:var(--color-ok);border-radius:var(--radius-md);padding:10px 12px;font-size:var(--text-sm);font-weight:500}
+</style>
+</head>
+<body>
+<main class="phone" data-p></main>
+<script src="e1-home/home.js"></script>
+<script>
+const st=new URLSearchParams(location.search).get('state');
+document.querySelector('[data-p]').innerHTML=`<div class="ehead"><a href="#" aria-label="Back to my profile">‹</a><h1>Account and my data</h1></div>
+ <section class="psec" style="margin-top:8px"><div class="box"><b>Download my data</b><p>Everything Brightwell Co. holds about you in Brightwell HR:</p>
+  <ul><li>Your profile and its full history</li><li>Your leave requests and balances</li><li>Your documents</li><li>Who revealed your bank or ID details, and when</li></ul>
+  ${st==='preparing'?'<p class="ok" role="status" style="background:var(--color-bg);color:var(--color-ink-2)">Preparing your file. This takes about a minute. You can leave this screen.</p>':st==='ready'?'<p class="ok" role="status">Ready: marisol-ortega-data.zip, 4.2 MB. The link works for 24 hours.</p><a class="pbtn pri" href="#">Download</a>':'<a class="pbtn pri" href="?state=preparing">Download my data</a>'}
+  <p style="font-size:var(--text-xs);color:var(--color-ink-3)">HR sees in the access log that you downloaded it.</p></div></section>
+ <section class="psec"><h2>Sign-in</h2><div class="pcard"><div class="prow"><span><small>Email</small><b>marisol@brightwell.co</b></span></div><a class="prow" href="#"><span><b>Change password</b><small>Last changed 4 Nov</small></span><span class="chev" aria-hidden="true">›</span></a></div></section>
+ <section class="psec"><a class="pbtn" href="#">Sign out</a></section>`+tabbar('Profile');
+</script>
+</body>
+</html>

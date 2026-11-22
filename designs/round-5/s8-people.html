@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- S8, supporting. views: default · ?state=loading | empty | noresults -->
+<style>
+  .page{padding:var(--space-6) var(--space-6) var(--space-12);max-width:1376px}
+  .ph{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph .n{color:var(--color-ink-3);font-size:var(--text-lg)}
+  .ph .acts{margin-left:auto;display:flex;gap:8px}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .tools{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--color-line);flex-wrap:wrap}
+  .find{display:flex;align-items:center;gap:8px;height:var(--size-control);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 10px;width:260px;color:var(--color-ink-3)}
+  .find input{border:0;font:inherit;color:var(--color-ink);width:100%;outline:0}
+  .find:focus-within{outline:2px solid var(--color-action);border-color:var(--color-action)}
+  select{font:inherit;height:var(--size-control);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 8px;background:var(--color-surface);color:var(--color-ink)}
+  .seg{display:flex;gap:6px;margin-left:auto}
+  .seg button{font:inherit;font-size:var(--text-sm);font-weight:500;min-height:28px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink-2);cursor:pointer}
+  .seg button[aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:#fff}
+  .seg .w{color:var(--color-pending)}
+  .seg [aria-pressed="true"] .w{color:#FFD58A}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3);text-align:left;padding:10px 16px;border-bottom:1px solid var(--color-line);white-space:nowrap}
+  td{padding:10px 16px;border-top:1px solid var(--color-line-2);vertical-align:middle}
+  tbody tr:first-child td{border-top:0}
+  tbody tr{cursor:pointer}
+  tbody tr:hover td{background:var(--color-surface-hover)}
+  .who{display:flex;gap:10px;align-items:center}
+  .who a{font-weight:500;color:var(--color-ink);text-decoration:none}
+  .who a:hover{color:var(--color-action)}
+  .who small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .att{color:var(--color-pending);font-size:var(--text-sm);font-weight:500}
+  .muted{color:var(--color-ink-3)}
+  .foot{display:flex;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--color-line);color:var(--color-ink-3);font-size:var(--text-sm)}
+  .emptyv{padding:56px 24px;text-align:center}
+  .emptyv h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .emptyv p{color:var(--color-ink-2);margin:4px auto 16px;max-width:440px}
+  .emptyv .acts{display:flex;gap:8px;justify-content:center}
+  @media (max-width:1279px){.col-mgr{display:none}}
+  @media (max-width:1099px){.col-dept{display:none}.seg{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="<b>People</b>" data-badge="6">
+  <div>
+    <main class="page">
+      <div class="ph"><h1>People</h1><span class="n" data-n>43</span><div class="acts"><a class="btn" href="#">Import</a><a class="btn pri" href="../final/s11-add-employee.html">Add employee</a></div></div>
+      <div class="sheet">
+        <div class="tools" data-tools>
+          <label class="find"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input placeholder="Name, title or email" aria-label="Filter people" data-q></label>
+          <select aria-label="Department"><option>All departments</option><option>Operations</option><option>Design</option><option>Customer Support</option><option>Logistics</option><option>Sales</option></select>
+          <div class="seg" role="group" aria-label="Status" data-seg></div>
+        </div>
+        <div data-table></div>
+      </div>
+    </main>
+  </div>
+</div>
+<script src="../nav.js"></script>
+<script>
+const state=new URLSearchParams(location.search).get('state');
+// name, email, title, dept, manager, status, attention note
+const P=[
+ ['Ana Petrova','ana@brightwell.co','Support Specialist','Customer Support','Sam Okafor','incomplete','Bank account missing'],
+ ['Sam Okafor','sam@brightwell.co','Support Lead','Customer Support','Daniel Kim','incomplete','Bank account removed 19 Nov'],
+ ['Priya Nair','priya@brightwell.co','Product Designer','Design','','active','No manager'],
+ ['Marisol Ortega','marisol@brightwell.co','Operations Coordinator','Operations','Daniel Kim','active','1 change to review'],
+ ['Hana Ito','','Support Specialist','Customer Support','Sam Okafor','incomplete','No work email'],
+ ['Leo Brandt','leo.b@brightwell.co','Account Manager','Sales','Lina Cho','invited','Starts 1 Dec · link expires 29 Nov'],
+ ['Ben Hart','ben@brightwell.co','Driver','Logistics','Lina Cho','offboarding','Last day 28 Nov'],
+ ['Daniel Kim','daniel@brightwell.co','Head of Operations','Operations','','active',''],
+ ['Lina Cho','lina@brightwell.co','Logistics Lead','Logistics','Daniel Kim','active',''],
+ ['Leo Martins','leo@brightwell.co','Designer','Design','Priya Nair','active',''],
+ ['Omar Haddad','omar@brightwell.co','Warehouse Lead','Logistics','Lina Cho','active',''],
+ ['Tom Becker','tom@brightwell.co','Operations Analyst','Operations','Daniel Kim','active','']
+];
+const LABEL={active:['ok','Active'],incomplete:['pending','Incomplete'],invited:['','Invited'],offboarding:['','Offboarding'],archived:['','Archived']};
+const COUNTS={all:43,attention:7,active:36,incomplete:4,invited:2,offboarding:1,archived:6};
+let f='all';
+const seg=()=>document.querySelector('[data-seg]').innerHTML=[['all','All'],['attention','Needs attention'],['active','Active'],['incomplete','Incomplete'],['invited','Invited'],['offboarding','Offboarding'],['archived','Archived']]
+  .map(([k,l])=>`<button aria-pressed="${f===k}" data-f="${k}">${l} <span class="${k==='attention'?'w':''}">${COUNTS[k]}</span></button>`).join('');
+const ini=n=>n.split(' ').map(x=>x[0]).join('');
+function render(){
+  seg();
+  const t=document.querySelector('[data-table]');
+  if(state==='empty'){document.querySelector('[data-tools]').hidden=true;document.querySelector('[data-n]').textContent='';t.innerHTML=`<div class="emptyv"><h2>No one here yet</h2><p>Import the spreadsheet you use now, or add people one by one. Each person gets a record with history from day one.</p><div class="acts"><a class="btn pri" href="#">Import from a spreadsheet</a><a class="btn" href="#">Add employee</a></div></div>`;return}
+  if(state==='noresults'){document.querySelector('[data-q]').value='Rachel';t.innerHTML=`<div class="emptyv"><h2>No one matches "Rachel"</h2><p>Check the spelling, or look in Archived for people who have left.</p><div class="acts"><button class="btn">Clear search</button><button class="btn">Search archived</button></div></div>`;return}
+  if(state==='loading'){t.setAttribute('aria-busy','true');t.innerHTML='<table><tbody>'+Array.from({length:8},()=>`<tr><td><div class="who"><span class="sk" style="width:32px;height:32px;border-radius:8px"></span><span class="sk" style="width:160px"></span></div></td><td><span class="sk" style="width:140px"></span></td><td><span class="sk" style="width:100px"></span></td><td><span class="sk" style="width:70px"></span></td></tr>`).join('')+'</tbody></table>';return}
+  const rows=P.filter(p=>f==='all'||(f==='attention'?p[6]&&!['invited','offboarding'].includes(p[5]):p[5]===f));
+  t.innerHTML=`<table><thead><tr><th>Name</th><th>Job title</th><th class="col-dept">Department</th><th class="col-mgr">Manager</th><th>Status</th><th>Needs attention</th></tr></thead><tbody>
+   ${rows.map(([n,e,ti,d,m,s,a])=>`<tr><td><div class="who"><span class="av" aria-hidden="true">${ini(n)}</span><span><a href="../final/s9-employee-profile.html">${n}</a><small>${e||'No work email'}</small></span></div></td><td>${ti}</td><td class="col-dept">${d}</td><td class="col-mgr">${m||'<span class="muted">None</span>'}</td><td><span class="chip ${LABEL[s][0]}">${LABEL[s][1]}</span></td><td>${a?`<span class="${s==='invited'||s==='offboarding'?'muted':'att'}" style="font-size:var(--text-sm)">${a}</span>`:''}</td></tr>`).join('')}
+  </tbody></table><div class="foot"><span>Showing ${rows.length} of ${COUNTS[f]}</span><span>People who need attention first, then by name</span></div>`;
+}
+document.querySelector('[data-seg]').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){f=b.dataset.f;render()}});
+render();
+</script>
+</body>
+</html>

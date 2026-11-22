@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox — C · Focus</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- views: ?state=loading | empty | error -->
+<style>
+  .page{max-width:1040px;margin:0 auto;padding:var(--space-8) var(--space-6) var(--space-12)}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2);margin-top:4px}
+  /* signature: the queue as an ordered strip; you work it left to right */
+  .strip{display:flex;gap:6px;margin:20px 0 16px;list-style:none;padding:0}
+  .strip li{flex:1;min-width:0}
+  .strip button{width:100%;font:inherit;text-align:left;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-sm);padding:8px 10px;cursor:pointer;display:block;color:var(--color-ink-2)}
+  .strip button:hover{background:var(--color-surface-hover)}
+  .strip .n{font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3);display:block}
+  .strip .l{font-size:var(--text-sm);font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .strip [aria-current]{border-color:var(--color-ink);background:var(--color-ink);color:#fff}
+  .strip [aria-current] .n{color:#C9D1DE}
+  .strip .done{background:var(--color-ok-tint);border-color:transparent;color:var(--color-ok)}
+  .strip .done .n{color:var(--color-ok)}
+  .strip .fail{background:var(--color-danger-tint);border-color:var(--color-danger-line);color:var(--color-danger)}
+  .focus{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);display:grid;grid-template-columns:minmax(0,1fr) 340px}
+  .main{padding:24px}
+  .kind{font-size:var(--text-sm);color:var(--color-ink-3);margin-bottom:8px;display:flex;gap:8px;align-items:center}
+  .main h2{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:6px}
+  .main .lead{color:var(--color-ink-2);margin-bottom:20px}
+  .big{display:flex;gap:40px;margin-bottom:20px;flex-wrap:wrap}
+  .big .k{display:block;font-size:var(--text-sm);color:var(--color-ink-3)}
+  .big .v{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600}
+  .big .t{display:block;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .note{border-radius:var(--radius-md);padding:12px 16px;font-size:var(--text-sm);background:var(--color-pending-tint);border:1px solid var(--color-pending-line);color:var(--color-pending);margin-bottom:16px}
+  .note b{display:block;color:var(--color-ink);font-weight:600}
+  .quote{border-top:1px solid var(--color-line-2);padding-top:12px;color:var(--color-ink-2)}
+  .ctx{background:var(--color-bg);border-left:1px solid var(--color-line);border-radius:0 var(--radius-lg) 0 0;padding:20px}
+  .ctx h3{font-size:var(--text-sm);font-weight:500;color:var(--color-ink-3);margin-bottom:10px}
+  .ctx section + section{margin-top:20px}
+  .cal{display:grid;grid-template-columns:72px repeat(5,1fr);gap:3px;font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .cal .d{color:var(--color-ink-3);text-align:center}
+  .cal .p{color:var(--color-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cal i{display:block;height:16px;border-radius:var(--radius-xs);background:var(--color-surface);border:1px solid var(--color-line-2)}
+  .cal i.on{background:var(--color-action);border-color:var(--color-action)}
+  .cal i.ap{background:var(--color-ink-3);border-color:var(--color-ink-3)}
+  .legend{display:flex;gap:12px;margin-top:8px;font-size:var(--text-xs);color:var(--color-ink-3)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  .ev{padding:8px 0;border-top:1px solid var(--color-line);font-size:var(--text-sm)}
+  .ev:first-of-type{border-top:0;padding-top:0}
+  .ev small{display:block;color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .bar{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:16px 24px;border-top:1px solid var(--color-line)}
+  .bar .skip{margin-right:auto}
+  .bar .err{margin-right:auto}
+  .later{margin-top:24px}
+  .later h2{font-size:var(--text-sm);font-weight:500;color:var(--color-ink-3);margin-bottom:8px}
+  .later p{color:var(--color-ink-2)}
+  .flag{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--color-line-2)}
+  .flag .x{flex:1}
+  .emptyv{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:40px;text-align:center}
+  .emptyv h2{font-size:var(--text-xl);line-height:var(--leading-xl);margin-bottom:8px}
+  .emptyv p{color:var(--color-ink-2)}
+  @media (max-width:1099px){.focus{grid-template-columns:1fr}.ctx{border-left:0;border-top:1px solid var(--color-line);border-radius:0}.strip .l{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="logo" aria-hidden="true">B</div>
+    <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></svg>Inbox<span class="badge" data-count>6</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg>People</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Leave</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>Payroll</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  </nav>
+  <div>
+    <div class="top">
+      <span class="crumb"><b>Inbox</b></span>
+      <div class="search" role="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Find a person<kbd>/</kbd></div>
+      <button class="help" aria-label="Keyboard shortcuts">?</button>
+    </div>
+    <div class="page">
+      <div class="ph"><h1 data-title>Good morning, Jordan</h1><p data-summary></p></div>
+      <ol class="strip" aria-label="Your queue, in order" data-strip></ol>
+      <div data-stage aria-live="polite"></div>
+      <div class="later"><h2>Not in your queue</h2><p>Daniel Kim has 2 leave requests from his team waiting. They're his to approve. <a class="link" href="#">See them</a></p></div>
+    </div>
+  </div>
+</div>
+<div class="toast" role="status" hidden data-toast><span data-tmsg></span><button data-undo>Undo</button></div>
+
+<script>
+const cal=(rows)=>`<div class="cal" aria-hidden="true"><span></span>${['Mon 8','Tue 9','Wed 10','Thu 11','Fri 12'].map(d=>`<span class="d">${d}</span>`).join('')}${rows.map(([n,c])=>`<span class="p">${n}</span>${c.map(x=>`<i class="${x}"></i>`).join('')}`).join('')}</div>`;
+const ITEMS=[
+ {id:'pay',short:'Payroll',kind:'Pinned · month-end',title:'Payroll export · November',lead:'The period 1–30 Nov closes in 8 days. Fix 2 flags, then export.',
+  big:[['Pay changes','3'],['New hire','1','Ana Petrova'],['Leaver','1','Ben Hart, 28 Nov'],['Unpaid leave','2 days','Tom Becker'],['Back-dated','1']],
+  extra:`<div class="note"><b>2 people have no bank account</b>Their rows will export with the bank column empty.</div>
+   <div class="flag"><span class="av">AP</span><span class="x"><b>Ana Petrova</b><span class="meta" style="display:block">Started 17 Nov. Hasn't added it yet</span></span><button class="btn sm">Ask Ana</button></div>
+   <div class="flag"><span class="av">SO</span><span class="x"><b>Sam Okafor</b><span class="meta" style="display:block">Removed it on 19 Nov</span></span><button class="btn sm">Ask Sam</button></div>`,
+  ctx:`<section><h3>Last exports</h3><div class="ev">October · 43 rows<small>By you on 31 Oct. No changes since</small></div><div class="ev">September · 42 rows<small>By you on 30 Sep</small></div></section>`,
+  acts:'<button class="btn pri" data-go>Open readiness check</button>',done:'Opened the readiness check'},
+ {id:'priya',short:'Priya Nair',kind:'Leave request · blocking',title:'Priya Nair wants 8–12 Dec off',lead:'Annual leave, requested today at 09:14.',
+  big:[['Working days','5','No holidays in range'],['Annual balance','14 → 9','Of 20 for 2025']],
+  extra:`<div class="note"><b>Priya has no manager, so this came to you.</b>Assign one so her next request goes to them. <a class="link" href="#">Assign a manager</a></div><p class="quote">"Family visit. I'll hand the onboarding flows to Leo before I go."</p>`,
+  ctx:`<section><h3>Design team, 8–12 Dec</h3>${cal([['Priya',['on','on','on','on','on']],['Leo',['','','','','']],['Hana',['','','','','']],['Omar',['','','','','']]])}<div class="legend"><span><i style="background:var(--color-action)"></i>This request</span><span><i style="background:var(--color-ink-3)"></i>Approved</span></div><p class="meta" style="margin-top:8px">No one else in Design is off.</p></section>
+   <section><h3>Priya's leave this year</h3><div class="ev">4–5 Aug · 2 days<small>Approved by you</small></div><div class="ev">14–17 Apr · 4 days<small>Approved by you</small></div></section>`,
+  acts:'<button class="btn">Decline…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>',done:'Approved Priya\'s leave, 8–12 Dec'},
+ {id:'phone',short:'Marisol · mobile',kind:'Profile change',title:'Marisol Ortega changed her mobile number',lead:'Submitted from her phone on Thu 20 Nov.',
+  big:[['Mobile phone','<span class="was" style="font-weight:400">+1 415 555 0182</span><span class="arrow" aria-label="changed to">→</span>+1 415 555 0247']],
+  extra:'',ctx:`<section><h3>Marisol's recent changes</h3><div class="ev">Salary 4,500.00 → 4,850.00<small>You, 18 Nov. Effective 1 Dec</small></div><div class="ev">Home address updated<small>Marisol, 6 Nov. Approved by you</small></div></section>`,
+  acts:'<button class="btn">Reject…</button><button class="btn pri" data-go>Approve <kbd>A</kbd></button>',done:'Approved Marisol\'s new mobile'},
+ {id:'ana',short:'Ana Petrova',kind:'Profile submission',title:'Ana Petrova completed her profile',lead:'Customer Support, started 17 Nov. Submitted Fri 21 Nov.',
+  big:[['Fields','9'],['Documents','2','Passport, contract'],['Still missing','1','Bank account']],
+  extra:'',ctx:`<section><h3>Onboarding</h3><div class="ev">Invite link copied<small>You, 14 Nov</small></div><div class="ev">Password set<small>Ana, 17 Nov</small></div><div class="ev">Profile submitted<small>Ana, 21 Nov</small></div></section>`,
+  acts:'<a class="btn pri" href="#">Review submission</a>',done:''},
+ {id:'permit',short:'Work permit',kind:'Reminder · document',title:'Marisol\'s work permit expires on 15 Jan 2026',lead:'In 54 days. She hasn\'t uploaded a renewal.',
+  big:[['Valid until','15 Jan 2026','In 54 days'],['Renewal','Not uploaded']],extra:'',
+  ctx:`<section><h3>What happens</h3><p class="meta" style="font-size:var(--text-sm);line-height:20px">Marisol sees "Upload your work permit renewal" on her home screen. You'll get it back here when she does.</p></section>`,
+  acts:'<button class="btn pri" data-go>Request renewal</button>',done:'Asked Marisol for a renewal'},
+ {id:'kevin',short:'Kevin Walsh',kind:'Reminder · deletion',title:'Kevin Walsh\'s record will be deleted on 4 Dec',lead:'He left on 4 Dec 2018. Your 7-year retention period ends in 12 days.',
+  big:[['Deleted','Profile, documents, history'],['Kept','Past payroll exports']],extra:'',
+  ctx:`<section><h3>Retention</h3><p class="meta" style="font-size:var(--text-sm);line-height:20px">7 years, set in Settings · Data retention. Download the record first if you need a copy.</p></section>`,
+  acts:'<button class="btn">Download record</button><button class="btn pri" data-go>OK, delete on 4 Dec</button>',done:'Kevin\'s record will be deleted on 4 Dec'}
+];
+const q=new URLSearchParams(location.search), state=q.get('state');
+const strip=document.querySelector('[data-strip]'), stage=document.querySelector('[data-stage]');
+let done=new Set(), cur=0, last=null;
+const left=()=>ITEMS.filter(i=>!done.has(i.id));
+
+function render(){
+  const n=left().length;
+  document.querySelector('[data-count]').textContent=n;
+  document.querySelector('[data-summary]').textContent=n?`${n} thing${n>1?'s':''} need you. Work through them in order, or pick one.`:'You cleared your inbox.';
+  strip.innerHTML=ITEMS.map((i,k)=>{const d=done.has(i.id),f=state==='error'&&i.id==='phone';
+    return `<li><button ${k===cur&&!d?'aria-current="step"':''} class="${d?'done':f?'fail':''}" data-k="${k}"><span class="n">${d?'Done':f?'Failed':k+1}</span><span class="l">${i.short}</span></button></li>`}).join('');
+  if(!n){stage.innerHTML=`<div class="emptyv"><h2>You're up to date</h2><p>Nothing needs you right now. Next up: Ben Hart's last day on Fri 28 Nov, and the December export on 24 Dec.</p></div>`;return}
+  const i=ITEMS[cur], fail=state==='error'&&i.id==='phone';
+  stage.innerHTML=`<article class="focus" aria-labelledby="fh">
+    <div class="main"><div class="kind">${i.kind}</div><h2 id="fh" tabindex="-1">${i.title}</h2><p class="lead">${i.lead}</p>
+      <div class="big">${i.big.map(([k,v,t])=>`<div><span class="k">${k}</span><span class="v">${v}</span>${t?`<span class="t">${t}</span>`:''}</div>`).join('')}</div>${i.extra}</div>
+    <aside class="ctx">${i.ctx}</aside>
+    <div class="bar">${fail?'<p class="err" role="alert">Couldn\'t approve: the connection dropped. Nothing was changed. Select Approve to try again.</p>':`<button class="btn skip" data-skip>Skip for now <kbd>J</kbd></button>`}<a class="btn" href="#">Open ${i.id==='pay'?'payroll':'profile'}</a>${i.acts}</div></article>`;
+}
+function go(k){if(k>=0&&k<ITEMS.length){cur=k;render();stage.querySelector('h2')?.focus()}}
+const nextOpen=from=>{for(let s=1;s<=ITEMS.length;s++){const k=(from+s)%ITEMS.length;if(!done.has(ITEMS[k].id))return k}return from};
+strip.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.classList.contains('done'))go(+b.dataset.k)});
+stage.addEventListener('click',e=>{
+  if(e.target.closest('[data-skip]'))return go(nextOpen(cur));
+  if(!e.target.closest('[data-go]'))return;
+  const i=ITEMS[cur];if(state==='error'&&i.id==='phone')return;
+  done.add(i.id);last=cur;cur=nextOpen(cur);render();stage.querySelector('h2')?.focus();
+  const t=document.querySelector('[data-toast]');t.querySelector('[data-tmsg]').textContent=i.done;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,6000);
+});
+document.querySelector('[data-undo]').addEventListener('click',()=>{if(last===null)return;done.delete(ITEMS[last].id);cur=last;last=null;document.querySelector('[data-toast]').hidden=true;render()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Tab')document.body.classList.add('kb');
+  if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey)return;
+  if(e.key==='j')go(nextOpen(cur));
+  if(e.key==='k'){for(let k=cur-1;k>=0;k--)if(!done.has(ITEMS[k].id))return go(k)}
+  if(e.key==='a'){const b=stage.querySelector('[data-go]');b&&b.textContent.startsWith('Approve')&&b.click()}
+});
+document.addEventListener('mousedown',()=>document.body.classList.remove('kb'));
+
+if(state==='empty'){ITEMS.forEach(i=>done.add(i.id));render();strip.hidden=true}
+else if(state==='loading'){
+  document.querySelector('[data-summary]').innerHTML='<span class="sk" style="width:280px;margin-top:8px"></span>';
+  strip.innerHTML=Array.from({length:6},()=>'<li><span class="sk" style="height:46px"></span></li>').join('');
+  stage.setAttribute('aria-busy','true');
+  stage.innerHTML='<div class="focus" style="padding:24px;display:block"><span class="sk" style="width:120px;margin-bottom:12px"></span><span class="sk" style="width:360px;height:24px;margin-bottom:24px"></span>'+'<span class="sk" style="width:70%;margin-bottom:14px"></span>'.repeat(3)+'</div>';
+}
+else{if(state==='error')cur=2;render()}
+</script>
+</body>
+</html>

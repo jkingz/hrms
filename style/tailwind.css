@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "./fonts.css";
+
+/* Only the design system's tokens exist as utilities (ADR 0002); Tailwind's defaults are cleared. */
+@theme {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --leading-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --spacing: 4px; /* the 4px base: p-2 = --space-2 = 8px */
+}
+@import "./theme.css";
+
+/* Tailwind's names for tokens whose names differ: font-semibold, and text-* carrying its line height. */
+@theme inline {
+  --font-weight-regular: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --text-xs--line-height: var(--leading-xs);
+  --text-sm--line-height: var(--leading-sm);
+  --text-md--line-height: var(--leading-md);
+  --text-lg--line-height: var(--leading-lg);
+  --text-xl--line-height: var(--leading-xl);
+}
+@import "../designs/shell.css" layer(components);
+
+@source "../app/src";

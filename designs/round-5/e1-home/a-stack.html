@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home — A · Stack</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- A · Stack: the brief's order top to bottom — task, balances, my requests, holidays. Request leave sits under the balances.
+     views: ?state=empty | returned -->
+<style>
+  h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;padding:8px 20px 0}
+  .bals{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .bal{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:14px 16px}
+  .bal .k{font-size:var(--text-sm);color:var(--color-ink-3)}
+  .bal .v{font-size:28px;line-height:32px;font-weight:600;margin-top:2px}
+  .bal .v span{font-size:var(--text-sm);font-weight:400;color:var(--color-ink-3)}
+  .bal small{display:block;font-size:var(--text-xs);color:var(--color-ink-3);margin-top:4px}
+</style>
+</head>
+<body>
+<main class="phone" data-p></main>
+<script src="home.js"></script>
+<script>
+document.querySelector('[data-p]').innerHTML=companyTop+`<h1>Good morning, ${ME.first}</h1>
+ <section class="psec"><h2>${TASK?'To do':'To do'}</h2>${taskHTML()}</section>
+ <section class="psec"><h2>Your leave</h2><div class="bals">${BAL.map(([k,l,t,n])=>`<div class="bal"><div class="k">${k}</div><div class="v">${l} <span>of ${t} days</span></div>${n?`<small>${n}</small>`:''}</div>`).join('')}</div>
+  <a class="pbtn pri" href="#" style="margin-top:12px">Request leave</a></section>
+ <section class="psec"><h2>Your requests <a href="#">See all</a></h2><div class="pcard">${REQS.map(([a,b,c,d,e])=>`<a class="prow" href="#"><span><b>${a}</b><small>${b}</small></span><span class="end"><span class="chip ${c}">${d}</span><small style="margin-top:4px">${e}</small></span></a>`).join('')}</div></section>
+ <section class="psec"><h2>Coming holidays</h2><div class="pcard">${HOLS.map(([a,b])=>`<div class="prow"><span><b>${b}</b><small>${a}</small></span></div>`).join('')}</div></section>`+tabbar('Home');
+</script>
+</body>
+</html>

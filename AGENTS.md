@@ -1,0 +1,76 @@
+# HRMS
+
+HR system for small companies: employee records, leave and payroll export. Design and planning are done. M0 is under way; setup and layout are in [README.md](README.md).
+
+## Rules
+
+1. **Be concise.** State the change, the result, and the one thing you need from me.
+2. **No "done" without a command.** Name the command run and what it printed. Untested = "not verified".
+3. **Scope is the request.** A nearby problem is one line in the reply, never in the diff.
+4. **Delete unused, but prove it.** Grep callers first; say what you removed and how you checked.
+5. **End clean.** No orphaned dev server, database or background job.
+6. **Secrets stay secret.** Reference by name, never value. `.env*` never enters git.
+7. **Git actions need my go-ahead.** Commit, push, PR or merge only when asked. No `--no-verify`, no force-push to a shared branch.
+8. **Unknowns are labelled, not invented.** Once code exists it is the truth; when a doc disagrees, fix the doc.
+
+Coding mode: Ponytail (full), the smallest complete change; known limits get a `shortcut:` comment.
+
+## Workflow
+
+| Stage | Skill |
+| --- | --- |
+| Stress-test an idea | `/grilling` |
+| Tickets | `/to-tickets` (from the implementation plan or a spec) → GitHub issues |
+| Triage | `/triage` |
+| Domain terms and decisions | `/domain-modeling` → `GLOSSARY.md`, `docs/adr/` |
+| Build | `/implement`, or `/tdd` for risky logic (leave counting, balances, permissions, CSV) |
+| Bug | `/diagnosing-bugs` |
+| Review | `/code-review` (vs TRD and plan), `/ponytail-review` (bloat, safety) |
+| PR body | `/pr` |
+| Design (resume) | `/uxui-workflow` |
+
+Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues in jkingz/hrms, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The default five: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Checks
+
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && LEPTOS_TAILWIND_VERSION=v4.3.5 cargo leptos build --release   # same chain as CI (TRD §16)
+```
+
+## Where things are decided
+
+- **Vocabulary:** [GLOSSARY.md](GLOSSARY.md). Use its terms in code, schema, UI copy and docs; each term lists the words it replaces. When a concept is new or changes meaning, update the glossary before the code.
+- **What to build:** [docs/requirements.md](docs/requirements.md).
+- **How to build it:** [docs/trd.md](docs/trd.md) (referred to as `§N`), with permissions in §3 and sensitive data in §4.
+- **Build order:** [docs/implementation-plan.md](docs/implementation-plan.md), milestones M0–M8, each with a "done when".
+- **Decisions:** [docs/adr/](docs/adr/). Reversing one takes a new ADR that supersedes it.
+- **UI:** [docs/design-system.md](docs/design-system.md) and the approved screens in `designs/final/`. `designs/round-*` are earlier explorations, kept for history. Flows (F1–F7) and screens (S1–S20, E1–E6) are in [docs/ux-brief.md](docs/ux-brief.md).
+
+## Schema
+
+[migrations/0001_initial.sql](migrations/0001_initial.sql) hasn't been applied to any shared database yet, so change it in place, along with [migrations/check.sql](migrations/check.sql). Once staging exists, every change becomes a new numbered migration.
+
+Run the self-check on a throwaway Postgres 17 after every schema change. It ends with `schema check: all passed`:
+
+```bash
+export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH LC_ALL=en_US.UTF-8   # Postgres refuses to start without a valid locale
+D=/tmp/hrmsck; rm -rf $D; mkdir $D; initdb -D $D/db -U postgres >/dev/null
+pg_ctl -D $D/db -o "-p 54329 -k $D -c listen_addresses=''" -l $D/log -w start
+createdb -h $D -p 54329 -U postgres scratch
+psql -h $D -p 54329 -U postgres -d scratch -v ON_ERROR_STOP=1 -q -f migrations/0001_initial.sql -f migrations/check.sql
+pg_ctl -D $D/db stop; rm -rf $D
+```

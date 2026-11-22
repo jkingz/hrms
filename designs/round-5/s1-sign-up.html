@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create your account — Brightwell HR</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<!-- views: ?mode=signin · ?state=error | loading -->
+<style>
+  body{min-height:100vh;display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:10px;padding:20px 32px;font-weight:600}
+  .brand .logo{margin:0}
+  .wrap{flex:1;display:grid;grid-template-columns:420px 360px;gap:64px;justify-content:center;align-items:start;padding:48px 24px 64px}
+  .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:32px}
+  .card h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;margin-bottom:4px}
+  .card .lead{color:var(--color-ink-2);margin-bottom:24px}
+  form{display:grid;gap:16px}
+  label{display:flex;flex-direction:column;gap:6px;font-size:var(--text-sm);font-weight:500;color:var(--color-ink-2)}
+  input{font:inherit;font-size:var(--text-md);color:var(--color-ink);height:var(--size-input);border:1px solid var(--color-line-input);border-radius:var(--radius-sm);padding:0 10px;width:100%}
+  input:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
+  input[aria-invalid="true"]{border-color:var(--color-danger)}
+  .fhint{font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3);font-weight:400}
+  .fielderr{font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-danger);font-weight:500}
+  .pw{position:relative}
+  .pw input{padding-right:64px}
+  .pw button{position:absolute;right:4px;top:4px;height:28px;font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:none;border:0;border-radius:var(--radius-xs);padding:0 8px;cursor:pointer}
+  .row{display:flex;justify-content:space-between;align-items:center}
+  .submit{width:100%;justify-content:center;min-height:40px;margin-top:4px}
+  .spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+  .alert{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);color:var(--color-danger);border-radius:var(--radius-md);padding:12px 16px;font-size:var(--text-sm);font-weight:500}
+  .switch{margin-top:20px;padding-top:20px;border-top:1px solid var(--color-line-2);color:var(--color-ink-2);font-size:var(--text-sm)}
+  .next h2{font-size:var(--text-lg);line-height:var(--leading-lg);font-weight:600;margin-bottom:4px}
+  .next > p{color:var(--color-ink-2);margin-bottom:16px}
+  .next ol{list-style:none;padding:0;margin:0;counter-reset:s}
+  .next li{counter-increment:s;display:grid;grid-template-columns:28px 1fr auto;gap:12px;padding:12px 0;border-top:1px solid var(--color-line)}
+  .next li::before{content:counter(s);width:24px;height:24px;border-radius:50%;border:1px solid var(--color-line-input);display:grid;place-items:center;font-size:var(--text-xs);color:var(--color-ink-2);font-weight:500}
+  .next li b{font-weight:500;display:block}
+  .next li small{color:var(--color-ink-3);font-size:var(--text-xs);line-height:var(--leading-xs)}
+  .next li span:last-child{font-size:var(--text-xs);color:var(--color-ink-3);white-space:nowrap}
+  .fine{margin-top:16px;font-size:var(--text-xs);line-height:var(--leading-xs);color:var(--color-ink-3)}
+  @media (max-width:899px){.wrap{grid-template-columns:minmax(0,420px);gap:40px;padding-top:16px}}
+</style>
+</head>
+<body>
+<div class="brand"><span class="logo" aria-hidden="true">B</span>Brightwell HR</div>
+<div class="wrap">
+  <main class="card">
+    <h1 data-t>Create your account</h1>
+    <p class="lead" data-lead>Free while you set up. No card, no sales call.</p>
+    <form onsubmit="return false" novalidate>
+      <div class="alert" role="alert" data-alert hidden></div>
+      <label class="su">Your name<input autocomplete="name" value="Jordan Lee"></label>
+      <label>Work email<input type="email" autocomplete="email" value="jordan@brightwell.co" data-email><span class="fielderr" data-emailerr hidden>There's already an account for this email. <a class="link" href="?mode=signin">Sign in instead</a>, or use a different email.</span></label>
+      <label>Password
+        <span class="pw"><input type="password" autocomplete="new-password" value="harbour-lamp-41" aria-describedby="pwhelp" data-pw><button type="button" data-show aria-pressed="false">Show</button></span>
+        <span class="fhint su" id="pwhelp">At least 10 characters. A short phrase works well</span></label>
+      <div class="row si" hidden><span></span><a class="link" href="#">Forgot password?</a></div>
+      <label class="su">Company name<input autocomplete="organization" value="Brightwell Co."><span class="fhint">Shown to your team on their invites</span></label>
+      <button class="btn pri submit" type="submit" data-submit><span data-label>Create account</span></button>
+    </form>
+    <p class="switch su">Already have an account? <a class="link" href="?mode=signin">Sign in</a></p>
+    <p class="switch si" hidden>New to Brightwell HR? <a class="link" href="?">Create an account</a></p>
+  </main>
+
+  <aside class="next su" aria-labelledby="h-next">
+    <h2 id="h-next">What happens next</h2>
+    <p>Your inbox opens with a setup checklist. You can stop after any step and come back.</p>
+    <ol>
+      <li><span><b>Company and formats</b><small>Currency, dates, how long to keep records</small></span><span>2 min</span></li>
+      <li><span><b>Leave policy</b><small>Leave types, yearly allowance, carry-over</small></span><span>5 min</span></li>
+      <li><span><b>Holidays</b><small>Your company's days off this year</small></span><span>3 min</span></li>
+      <li><span><b>Import people</b><small>From the spreadsheet you use now</small></span><span>10 min</span></li>
+      <li><span><b>Invite your team</b><small>Copy a link for each person</small></span><span>5 min</span></li>
+    </ol>
+    <p class="fine">You become the HR admin for your company. Salary, bank and ID details stay hidden until someone reveals them, and every reveal is logged.</p>
+  </aside>
+</div>
+<script>
+const q=new URLSearchParams(location.search), signin=q.get('mode')==='signin', state=q.get('state');
+document.querySelectorAll('.su').forEach(e=>e.hidden=signin);
+document.querySelectorAll('.si').forEach(e=>e.hidden=!signin);
+if(signin){
+  document.title='Sign in — Brightwell HR';
+  document.querySelector('[data-t]').textContent='Sign in';
+  document.querySelector('[data-lead]').textContent='To your company\'s Brightwell HR.';
+  document.querySelector('[data-label]').textContent='Sign in';
+  document.querySelector('[data-pw]').autocomplete='current-password';
+  document.querySelector('.wrap').style.gridTemplateColumns='minmax(0,420px)';
+}
+const pw=document.querySelector('[data-pw]'), show=document.querySelector('[data-show]');
+show.onclick=()=>{const on=pw.type==='password';pw.type=on?'text':'password';show.textContent=on?'Hide':'Show';show.setAttribute('aria-pressed',on)};
+if(state==='error'){
+  if(signin){const a=document.querySelector('[data-alert]');a.hidden=false;a.textContent='That email and password don\'t match. Try again, or reset your password.'}
+  else{const e=document.querySelector('[data-email]');e.setAttribute('aria-invalid','true');e.setAttribute('aria-describedby','emailerr');document.querySelector('[data-emailerr]').id='emailerr';document.querySelector('[data-emailerr]').hidden=false}
+}
+if(state==='loading'){const b=document.querySelector('[data-submit]');b.setAttribute('aria-busy','true');b.disabled=true;b.insertAdjacentHTML('afterbegin','<span class="spin" aria-hidden="true"></span>');b.querySelector('[data-label]').textContent=signin?'Signing in':'Creating your account'}
+document.addEventListener('keydown',e=>{if(e.key==='Tab')document.body.classList.add('kb')});
+</script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My profile — B · Cards</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../phone.css">
+<!-- B · Cards: every section open on one scroll, each with its own Edit. Editing turns that card into a form in place.
+     views: ?state=editing | returned | sent -->
+<style>
+  .sc{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  .sch{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 16px}
+  .sch h3{font-size:var(--text-md);font-weight:600}
+  .sch a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;color:var(--color-action);font-weight:500;text-decoration:none;padding:0 8px}
+  .f{padding:10px 16px;border-top:1px solid var(--color-line-2);display:flex;gap:12px;align-items:flex-start}
+  .f > span{flex:1;min-width:0}
+  .sc.editing{border-color:var(--color-action-line);box-shadow:0 0 0 1px var(--color-action-line)}
+  .sc.editing .body{padding:4px 16px 16px}
+  .sc.ret{border-color:var(--color-danger-line)}
+</style>
+</head>
+<body>
+<main class="phone" data-p style="padding-bottom:160px"></main>
+<script src="me.js"></script>
+<script>
+const p=document.querySelector('[data-p]');
+p.innerHTML=`<div class="ehead"><h1 style="padding-left:8px">My profile</h1></div>${meHead}
+ ${SENT?'<section class="psec"><p class="okbar" role="status">Sent. Jordan in HR will review your new address.</p></section>':''}
+ ${SECTIONS.map(([name,fs],i)=>{
+   const ed=EDIT&&i===0, ret=fs.some(f=>f[2]==='returned');
+   return `<section class="psec" style="margin-top:12px"><div class="sc ${ed?'editing':''} ${ret?'ret':''}"><div class="sch"><h3>${name}</h3>${ed?'':name==='Documents'?'<a href="#">Upload</a>':name==='Bank and ID'?'<a href="#">Show</a>':`<a href="?state=editing">Edit</a>`}</div>
+   ${ed?`<div class="body">${fs.filter(f=>f[0]!=='Home address').map(f=>`<label class="fld" style="margin-bottom:12px">${f[0]}<input value="${f[1]}" ${f[2]==='pending'?'disabled':''}>${f[2]==='pending'?`<span class="hint">${f[3]}</span>`:''}</label>`).join('')}<p class="fl" style="font-weight:600;margin:4px 0 8px">Home address</p>${addressForm}</div>`
+     :fs.map(f=>`<div class="f"><span><span class="fl">${f[0]}</span><br>${valueHTML(f)}</span>${statusChip(f[2])}</div>`).join('')}</div></section>`}).join('')}
+ <section class="psec"><h2>Set by HR</h2><div class="pcard">${HR_OWNED.map(([l,v])=>`<div class="prow"><span><small>${l}</small><b>${v}</b></span></div>`).join('')}</div></section>`
+ +(EDIT?`<div class="pfoot"><div><a class="pbtn pri" href="?state=sent">Send for review</a><a class="pbtn" href="?">Cancel</a></div></div>`:tabbar('Profile'));
+</script>
+</body>
+</html>

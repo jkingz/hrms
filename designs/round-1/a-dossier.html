@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A · Dossier — Marisol Ortega</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FBFBF9; --sheet:#FFFFFF; --ink:#1C2433; --ink-2:#4A5467; --ink-3:#646C7E;
+    --rule:#DCDFE5; --rule-soft:#ECEEF1; --seal:#2F6B4F; --seal-tint:#E7F0EA;
+    --pending:#7A4F00; --pending-tint:#FBF1DC; --focus:#1D4ED8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Public Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
+  .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+
+  .nav{border-right:1px solid var(--rule);padding:24px 16px;display:flex;flex-direction:column;gap:4px}
+  .brand{font-family:Newsreader,serif;font-size:21px;font-weight:600;padding:0 10px 20px}
+  .nav a{display:flex;justify-content:space-between;padding:9px 10px;border-radius:6px;text-decoration:none;color:var(--ink-2);font-weight:500}
+  .nav a[aria-current]{background:var(--sheet);color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule)}
+  .nav .count{font-size:13px;color:var(--ink-3)}
+  .nav .me{margin-top:auto;padding:10px;font-size:13px;color:var(--ink-3)}
+
+  main{padding:28px 48px 72px;max-width:1240px}
+  .crumbs{font-size:13px;color:var(--ink-3);margin-bottom:20px}
+  .crumbs a{color:inherit;text-decoration:none}
+
+  .cover{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;padding-bottom:24px;border-bottom:2px solid var(--ink)}
+  .cover h1{font-family:Newsreader,serif;font-weight:500;font-size:54px;line-height:1.05;letter-spacing:-.01em;margin:0 0 12px}
+  .facts{display:flex;flex-wrap:wrap;gap:6px 28px;color:var(--ink-2)}
+  .facts b{font-weight:600;color:var(--ink)}
+  .cover-side{display:flex;flex-direction:column;gap:8px;align-items:flex-end;text-align:right}
+  .status{display:inline-flex;gap:8px;align-items:center;font-weight:600;color:var(--seal)}
+  .status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--seal)}
+  .complete{font-size:14px;color:var(--ink-2)}
+  .complete a{color:var(--pending);font-weight:600}
+
+  .doc{display:grid;grid-template-columns:160px minmax(0,1fr);gap:40px}
+  .index{position:sticky;top:24px;align-self:start;padding-top:30px;display:flex;flex-direction:column;gap:2px;font-size:14px}
+  .index a{text-decoration:none;color:var(--ink-3);padding:5px 0 5px 12px;border-left:2px solid var(--rule-soft)}
+  .index a[aria-current]{color:var(--ink);border-left-color:var(--ink);font-weight:600}
+  .index .flag{color:var(--pending)}
+
+  /* each section: label | value | provenance margin */
+  .sec{display:grid;grid-template-columns:190px minmax(0,1fr) 270px;column-gap:24px}
+  .sec-head{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:baseline;padding:34px 0 10px;border-bottom:1px solid var(--rule)}
+  .sec-head h2{grid-column:1/3;font-family:Newsreader,serif;font-weight:500;font-size:27px;margin:0;display:flex;justify-content:space-between;align-items:baseline}
+  .sec-head .mhead{font-size:13px;color:var(--ink-3)}
+  .r{grid-column:1/-1;display:grid;grid-template-columns:subgrid;padding:12px 0;border-bottom:1px solid var(--rule-soft);align-items:baseline}
+  .r .k{color:var(--ink-3)}
+  .r .v{font-weight:500}
+  .r .p{font-size:13px;color:var(--ink-3);line-height:1.4;padding-left:16px;border-left:1px solid var(--rule)}
+  .r .p.changed{color:var(--ink)}
+  .r .p.changed b{font-weight:600}
+  .r.pending{background:var(--pending-tint);margin:0 -12px;padding:12px;border-radius:6px;border-bottom-color:transparent}
+  .r.pending .p{color:var(--pending);font-weight:500;border-left-color:#E8D3A6}
+  .after{display:block;margin-top:2px}
+  .actions{display:flex;gap:8px;margin-top:10px}
+  s{color:var(--ink-3);font-weight:400}
+  .since{font-size:13px;color:var(--ink-3);font-weight:400;margin-left:8px}
+
+  .btn{font:inherit;font-size:14px;font-weight:600;border-radius:6px;padding:7px 14px;cursor:pointer;border:1px solid var(--ink);background:var(--sheet);color:var(--ink);min-height:36px}
+  .btn.solid{background:var(--ink);color:#fff}
+  .btn.quiet{border-color:var(--rule)}
+  .link{font:inherit;font-size:14px;font-weight:600;background:none;border:0;color:var(--focus);cursor:pointer;padding:4px;text-decoration:underline;text-underline-offset:3px;min-height:24px}
+  .masked{letter-spacing:.14em}
+
+  .stamp{display:inline-block;font-size:12px;font-weight:600;color:var(--seal);background:var(--seal-tint);border-radius:4px;padding:2px 8px;margin-left:10px}
+  .expiring{color:var(--pending);font-weight:600}
+  .big{font-family:Newsreader,serif;font-size:30px;line-height:1;font-weight:500}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">Brightwell HR</div>
+    <a href="#">Inbox <span class="count">6</span></a>
+    <a href="#" aria-current="page">People <span class="count">38</span></a>
+    <a href="#">Leave</a>
+    <a href="#">Payroll</a>
+    <a href="#">Settings</a>
+    <div class="me">Jordan Lee, HR admin</div>
+  </nav>
+
+  <main>
+    <div class="crumbs"><a href="#">People</a> / Marisol Ortega</div>
+
+    <header class="cover">
+      <div>
+        <h1>Marisol Ortega</h1>
+        <div class="facts">
+          <span>Operations Coordinator</span><span>Operations</span>
+          <span>Reports to <b>Daniel Kim</b></span><span>Started 14 March 2022</span><span>Full-time</span>
+        </div>
+      </div>
+      <div class="cover-side">
+        <span class="status">Active</span>
+        <span class="complete">Profile 92% complete. <a href="#docs">Work permit renewal missing</a></span>
+      </div>
+    </header>
+
+    <div class="doc">
+      <nav class="index" aria-label="Profile sections">
+        <a href="#job" aria-current="true">Job</a>
+        <a href="#pay">Pay</a>
+        <a href="#personal" class="flag">Personal, 1 to review</a>
+        <a href="#bank">Bank and ID</a>
+        <a href="#emergency">Emergency</a>
+        <a href="#docs" class="flag">Documents</a>
+        <a href="#leave">Leave</a>
+        <a href="#history">History</a>
+      </nav>
+
+      <div>
+        <section class="sec" id="job" aria-labelledby="h-job">
+          <div class="sec-head"><h2 id="h-job">Job <button class="btn quiet">Edit job</button></h2><span class="mhead">Where each value came from</span></div>
+          <div class="r"><span class="k">Job title</span><span class="v">Operations Coordinator</span><span class="p changed"><b>Promoted</b> 1 June 2025 by Jordan Lee</span></div>
+          <div class="r"><span class="k">Department</span><span class="v">Operations</span><span class="p">Imported from spreadsheet, 2 Nov</span></div>
+          <div class="r"><span class="k">Manager</span><span class="v">Daniel Kim</span><span class="p">Imported from spreadsheet, 2 Nov</span></div>
+          <div class="r"><span class="k">Employment type</span><span class="v">Full-time, permanent</span><span class="p">Imported from spreadsheet, 2 Nov</span></div>
+        </section>
+
+        <section class="sec" id="pay" aria-labelledby="h-pay">
+          <div class="sec-head"><h2 id="h-pay">Pay <button class="btn quiet">Edit pay</button></h2></div>
+          <div class="r"><span class="k">Salary</span><span class="v">USD 4,850.00 per month<span class="since">from 1 Dec 2025</span><span class="after"><s>USD 4,500.00 until 30 Nov</s></span></span><span class="p changed"><b>Raised</b> 18 Nov by Jordan Lee. Included in the December payroll export</span></div>
+          <div class="r"><span class="k">Pay frequency</span><span class="v">Monthly</span><span class="p">Imported from spreadsheet, 2 Nov</span></div>
+        </section>
+
+        <section class="sec" id="personal" aria-labelledby="h-personal">
+          <div class="sec-head"><h2 id="h-personal">Personal <button class="btn quiet">Edit personal</button></h2></div>
+          <div class="r"><span class="k">Date of birth</span><span class="v">9 August 1994</span><span class="p">Added by Marisol, 4 Nov</span></div>
+          <div class="r pending">
+            <span class="k">Mobile phone</span>
+            <span class="v"><s>+1 415 555 0182</s><span class="after">+1 415 555 0247</span>
+              <span class="actions"><button class="btn solid">Approve change</button><button class="btn quiet">Reject</button></span></span>
+            <span class="p">Marisol changed this on 20 Nov. Waiting for your review</span>
+          </div>
+          <div class="r"><span class="k">Home address</span><span class="v">2140 Larkin Street, San Francisco, CA 94109</span><span class="p changed"><b>Updated</b> by Marisol 6 Nov, approved by Jordan Lee</span></div>
+        </section>
+
+        <section class="sec" id="bank" aria-labelledby="h-bank">
+          <div class="sec-head"><h2 id="h-bank">Bank and ID <button class="btn quiet">Edit bank and ID</button></h2></div>
+          <div class="r"><span class="k">Bank account</span><span class="v"><span class="masked" aria-label="Hidden, ends in 4412">•••• •••• 4412</span> <button class="link" aria-label="Reveal bank account. Reveals are logged">Reveal</button></span><span class="p">Hidden. Each reveal is logged</span></div>
+          <div class="r"><span class="k">Tax ID</span><span class="v"><span class="masked" aria-label="Hidden, ends in 7730">•••–••–7730</span> <button class="link" aria-label="Reveal tax ID. Reveals are logged">Reveal</button></span><span class="p">Last revealed by Jordan Lee, 5 Nov</span></div>
+        </section>
+
+        <section class="sec" id="docs" aria-labelledby="h-docs">
+          <div class="sec-head"><h2 id="h-docs">Documents <button class="btn quiet">Upload document</button></h2></div>
+          <div class="r"><span class="k">Work permit</span><span class="v expiring">Expires 15 Jan 2026, in 54 days</span><span class="p"><button class="link" style="padding:0">Request renewal from Marisol</button></span></div>
+          <div class="r"><span class="k">Employment contract</span><span class="v">Signed 10 Mar 2022<span class="stamp">Verified</span></span><span class="p">Uploaded by Jordan Lee, 2 Nov</span></div>
+          <div class="r"><span class="k">Passport</span><span class="v">Expires 2031<span class="stamp">Verified</span></span><span class="p">Uploaded by Marisol, 4 Nov</span></div>
+        </section>
+
+        <section class="sec" id="leave" aria-labelledby="h-leave">
+          <div class="sec-head"><h2 id="h-leave">Leave <button class="btn quiet">Record leave</button></h2></div>
+          <div class="r"><span class="k">Annual</span><span class="v"><span class="big">12</span> of 20 days left</span><span class="p">Carry-over on, up to 5 days</span></div>
+          <div class="r"><span class="k">Sick</span><span class="v"><span class="big">8</span> of 10 days left</span><span class="p"></span></div>
+          <div class="r"><span class="k">Next leave</span><span class="v">23–27 December, 3 working days</span><span class="p">Approved by Daniel Kim, 12 Nov</span></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

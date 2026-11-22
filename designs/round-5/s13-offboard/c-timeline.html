@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offboard — C · Timeline</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../shell.css">
+<!-- C · Timeline: offboarding laid out as what happens when, from today to deletion. The choices sit on the date they affect.
+     views: ?state=blocked | confirm | done -->
+<style>
+  .page{max-width:860px;margin:0 auto;padding:var(--space-8) var(--space-6) var(--space-12)}
+  .ph{display:flex;gap:12px;align-items:center;margin-bottom:24px}
+  .ph .av{width:48px;height:48px;font-size:16px;border-radius:var(--radius-lg)}
+  .ph h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
+  .ph p{color:var(--color-ink-2)}
+  .tl{list-style:none;padding:0;margin:0}
+  .tl > li{display:grid;grid-template-columns:140px 24px minmax(0,1fr);gap:0 16px;position:relative}
+  .tl .when{text-align:right;padding-top:2px}
+  .tl .when b{display:block;font-weight:600}
+  .tl .when small{color:var(--color-ink-3);font-size:var(--text-xs)}
+  .tl .dot{position:relative;display:flex;justify-content:center}
+  .tl .dot::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--color-action);background:var(--color-surface);margin-top:5px;z-index:1}
+  .tl > li:first-child .dot::before{background:var(--color-action)}
+  .tl > li.far .dot::before{border-color:var(--color-ink-3)}
+  .tl > li:not(:last-child) .dot::after{content:"";position:absolute;top:19px;bottom:-5px;width:2px;background:var(--color-line)}
+  .tl .what{padding-bottom:28px}
+  .tl .what > b{font-weight:600;display:block;margin-bottom:2px}
+  .tl .what > p{color:var(--color-ink-2);margin-bottom:12px}
+  .box{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:16px;display:grid;gap:14px}
+  .box.bad{border-color:var(--color-danger-line)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .rep{grid-template-columns:32px minmax(0,1fr) 220px!important}
+  .warn{color:var(--color-pending);font-size:var(--text-sm)}
+  .foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;border-top:1px solid var(--color-line);padding-top:16px}
+  .foot .meta{margin-right:auto;font-size:var(--text-sm)}
+  .sheet{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+  @media (max-width:1099px){.tl > li{grid-template-columns:96px 24px minmax(0,1fr)}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app" data-app="people" data-crumb="People / Lina Cho / <b>Offboard</b>" data-badge="6">
+  <div><main class="page" data-page></main></div>
+</div>
+<script src="../../nav.js"></script>
+<script src="off.js"></script>
+<script>
+offInit();
+const pg=document.querySelector('[data-page]');
+if(STATE==='done')pg.innerHTML=`<div class="sheet">${DONE}</div>`;
+else pg.innerHTML=`<div class="ph"><span class="av" aria-hidden="true">LC</span><div><h1>Offboard Lina Cho</h1><p>Logistics Lead · Logistics · since 2 Feb 2021. Here's what happens, and when</p></div></div>
+ <ol class="tl">
+  <li><div class="when"><b>Today</b><small>Sat 22 Nov</small></div><span class="dot"></span><div class="what"><b>You schedule it</b><p>Nothing changes for Lina yet. You can cancel until her last day.</p>
+    <div class="box"><div class="two">${field.reason}${field.note}</div></div></div></li>
+  <li><div class="when"><b>19 Dec</b><small>Last working day</small></div><span class="dot"></span><div class="what"><b>Her last day</b><p>Her login stops at the end of the day. From 20 Dec her record is read-only.</p>
+    <div class="box ${BLOCKED?'bad':''}">${field.last}
+     <div><div class="fld" style="margin-bottom:6px">From 20 Dec, her 3 reports go to</div>${BLOCKED?`<div class="alert" role="alert" style="margin-bottom:8px">${BLOCK_MSG}</div>`:''}${reassign()}</div>
+     <p class="fhint" style="font-size:var(--text-sm);line-height:20px">${PENDING}</p>
+     <p class="warn">${LEAVE.after}</p></div></div></li>
+  <li><div class="when"><b>31 Dec</b><small>December export</small></div><span class="dot"></span><div class="what"><b>Payroll gets her final details</b><p>Her last day and ${LEAVE.left.replace(' of 20',' unused of 20')} are in the export, so your payroll provider can settle them.</p></div></li>
+  <li class="far"><div class="when"><b>${DELETE}</b><small>7 years later</small></div><span class="dot"></span><div class="what"><b>Her record is deleted</b><p>After your retention period. You get an inbox reminder 30 days before, and can download it first.</p></div></li>
+ </ol>
+ <div class="foot"><span class="meta">You can cancel until 19 Dec</span><a class="btn" href="#">Cancel</a><button class="btn pri" data-confirm ${BLOCKED?'aria-disabled="true"':''}>Offboard Lina…</button></div>`;
+</script>
+</body>
+</html>

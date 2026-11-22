@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notifications</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../shell.css">
+<link rel="stylesheet" href="../phone.css">
+<!-- E5, supporting (phone). Decisions and tasks, newest first; unread marked with a dot and bold text. views: default · ?state=empty -->
+<style>
+  h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600;padding:16px 20px 0;display:flex;align-items:baseline;gap:12px}
+  h1 button{margin-left:auto;font:inherit;font-size:var(--text-sm);font-weight:500;color:var(--color-action);background:none;border:0;min-height:44px}
+  .n{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:14px 16px;border-top:1px solid var(--color-line-2);text-decoration:none;color:inherit;min-height:56px}
+  .n:first-child{border-top:0}
+  .n i{width:8px;height:8px;border-radius:50%;margin-top:7px}
+  .n.unread i{background:var(--color-action)}
+  .n b{font-weight:400;display:block} .n.unread b{font-weight:600}
+  .n small{color:var(--color-ink-3);font-size:var(--text-xs)}
+  .n p{color:var(--color-ink-2);font-size:var(--text-sm);margin:2px 0}
+</style>
+</head>
+<body>
+<main class="phone" data-p></main>
+<script src="e1-home/home.js"></script>
+<script>
+const st=new URLSearchParams(location.search).get('state');
+const N=[['Today',[[1,'HR asked for your work permit renewal','Your current permit expires on 15 Jan 2026.','10:02']]],
+ ['This week',[[0,'Your new mobile number is with HR','You\'ll hear here when Jordan decides.','Thu 20 Nov']]],
+ ['Earlier',[[0,'Daniel Kim approved your leave','23–27 Dec, 3 working days.','Wed 12 Nov'],[0,'Your new address was approved','Jordan Lee approved it. It\'s now on your record.','Thu 6 Nov'],[0,'Welcome to Brightwell HR','Jordan Lee invited you to Brightwell Co.','Sun 2 Nov']]]];
+document.querySelector('[data-p]').innerHTML=`<h1>Notifications${st==='empty'?'':'<button>Mark all as read</button>'}</h1>
+ ${st==='empty'?`<section class="psec"><div class="pcard" style="padding:20px"><b style="font-weight:600">Nothing new</b><p style="color:var(--color-ink-2);font-size:var(--text-sm);margin-top:4px">Decisions on your leave and changes, and anything HR asks you to do, show up here.</p></div></section>`
+ :N.map(([g,rows])=>`<section class="psec"><h2>${g}</h2><div class="pcard">${rows.map(([u,t,b,w])=>`<a class="n ${u?'unread':''}" href="#"><i aria-hidden="true"></i><span><b>${u?'<span style="position:absolute;left:-9999px">Unread: </span>':''}${t}</b><p>${b}</p><small>${w}</small></span></a>`).join('')}</div></section>`).join('')}`+tabbar('Notifications');
+</script>
+</body>
+</html>
