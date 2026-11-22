@@ -176,7 +176,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 | Phones | Employee screens are usable on a mid-range phone on a slow 4G connection |
 | Browsers | Last two versions of Chrome, Edge, Firefox and Safari (including iOS Safari) |
 | Accessibility | WCAG 2.2 AA: automated axe checks in end-to-end tests, plus a manual keyboard and screen-reader pass for every key screen (design-system.md §8) |
-| Security headers | Strict CSP (no inline scripts except Leptos' hashed hydration script), HSTS, `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `frame-ancestors 'none'` |
+| Security headers | Strict CSP (no inline scripts except those Leptos tags with the per-response nonce: hydration and streaming), HSTS, `X-Content-Type-Options`, `Referrer-Policy: same-origin`, `frame-ancestors 'none'` |
 | Availability | Single region, one app instance, managed Postgres. Restart without data loss. No uptime target in the internal stage. |
 | Recovery | Recovery point under 5 minutes (point-in-time recovery); recovery time under 4 hours |
 
