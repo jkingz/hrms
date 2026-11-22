@@ -1,0 +1,35 @@
+# The container image build (TRD §15). It's kept apart from ci.yml so PRs don't wait on it:
+# CI's release build already compiles the same code, and this only adds the Dockerfile's steps.
+name: Image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - rust-toolchain.toml
+      - .github/workflows/image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: container image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # build only; pushing waits for the hosting decision (TRD §17)
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
