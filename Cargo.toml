@@ -19,6 +19,9 @@ leptos_axum = "=0.8.10"
 axum = "=0.8.9"
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time"] }
 console_error_panic_hook = "=0.1.7"
+# S3 backend via `aws`; `fs` is the local folder in development (TRD §12)
+object_store = { version = "=0.14.2", default-features = false, features = ["fs", "aws"] }
+uuid = { version = "=1.29.3", features = ["v4"] }
 tower = "=0.5.3"
 tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-header"] }
 tracing = "=0.1.44"
