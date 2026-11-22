@@ -200,7 +200,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 - **Database:** `#[sqlx::test]` against real Postgres, including the RLS checks in `server/tests/check.sql`.
 - **End to end:** Playwright for flows F1–F7 at desktop and phone sizes, with axe checks.
 - **Runner:** `cargo nextest run` for unit and database tests (doctests, if any, still need `cargo test --doc`).
-- **CI:** format, clippy, `cargo nextest run`, `sqlx prepare --check`, and a dependency audit with `cargo audit`.
+- **CI:** format, clippy, `cargo nextest run`, `sqlx prepare --check`, the end-to-end tests against the release build, and a dependency audit with `cargo audit`.
 
 ## 17. Open decisions
 

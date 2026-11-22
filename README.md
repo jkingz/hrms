@@ -59,7 +59,19 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 `cargo nextest run` includes database tests (the schema self-check among them), which need `DATABASE_URL` set to a Postgres 19 superuser, e.g. `postgres://postgres@127.0.0.1/hrms` from `docker compose up db`. A throwaway alternative is in [AGENTS.md](AGENTS.md#schema).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain against Postgres 19 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and a WebAssembly size limit (1 MB gzipped). The container image builds in [.github/workflows/image.yml](.github/workflows/image.yml) on every push to `main`, and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow. On `main` it also pushes the image and deploys staging (below).
+End-to-end tests (Playwright, with axe at a desktop and a phone size) run against a running server, `cargo leptos watch` from [Run](#run) by default or `BASE_URL` if set. Once, install them and their browser:
+
+```bash
+npm ci --prefix end2end && npx --prefix end2end playwright install chromium
+```
+
+Then, with the server up:
+
+```bash
+npm test --prefix end2end
+```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain, then the end-to-end tests against the release build, against Postgres 19 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and a WebAssembly size limit (1 MB gzipped). The container image builds in [.github/workflows/image.yml](.github/workflows/image.yml) on every push to `main`, and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow. On `main` it also pushes the image and deploys staging (below).
 
 ## Docker
 
@@ -112,6 +124,7 @@ The free service sleeps after 15 minutes idle, and scheduled jobs don't run whil
 | `server/` | The axum binary |
 | `frontend/` | The WebAssembly entry point that hydrates the page |
 | `style/` | Tailwind input; `theme.css` is generated from `designs/tokens.css` by `cargo nextest run` |
+| `end2end/` | Playwright end-to-end tests, with axe |
 | `migrations/` | SQL schema (`sqlx migrate`); its self-check is `server/tests/check.sql` |
 | `designs/` | HTML design prototypes: `final/` is approved, `round-*` is history |
 | `docs/` | Requirements, technical design, plan and decisions |

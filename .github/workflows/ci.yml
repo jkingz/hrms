@@ -74,6 +74,22 @@ jobs:
           size=$(gzip -c target/site/pkg/hrms.wasm | wc -c)
           echo "hrms.wasm gzipped: $size bytes"
           test "$size" -lt 1048576
+      # end to end (TRD §16): the release build, as hrms_app on the database migrated above
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: end2end/package-lock.json
+      - run: npm ci --prefix end2end
+      - run: npx --prefix end2end playwright install --with-deps chromium
+      - name: End-to-end tests
+        env:
+          APP_DATABASE_URL: postgres://hrms_app@localhost:5432/postgres
+          FILES_DIR: target/files
+        run: |
+          target/release/server &
+          curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/healthz
+          npm test --prefix end2end
 
   audit:
     name: dependency audit
