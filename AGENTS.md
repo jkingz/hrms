@@ -31,6 +31,18 @@ Coding mode: Ponytail (full), the smallest complete change; known limits get a `
 
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
 
+## Status
+
+GitHub is the single source of truth for progress: read it fresh, keep no status file.
+
+- **Status line.** Every reply that touched an issue or PR ends with one line: `Status: #<issue> <title> → <branch / PR #, CI state> · next: #<n>`.
+- **"Status" asked** (also "project status", "where did we leave off"). Gather it all fresh, then report these sections in this order:
+  1. **Where you left off:** current branch, uncommitted changes (`git status --short`), the last 3 merged PRs (`gh pr list --state merged -L 3`) and when.
+  2. **Milestone:** the first milestone in `docs/implementation-plan.md` whose "Done when" isn't met. List its bullets as done (struck through, or the issue is closed) or open (with its issue number), then its "Done when", then the milestones after it in one line.
+  3. **Design:** the "Current round" line of `docs/ui-progress.md`, plus the screens the current milestone needs that have no final design. When the plan's Design status table disagrees with `ui-progress.md`, `ui-progress.md` wins: say so.
+  4. **Issues:** run `gh issue list --state open --json number,title,labels` and count each issue's open blockers (see `docs/agents/issue-tracker.md`). Group them as **in review** (open PRs, the issue each closes, CI state), **next up** (unblocked `ready-for-agent`, lowest number first), **blocked** (and by what), **needs you** (`ready-for-human`, `needs-info`).
+  5. **Continue with:** one sentence naming the single next action.
+
 ## Agent skills
 
 ### Issue tracker
