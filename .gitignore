@@ -2,6 +2,9 @@
 /target/
 # Node (Tailwind build)
 node_modules/
+# Playwright output (end2end/)
+/end2end/test-results/
+/end2end/playwright-report/
 # Secrets and local config
 .env
 .env.*
@@ -9,3 +12,10 @@ node_modules/
 # Tool caches
 **/.impeccable/hook.cache.json
 .DS_Store
+# Team presentations, local reference only
+/docs/presentation/
+# Neon CLI config, local only (staging is set up by hand: README, Staging)
+.neon
+/neon.ts
+/package.json
+/package-lock.json
