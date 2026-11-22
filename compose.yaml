@@ -36,9 +36,14 @@ services:
     environment:
       # hrms_app is created by migrations/0002_app_role.sql; no password under local trust auth
       APP_DATABASE_URL: postgres://hrms_app@db/hrms
+      # local folder for Documents; set AWS_BUCKET and the other AWS_* settings for S3 instead
+      FILES_DIR: /app/files
+    volumes:
+      - files:/app/files
     depends_on:
       migrate:
         condition: service_completed_successfully
 
 volumes:
   db:
+  files:

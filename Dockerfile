@@ -20,7 +20,8 @@ FROM debian:trixie-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home hrms
+    && useradd --system --uid 10001 --no-create-home hrms \
+    && mkdir -p /app/files && chown hrms /app/files
 WORKDIR /app
 COPY --from=builder /out/server /app/server
 COPY --from=builder /out/site /app/site
