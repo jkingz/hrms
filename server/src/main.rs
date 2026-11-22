@@ -40,11 +40,23 @@ async fn main() {
         shell(options)
     };
     let app = Router::new()
-        .route("/healthz", get(move || db::healthz(pool.clone())))
-        .leptos_routes(&leptos_options, routes, {
-            let leptos_options = leptos_options.clone();
-            move || page(leptos_options.clone())
-        })
+        .route(
+            "/healthz",
+            get({
+                let pool = pool.clone();
+                move || db::healthz(pool.clone())
+            }),
+        )
+        // pages and server functions get the pool from context
+        .leptos_routes_with_context(
+            &leptos_options,
+            routes,
+            move || provide_context(pool.clone()),
+            {
+                let leptos_options = leptos_options.clone();
+                move || page(leptos_options.clone())
+            },
+        )
         .fallback(leptos_axum::file_and_error_handler(page))
         .with_state(leptos_options);
     let app = http::layers(app);

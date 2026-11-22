@@ -1,0 +1,213 @@
+//! Passwords, sessions and sign-up (TRD §3). Server only.
+
+use crate::db::in_company;
+use argon2::{Argon2, password_hash::PasswordHasher};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, PgPool};
+
+pub const COOKIE: &str = "__Host-session";
+/// The NCSC's 100k most common passwords, only those of 12+ characters, lowercased.
+const COMMON: &str = include_str!("common-passwords.txt");
+
+/// The message to show when a password is refused. No composition rules (TRD §3).
+pub fn password_problem(password: &str) -> Option<&'static str> {
+    let n = password.chars().count();
+    if n < 12 {
+        return Some("Use at least 12 characters. A short phrase works well.");
+    }
+    if n > 256 {
+        return Some("Use at most 256 characters.");
+    }
+    let lower = password.to_lowercase();
+    if COMMON.lines().any(|l| l == lower) {
+        return Some("That password is one of the most common. Try a short phrase of your own.");
+    }
+    None
+}
+
+/// argon2id with the crate defaults, which are OWASP's: 19 MiB, 2 passes, 1 lane.
+async fn hash_password(password: String) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        Some(
+            Argon2::default()
+                .hash_password(password.as_bytes())
+                .ok()?
+                .to_string(),
+        )
+    })
+    .await
+    .ok()?
+}
+
+pub fn token_hash(token: &str) -> Vec<u8> {
+    Sha256::digest(token.as_bytes()).to_vec()
+}
+
+/// Starts a session and returns its `Set-Cookie` value. Only the token's SHA-256 is stored.
+pub async fn start_session(c: &mut PgConnection, user_id: &str) -> sqlx::Result<String> {
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| sqlx::Error::Protocol(format!("randomness: {e}")))?;
+    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    sqlx::query(
+        "insert into session (token_hash, user_id, expires_at)
+         values ($1, $2::uuid, now() + interval '8 hours')",
+    )
+    .bind(token_hash(&token))
+    .bind(user_id)
+    .execute(c)
+    .await?;
+    // the browser may keep it 14 days at most; the database decides when it really ends
+    Ok(format!(
+        "{COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"
+    ))
+}
+
+/// The Company of the session in a `Cookie` header, or None when it's missing, expired or
+/// its User is disabled. Each use moves the 8-hour idle expiry, capped at 14 days.
+pub async fn session_company(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<Option<String>> {
+    let Some(token) = cookies.and_then(|h| {
+        h.split(';')
+            .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+    }) else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "update session s set expires_at = least(now() + interval '8 hours', s.created_at + interval '14 days')
+         from app_user u
+         where s.token_hash = $1 and s.expires_at > now() and u.id = s.user_id and u.disabled_at is null
+         returning u.company_id::text",
+    )
+    .bind(token_hash(token))
+    .fetch_optional(pool)
+    .await
+}
+
+/// One signed-in request's transaction, in the Company its session belongs to.
+/// None when the request has no live session.
+pub async fn in_session<T>(
+    work: impl AsyncFnOnce(&mut PgConnection) -> sqlx::Result<T>,
+) -> sqlx::Result<Option<T>> {
+    let pool = leptos::prelude::expect_context::<PgPool>();
+    let headers: axum::http::HeaderMap = leptos_axum::extract().await.unwrap_or_default();
+    let cookies = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok());
+    match session_company(&pool, cookies).await? {
+        Some(company) => in_company(&pool, &company, work).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+pub struct SignUp {
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub password: String,
+    pub company_name: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SignUpError {
+    /// A message for the person signing up
+    Invalid(&'static str),
+    /// The email has an enabled User already; the reply must not say so (TRD §3)
+    Taken,
+    Internal,
+}
+
+/// Creates the Company, its first Employee and their HR admin User, and starts a session,
+/// all in one transaction (TRD §2). Returns the session's `Set-Cookie` value.
+pub async fn sign_up(pool: &PgPool, f: SignUp) -> Result<String, SignUpError> {
+    let field = |s: &str| (1..=200).contains(&s.trim().chars().count());
+    if !field(&f.first_name) || !field(&f.last_name) {
+        return Err(SignUpError::Invalid("Enter your first and last name."));
+    }
+    let email = f.email.trim();
+    let valid_email = email
+        .split_once('@')
+        .is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && email.len() <= 254);
+    if !valid_email {
+        return Err(SignUpError::Invalid(
+            "Enter your work email, like name@company.com.",
+        ));
+    }
+    if !field(&f.company_name) {
+        return Err(SignUpError::Invalid("Enter your company's name."));
+    }
+    if let Some(problem) = password_problem(&f.password) {
+        return Err(SignUpError::Invalid(problem));
+    }
+    let hash = hash_password(f.password)
+        .await
+        .ok_or(SignUpError::Internal)?;
+    let company = uuid::Uuid::new_v4().to_string();
+    in_company(pool, &company, async |c| {
+        sqlx::query("insert into company (id, name) values ($1::uuid, $2)")
+            .bind(&company)
+            .bind(f.company_name.trim())
+            .execute(&mut *c)
+            .await?;
+        let employee: String = sqlx::query_scalar(
+            "insert into employee (company_id, first_name, last_name, work_email, start_date)
+             values ($1::uuid, $2, $3, $4, current_date) returning id::text",
+        )
+        .bind(&company)
+        .bind(f.first_name.trim())
+        .bind(f.last_name.trim())
+        .bind(email)
+        .fetch_one(&mut *c)
+        .await?;
+        let user: String = sqlx::query_scalar(
+            "insert into app_user (company_id, employee_id, email, password_hash, role)
+             values ($1::uuid, $2::uuid, $3, $4, 'hr_admin') returning id::text",
+        )
+        .bind(&company)
+        .bind(&employee)
+        .bind(email)
+        .bind(&hash)
+        .fetch_one(&mut *c)
+        .await?;
+        start_session(c, &user).await
+    })
+    .await
+    .map_err(|e| match e.as_database_error() {
+        Some(d) if d.is_unique_violation() => SignUpError::Taken,
+        // the message names the failure, never the submitted values
+        _ => {
+            tracing::error!("sign-up: {e}");
+            SignUpError::Internal
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_and_common_passwords_are_refused() {
+        assert!(password_problem("eleven char").is_some());
+        assert!(password_problem("harbour-lamp-41").is_none());
+        // on the list, in any case
+        assert!(password_problem("qwertyuiopasdfghjkl").is_some());
+        assert!(password_problem("QWERTYUIOPASDFGHJKL").is_some());
+        // characters, not bytes: 12 accented letters pass
+        assert!(password_problem("éééééééééééé").is_none());
+    }
+
+    #[test]
+    fn the_list_holds_only_passwords_long_enough_to_reach_it() {
+        assert!(COMMON.lines().count() > 1000);
+        assert!(
+            COMMON
+                .lines()
+                .all(|l| l.chars().count() >= 12 && l == l.to_lowercase())
+        );
+    }
+
+    #[tokio::test]
+    async fn hashes_are_argon2id_with_owasp_parameters() {
+        let h = hash_password("harbour-lamp-41".into()).await.unwrap();
+        assert!(h.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{h}");
+    }
+}

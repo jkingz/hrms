@@ -2,7 +2,10 @@
 
 use axum::{
     Router,
-    http::{HeaderName, HeaderValue, Request, header},
+    body::Body,
+    http::{HeaderName, HeaderValue, Request, StatusCode, header},
+    middleware::{Next, from_fn},
+    response::{IntoResponse, Response},
 };
 use leptos::{config::Env, prelude::*};
 use tower_http::{
@@ -45,6 +48,24 @@ pub fn page_csp(options: &LeptosOptions) {
     );
 }
 
+/// Refuses a server-function call made from another site (TRD §3). Browsers send `Origin`
+/// on every POST, so a call without one is refused too.
+async fn same_origin(req: Request<Body>, next: Next) -> Response {
+    if req.uri().path().starts_with("/api/") {
+        let h = req.headers();
+        let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+        let origin = h
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|o| o.split_once("://"))
+            .map(|(_, rest)| rest);
+        if host.is_none() || host != origin {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    next.run(req).await
+}
+
 /// Wraps every route. The request span holds ids only: never the query string, headers or
 /// body, which can carry names, emails or Sensitive values.
 pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
@@ -79,6 +100,7 @@ pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> 
         ))
     });
     router
+        .layer(from_fn(same_origin))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(STRICT_CSP),
@@ -177,5 +199,27 @@ mod tests {
         for secret in ["example.com", "name=", "secret-token"] {
             assert!(!logs.contains(secret), "{secret} leaked: {logs}");
         }
+    }
+
+    #[tokio::test]
+    async fn server_functions_refuse_another_origin() {
+        let app = layers(Router::new().route("/api/x", axum::routing::post(|| async { "ok" })));
+        let call = |origin: Option<&str>| {
+            let mut req = Request::post("/api/x").header(header::HOST, "hrms.test");
+            if let Some(o) = origin {
+                req = req.header(header::ORIGIN, o);
+            }
+            app.clone().oneshot(req.body(Body::empty()).unwrap())
+        };
+        assert_eq!(call(Some("https://hrms.test")).await.unwrap().status(), 200);
+        assert_eq!(call(Some("https://evil.test")).await.unwrap().status(), 403);
+        assert_eq!(
+            call(Some("https://hrms.test.evil.test"))
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(call(None).await.unwrap().status(), 403);
     }
 }
