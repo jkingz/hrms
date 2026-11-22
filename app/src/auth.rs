@@ -72,18 +72,21 @@ fn session_token(cookies: Option<&str>) -> Option<&str> {
         .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
-/// The Company of the session in a `Cookie` header, or None when it's missing, expired or
-/// its User is disabled. Each use moves the 8-hour idle expiry, capped at 14 days.
-pub async fn session_company(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<Option<String>> {
+/// The Company and User ids of the session in a `Cookie` header, or None when it's missing,
+/// expired or its User is disabled. Each use moves the 8-hour idle expiry, capped at 14 days.
+pub async fn session(
+    pool: &PgPool,
+    cookies: Option<&str>,
+) -> sqlx::Result<Option<(String, String)>> {
     let Some(token) = session_token(cookies) else {
         return Ok(None);
     };
-    sqlx::query_scalar(
+    sqlx::query_as(
         "update session s set expires_at = least(now() + interval '8 hours', s.created_at + interval '14 days')
          from app_user u
          where s.token_hash = $1 and s.expires_at > now() and s.created_at > now() - interval '14 days'
            and u.id = s.user_id and u.disabled_at is null
-         returning u.company_id::text",
+         returning u.company_id::text, u.id::text",
     )
     .bind(token_hash(token))
     .fetch_optional(pool)
@@ -160,15 +163,17 @@ pub async fn request_cookies() -> Option<String> {
     )
 }
 
-/// One signed-in request's transaction, in the Company its session belongs to.
-/// None when the request has no live session.
+/// One signed-in request's transaction, in the Company its session belongs to; `work` gets
+/// the signed-in User's id. None when the request has no live session.
 pub async fn in_session<T>(
-    work: impl AsyncFnOnce(&mut PgConnection) -> sqlx::Result<T>,
+    work: impl AsyncFnOnce(&mut PgConnection, String) -> sqlx::Result<T>,
 ) -> sqlx::Result<Option<T>> {
     let pool = leptos::prelude::expect_context::<PgPool>();
     let cookies = request_cookies().await;
-    match session_company(&pool, cookies.as_deref()).await? {
-        Some(company) => in_company(&pool, &company, work).await.map(Some),
+    match session(&pool, cookies.as_deref()).await? {
+        Some((company, user)) => in_company(&pool, &company, async |c| work(c, user).await)
+            .await
+            .map(Some),
         None => Ok(None),
     }
 }
