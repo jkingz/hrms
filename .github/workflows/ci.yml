@@ -4,7 +4,27 @@ name: CI
 on:
   push:
     branches: [main]
+    # skip runs where every changed file is docs; later patterns override earlier ones
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!designs/**'
+      - 'designs/tokens.css' # app/tests/theme_sync.rs reads it
+      - 'designs/shell.css'  # style/tailwind.css imports it
+      - '!.gitattributes'
+      - '!.claude/**'
   pull_request:
+    # same list as push
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!designs/**'
+      - 'designs/tokens.css' # app/tests/theme_sync.rs reads it
+      - 'designs/shell.css'  # style/tailwind.css imports it
+      - '!.gitattributes'
+      - '!.claude/**'
 
 permissions:
   contents: read
