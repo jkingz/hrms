@@ -44,10 +44,6 @@ async fn is_restricted(db: impl PgExecutor<'_>) -> sqlx::Result<bool> {
 /// `work` to that Company. `work` returning an error rolls back all its writes, so a change
 /// and its Field history rows succeed or fail together.
 // shortcut: takes the Company id from the caller; sessions (M1) will resolve it from the cookie.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "server functions (M1) are the first caller")
-)]
 pub async fn in_company<T, E: From<sqlx::Error>>(
     pool: &PgPool,
     company_id: &str,
@@ -76,7 +72,7 @@ pub async fn healthz(pool: PgPool) -> (StatusCode, &'static str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[sqlx::test(migrations = "../migrations")]
@@ -97,11 +93,11 @@ mod tests {
         assert_eq!(healthz(pool).await.0, StatusCode::SERVICE_UNAVAILABLE);
     }
 
-    /// A pool that connects as `hrms_app`, so row-level security applies, with one
-    /// connection so every call reuses it.
-    async fn app_pool(owner: &PgPool) -> PgPool {
+    /// A pool that connects as `hrms_app`, so row-level security applies. With one
+    /// connection, every call reuses it.
+    pub async fn app_pool(owner: &PgPool, connections: u32) -> PgPool {
         PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(connections)
             .after_connect(|c, _| {
                 Box::pin(async move {
                     sqlx::query("set role hrms_app")
@@ -118,7 +114,7 @@ mod tests {
     const A: &str = "00000000-0000-0000-0000-00000000000a";
     const B: &str = "00000000-0000-0000-0000-00000000000b";
 
-    async fn add_employee(c: &mut PgConnection, company: &str, name: &str) -> sqlx::Result<()> {
+    pub async fn add_employee(c: &mut PgConnection, company: &str, name: &str) -> sqlx::Result<()> {
         sqlx::query("insert into employee (company_id, first_name, last_name, work_email, start_date) values ($1::uuid, $2, 'X', $2 || '@x.test', '2026-01-05')")
             .bind(company).bind(name).execute(c).await.map(|_| ())
     }
@@ -150,7 +146,7 @@ mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn each_company_sees_only_its_own_rows(owner: PgPool) {
-        let pool = app_pool(&owner).await;
+        let pool = app_pool(&owner, 1).await;
         two_companies(&pool).await;
         assert_eq!(names(&pool, A).await, ["Ana"]);
         assert_eq!(names(&pool, B).await, ["Bo"]);
@@ -162,7 +158,7 @@ mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn no_company_set_sees_nothing(owner: PgPool) {
-        let pool = app_pool(&owner).await;
+        let pool = app_pool(&owner, 1).await;
         two_companies(&pool).await;
         let n: i64 = sqlx::query_scalar("select count(*) from employee")
             .fetch_one(&pool)
@@ -173,7 +169,7 @@ mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn an_error_rolls_back_every_write(owner: PgPool) {
-        let pool = app_pool(&owner).await;
+        let pool = app_pool(&owner, 1).await;
         two_companies(&pool).await;
         let r: Result<(), sqlx::Error> = in_company(&pool, A, async |c| {
             add_employee(&mut *c, A, "Cy").await?;
@@ -187,7 +183,7 @@ mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn the_company_never_leaks_to_the_next_request(owner: PgPool) {
-        let pool = app_pool(&owner).await; // one connection, so the next query reuses it
+        let pool = app_pool(&owner, 1).await; // one connection, so the next query reuses it
         let setting = async || {
             sqlx::query_scalar::<_, Option<String>>(
                 "select nullif(current_setting('app.company_id', true), '')",

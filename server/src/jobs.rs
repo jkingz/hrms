@@ -1,0 +1,168 @@
+//! Scheduled jobs (TRD §10): hourly, one runner at a time, each job once per Company.
+//! Jobs must be safe to repeat: a round can be cut short and run again.
+
+use crate::db;
+use sqlx::{PgConnection, PgPool};
+use std::{future::Future, pin::Pin, time::Duration};
+
+pub type JobFn =
+    for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
+
+// shortcut: a no-op proves the runner; Offboarding, Purge and the rest arrive with their milestones.
+const JOBS: &[(&str, JobFn)] = &[("noop", |c| {
+    Box::pin(async move { sqlx::query("select 1").execute(c).await.map(|_| ()) })
+})];
+
+/// Any fixed key works; every runner must use the same one.
+const LOCK_KEY: i64 = 0x6872_6d73_6a6f_6273; // "hrmsjobs"
+
+/// Runs a round now, then every hour, for as long as the server runs.
+pub fn spawn(pool: PgPool) {
+    tokio::spawn(async move {
+        let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
+        every_hour.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every_hour.tick().await;
+            if let Err(e) = run_round(&pool, JOBS).await {
+                tracing::error!("scheduled jobs: {e}");
+            }
+        }
+    });
+}
+
+/// Runs every job for every Company. Returns false when another runner holds the lock,
+/// in which case this round is skipped.
+pub async fn run_round(pool: &PgPool, jobs: &[(&str, JobFn)]) -> sqlx::Result<bool> {
+    // a transaction-level lock: released when `lock` ends, even if this round fails midway
+    let mut lock = pool.begin().await?;
+    let got: bool = sqlx::query_scalar("select pg_try_advisory_xact_lock($1)")
+        .bind(LOCK_KEY)
+        .fetch_one(&mut *lock)
+        .await?;
+    if !got {
+        return Ok(false);
+    }
+    let companies: Vec<String> = sqlx::query_scalar("select id::text from company_ids() id")
+        .fetch_all(&mut *lock)
+        .await?;
+    for company_id in &companies {
+        for (name, job) in jobs {
+            // each job gets its own transaction, so one failure undoes only its own writes
+            if let Err(e) = db::in_company(pool, company_id, async |c| job(c).await).await {
+                tracing::error!(job = name, company_id, "scheduled job failed: {e}");
+            }
+        }
+    }
+    lock.commit().await?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{db::tests::app_pool, http::test_logs};
+
+    const A: &str = "00000000-0000-0000-0000-00000000000a";
+    const B: &str = "00000000-0000-0000-0000-00000000000b";
+
+    /// Company A has one Employee, B has two. The owner role skips RLS, so seeding is direct.
+    async fn seed(owner: &PgPool) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "insert into company (id, name) values ('{A}', 'A'), ('{B}', 'B');
+             insert into employee (company_id, first_name, last_name, work_email, start_date) values
+                ('{A}', 'Ana', 'X', 'ana@x.test', '2026-01-05'),
+                ('{B}', 'Bo', 'X', 'bo@x.test', '2026-01-05'),
+                ('{B}', 'Bea', 'X', 'bea@x.test', '2026-01-05')"
+        )))
+        .execute(owner)
+        .await
+        .unwrap();
+    }
+
+    /// Writes how many Employees it can see, under the Company it runs for. Repeatable.
+    const RECORD: JobFn = |c| {
+        Box::pin(async move {
+            sqlx::query(
+                "insert into department (company_id, name)
+                 select current_setting('app.company_id')::uuid, 'saw ' || count(*) from employee
+                 on conflict do nothing",
+            )
+            .execute(c)
+            .await
+            .map(|_| ())
+        })
+    };
+    /// Fails for a Company with exactly one Employee (A).
+    const FAIL_FOR_A: JobFn = |c| {
+        Box::pin(async move {
+            sqlx::query("select 1 / (count(*) - 1) from employee")
+                .execute(c)
+                .await
+                .map(|_| ())
+        })
+    };
+    const SLOW: JobFn = |c| {
+        Box::pin(async move {
+            sqlx::query("select pg_sleep(0.2)")
+                .execute(c)
+                .await
+                .map(|_| ())
+        })
+    };
+
+    async fn departments(owner: &PgPool) -> Vec<(String, String)> {
+        sqlx::query_as("select company_id::text, name from department order by 1, 2")
+            .fetch_all(owner)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn each_job_runs_once_per_company_and_sees_only_its_rows(owner: PgPool) {
+        seed(&owner).await;
+        let pool = app_pool(&owner, 3).await;
+        let expected = [(A.into(), "saw 1".into()), (B.into(), "saw 2".into())];
+
+        assert!(run_round(&pool, &[("record", RECORD)]).await.unwrap());
+        assert_eq!(departments(&owner).await, expected);
+        // a second round changes nothing
+        assert!(run_round(&pool, &[("record", RECORD)]).await.unwrap());
+        assert_eq!(departments(&owner).await, expected);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn a_failing_job_is_logged_and_the_rest_still_run(owner: PgPool) {
+        seed(&owner).await;
+        let pool = app_pool(&owner, 3).await;
+        let (logs, _guard) = test_logs::capture();
+
+        let jobs = [("fail_for_a", FAIL_FOR_A), ("record", RECORD)];
+        assert!(run_round(&pool, &jobs).await.unwrap());
+        assert_eq!(departments(&owner).await.len(), 2);
+
+        let errors: Vec<_> = logs
+            .text()
+            .lines()
+            .filter(|l| l.contains("ERROR"))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains("fail_for_a") && errors[0].contains(A),
+            "{errors:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn only_one_of_two_runners_runs_the_round(owner: PgPool) {
+        seed(&owner).await;
+        let pool = app_pool(&owner, 4).await;
+        let jobs = [("slow", SLOW)];
+        let (first, second) = tokio::join!(run_round(&pool, &jobs), run_round(&pool, &jobs));
+        let mut ran = [first.unwrap(), second.unwrap()];
+        ran.sort();
+        assert_eq!(ran, [false, true]);
+        // the lock ends with the round, so the next round runs
+        assert!(run_round(&pool, &jobs).await.unwrap());
+    }
+}

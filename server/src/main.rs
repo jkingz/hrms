@@ -6,6 +6,7 @@ use leptos_axum::{LeptosRoutes, generate_route_list};
 mod db;
 mod files;
 mod http;
+mod jobs;
 
 /// Database URLs come from the environment only (TRD §15).
 fn required_env(name: &str) -> String {
@@ -26,6 +27,7 @@ async fn main() {
         .expect("connect to the database");
     // built at start so bad storage settings fail fast; handed to Documents in M3
     let _files = files::Files::from_env().expect("file storage");
+    jobs::spawn(pool.clone());
 
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;
