@@ -10,7 +10,7 @@ Rust end to end ([ADR 0001](docs/adr/0001-rust-stack-leptos-axum-postgres.md)):
 
 - **UI:** Leptos 0.8, server-rendered then hydrated in the browser (WebAssembly)
 - **Server:** axum, built and run with `cargo-leptos`
-- **Database:** PostgreSQL 17 with `sqlx`
+- **Database:** PostgreSQL 19 with `sqlx`
 - **Styling:** Tailwind CSS v4, themed from the design tokens ([ADR 0002](docs/adr/0002-tailwind-from-tokens-shadcn-behaviour-only.md))
 - **Tests:** `cargo-nextest`
 
@@ -18,7 +18,7 @@ Rust end to end ([ADR 0001](docs/adr/0001-rust-stack-leptos-axum-postgres.md)):
 
 1. Install the Rust toolchain manager and Postgres:
    ```bash
-   brew install rustup postgresql@17
+   brew install rustup postgresql@19
    ```
 2. Put rustup's `cargo` ahead of any Homebrew `rust`, and pin the Tailwind CLI that cargo-leptos downloads. Add these to `~/.zshrc`:
    ```bash
@@ -57,9 +57,9 @@ Documents go to the folder `FILES_DIR`. With `AWS_BUCKET` set (plus `AWS_ACCESS_
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && cargo leptos build --release
 ```
 
-`cargo nextest run` includes database tests (the schema self-check among them), which need `DATABASE_URL` set to a Postgres 17 superuser, e.g. `postgres://postgres@127.0.0.1/hrms` from `docker compose up db`. A throwaway alternative is in [AGENTS.md](AGENTS.md#schema).
+`cargo nextest run` includes database tests (the schema self-check among them), which need `DATABASE_URL` set to a Postgres 19 superuser, e.g. `postgres://postgres@127.0.0.1/hrms` from `docker compose up db`. A throwaway alternative is in [AGENTS.md](AGENTS.md#schema).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain against Postgres 17 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and a WebAssembly size limit (1 MB gzipped). The container image builds in [.github/workflows/image.yml](.github/workflows/image.yml) on every push to `main`, and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain against Postgres 19 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and a WebAssembly size limit (1 MB gzipped). The container image builds in [.github/workflows/image.yml](.github/workflows/image.yml) on every push to `main`, and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow. On `main` it also pushes the image and deploys staging (below).
 
 ## Docker
 
@@ -67,13 +67,42 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain agains
 docker compose up db
 ```
 
-Starts Postgres 17 on `127.0.0.1:5432` (database `hrms`, user `postgres`, no password: local only).
+Starts Postgres 19 on `127.0.0.1:5432` (database `hrms`, user `postgres`, no password: local only).
 
 ```bash
 docker compose up --build
 ```
 
 Builds the production image from the [Dockerfile](Dockerfile), runs the migrations as the owner, then serves it on http://127.0.0.1:8080 as `hrms_app`, with the database alongside.
+
+## Staging
+
+Render runs the container, Neon holds Postgres and Cloudflare R2 holds Documents, all on free tiers ([ADR 0005](docs/adr/0005-staging-on-render-neon-r2.md)). Every push to `main` runs [image.yml](.github/workflows/image.yml):
+
+1. It builds the image and pushes it to `ghcr.io/jkingz/hrms`, tagged with the commit and `main`.
+2. It runs `server migrate` from that image, as the owner role.
+3. It calls Render's deploy hook for that commit's image.
+
+Steps 2 and 3 each log a notice and skip until their secret below exists.
+
+**One-time setup.** Everything goes in Singapore: Render's Singapore region, Neon's AWS Singapore (`ap-southeast-1`), and an R2 location hint of Asia-Pacific.
+
+1. **Neon:** create a project. Copy the owner's *direct* connection string (not `-pooler`) and set `sslmode=verify-full`, dropping `channel_binding`, which sqlx ignores.
+2. **GitHub:** create an environment named `staging` with two secrets: `OWNER_DATABASE_URL` (that string) and `RENDER_DEPLOY_HOOK_URL` (from step 6). Merge to `main` (or re-run the workflow) so the migration creates `hrms_app`.
+3. **Neon:** as the owner, run `alter role hrms_app password '<new password>'`. The password lives only in Neon and Render.
+4. **Cloudflare:** create an R2 bucket, and an API token with read and write on that bucket only.
+5. **GitHub:** create a token with `read:packages`, so Render can pull the private image.
+6. **Render:** add that token as a registry credential for `ghcr.io`. Create a web service from the image `ghcr.io/jkingz/hrms:main` (port 8080, health check `/healthz`), then copy its deploy hook into the GitHub secret. Set these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `APP_DATABASE_URL` | Neon direct string with user `hrms_app` and its password, `sslmode=verify-full` |
+| `AWS_BUCKET` | the R2 bucket name |
+| `AWS_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
+| `AWS_DEFAULT_REGION` | `auto` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | from the R2 token |
+
+The free service sleeps after 15 minutes idle, and scheduled jobs don't run while it sleeps. An uptime check, if you add one, should hit `/`, never `/healthz`: that one queries the database and keeps Neon awake.
 
 ## Layout
 

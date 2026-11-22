@@ -1,5 +1,6 @@
 # The container image build (TRD §15). It's kept apart from ci.yml so PRs don't wait on it:
 # CI's release build already compiles the same code, and this only adds the Dockerfile's steps.
+# On main it also pushes the image and deploys staging (ADR 0005).
 name: Image
 
 on:
@@ -17,19 +18,67 @@ permissions:
 
 concurrency:
   group: image-${{ github.ref }}
-  cancel-in-progress: true
+  # never cancel a main run: it may be halfway through a migration
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/jkingz/hrms
 
 jobs:
   image:
     name: container image builds
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      # build only; pushing waits for the hosting decision (TRD §17)
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
           context: .
-          push: false
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }},${{ env.IMAGE }}:main
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Migrations run as the owner, from CI only, so the running app never holds that role (TRD §2, §15).
+  deploy:
+    name: deploy staging
+    if: github.event_name == 'push'
+    needs: image
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    env:
+      OWNER_DATABASE_URL: ${{ secrets.OWNER_DATABASE_URL }}
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      # each step runs once its secret exists, so migrations can run before the Render service does
+      - name: Staging secrets present
+        id: ready
+        run: |
+          [ -n "$OWNER_DATABASE_URL" ] && echo "migrate=true" >> "$GITHUB_OUTPUT" || echo "::notice::OWNER_DATABASE_URL is not set (README, Staging); skipping migrations."
+          [ -n "$RENDER_DEPLOY_HOOK_URL" ] && echo "deploy=true" >> "$GITHUB_OUTPUT" || echo "::notice::RENDER_DEPLOY_HOOK_URL is not set (README, Staging); skipping deploy."
+      - if: steps.ready.outputs.migrate
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Migrate as the owner role
+        if: steps.ready.outputs.migrate
+        run: docker run --rm -e OWNER_DATABASE_URL "$IMAGE:$GITHUB_SHA" /app/server migrate
+      - name: Deploy this commit's image to Render
+        if: steps.ready.outputs.migrate && steps.ready.outputs.deploy
+        run: |
+          img=$(jq -rn --arg v "$IMAGE:$GITHUB_SHA" '$v|@uri')
+          curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL&imgURL=$img" > /dev/null

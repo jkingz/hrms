@@ -1,7 +1,7 @@
 # Local development (TRD §15: Postgres in Docker). `docker compose up db` for the database only.
 services:
   db:
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_DB: hrms
       POSTGRES_USER: postgres

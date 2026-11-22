@@ -13,7 +13,7 @@ One deployable binary, one database, one file store.
 | UI | Leptos 0.8, server-rendered then hydrated | Pages work before WebAssembly loads; one language end to end |
 | Server | axum via `cargo-leptos` (`start-axum` template) | Leptos' standard host |
 | Actions | Leptos server functions | Typed calls; no separate REST API in v1 |
-| Database | PostgreSQL 17 with `sqlx` (compile-checked SQL, `sqlx migrate`) | Audit, history and payroll comparisons are SQL-shaped |
+| Database | PostgreSQL 19 with `sqlx` (compile-checked SQL, `sqlx migrate`) | Audit, history and payroll comparisons are SQL-shaped |
 | Files | S3-compatible object storage; local folder in development | Documents never live in Postgres |
 | Background work | In-process scheduled tasks (tokio), one runner at a time via a Postgres advisory lock | Five small jobs (§10) don't justify a queue |
 | Styling | Tailwind v4 themed from `designs/tokens.css` (`style/theme.css` is generated from it by a test) | ADR 0002 |
@@ -192,7 +192,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 - **Build:** `cargo leptos build --release` produces one container image.
 - **Migrations:** `server migrate` (the sqlx migrator embedded in the binary) runs as the owner role before the new version starts.
 - **Configuration:** environment variables only (database URLs for the app and owner roles, storage settings, session secret). Secrets come from the host's secret store and are never committed.
-- **Hosting:** any container host with managed Postgres and S3-compatible storage. Not chosen yet (§17).
+- **Hosting:** staging runs on Render (container), Neon (Postgres) and Cloudflare R2 (files), on free tiers ([ADR 0005](adr/0005-staging-on-render-neon-r2.md)). CI pushes the image to `ghcr.io`, migrates as the owner, then deploys. Production plans are not chosen yet.
 
 ## 16. Testing
 
@@ -206,7 +206,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 | Decision | Needed by |
 |---|---|
-| Hosting provider and region (affects GDPR data residency) | Before staging |
+| Production hosting region (affects GDPR data residency); staging is Singapore (ADR 0005) | Before the first paying client |
 | Key-management service for at-rest encryption (§4) | Before the first paying client |
 | Antivirus scanning service (§12) | Before the first paying client |
 | Configurable weekend and leave-year start | When a client outside Saturday/Sunday or calendar-year norms signs up |

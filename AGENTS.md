@@ -78,10 +78,10 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 The migrations in [migrations/](migrations/) haven't been applied to any shared database yet, so change them in place, along with the self-check [server/tests/check.sql](server/tests/check.sql). Once staging exists, every change becomes a new numbered migration.
 
-The self-check is a `#[sqlx::test]` in `cargo nextest run`, so the suite needs `DATABASE_URL` pointing at a Postgres 17 superuser (`docker compose up db` gives `postgres://postgres@127.0.0.1/hrms`). Without Docker, on a throwaway Postgres:
+The self-check is a `#[sqlx::test]` in `cargo nextest run`, so the suite needs `DATABASE_URL` pointing at a Postgres 19 superuser (`docker compose up db` gives `postgres://postgres@127.0.0.1/hrms`). Without Docker, on a throwaway Postgres:
 
 ```bash
-export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH LC_ALL=en_US.UTF-8   # Postgres refuses to start without a valid locale
+export PATH=/opt/homebrew/opt/postgresql@19/bin:$PATH LC_ALL=en_US.UTF-8   # Postgres refuses to start without a valid locale
 D=/tmp/hrmsck; rm -rf $D; mkdir $D; initdb -D $D/db -U postgres >/dev/null
 pg_ctl -D $D/db -o "-p 54329 -k $D -c listen_addresses=127.0.0.1" -l $D/log -w start
 DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres cargo nextest run
