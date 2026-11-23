@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - db:/var/lib/postgresql/data
+      - db:/var/lib/postgresql   # 18+ images keep data in a versioned subfolder and refuse a mount at .../data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "hrms"]
       interval: 2s
