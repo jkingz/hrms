@@ -30,7 +30,7 @@ Rust end to end ([ADR 0001](docs/adr/0001-rust-stack-leptos-axum-postgres.md)):
    ```bash
    cargo install --locked cargo-leptos cargo-nextest
    ```
-4. Turn on the repo's git hooks. [.githooks/pre-commit](.githooks/pre-commit) refuses `.env*` files and unformatted Rust:
+4. Turn on the repo's git hooks. [.githooks/pre-commit](.githooks/pre-commit) refuses `.env*` files and unformatted Rust; [.githooks/commit-msg](.githooks/commit-msg) refuses a subject that isn't Conventional Commits:
    ```bash
    git config core.hooksPath .githooks
    ```
