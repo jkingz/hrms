@@ -38,7 +38,8 @@ test("S4 step 1 saves the Company's formats and marks a field to fix", async ({ 
   await page.getByRole("radio", { name: "22 Nov 2025" }).check();
   await page.getByRole("radio", { name: "4.850,00" }).check();
   await page.getByRole("button", { name: "Save & continue" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Leave policy");
+  await expect(page).toHaveURL("/setup?step=leave");
 
   await page.goto("/setup");
   await expect(page.getByLabel("Currency")).toHaveValue("EUR");

@@ -32,6 +32,8 @@ test("S3 works out each step's status from the data and skipping leaves a step o
   // partial: saving the Company step marks it done, whoever saved it is shown
   await page.getByRole("link", { name: "Set company and formats" }).click();
   await page.getByRole("button", { name: "Save & continue" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Leave policy");
+  await page.goto("/");
   await expect(page.getByText("1 of 5 done · about 23 minutes left")).toBeVisible();
   await expect(page.getByRole("button", { name: /Company and formats/ })).toContainText("Done");
   await expect(page.getByRole("button", { name: /Leave policy/ })).toContainText("Next · about 5 min");

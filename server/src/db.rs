@@ -597,4 +597,150 @@ pub mod tests {
         let s = status().await;
         assert!(s.6 && s.7);
     }
+
+    #[test]
+    fn days_a_year_is_empty_or_a_number_up_to_366() {
+        use app::settings::days;
+        assert_eq!(days(" "), Ok(None));
+        assert_eq!(days("020"), Ok(Some("20".into())));
+        assert_eq!(days("12.50"), Ok(Some("12.5".into())));
+        assert_eq!(days("366"), Ok(Some("366".into())));
+        assert_eq!(days("0"), Ok(Some("0".into())));
+        for bad in [
+            "366.5", "367", "1000", "-1", "1.234", ".5", "1e2", "ten", "1,5",
+        ] {
+            assert_eq!(days(bad), Err("yearly_allowance"), "{bad}");
+        }
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn the_leave_step_records_each_add_change_and_archive(owner: PgPool) {
+        use app::LeaveTypeRow;
+        use app::settings::{leave_types, save_leave_types, setup};
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let (company, user): (String, String) =
+            sqlx::query_as("select company_id::text, id::text from app_user")
+                .fetch_one(&owner)
+                .await
+                .unwrap();
+        let row = |id: &str, name: &str, days: &str, carry: bool, unpaid: bool| LeaveTypeRow {
+            id: id.into(),
+            name: name.into(),
+            paid: Some("on".into()),
+            yearly_allowance: days.into(),
+            carry_over: carry.then(|| "on".into()),
+            overflow_as_unpaid: if unpaid { "unpaid" } else { "block" }.into(),
+            archived: None,
+        };
+        let save = async |rows: Vec<LeaveTypeRow>| {
+            in_company(&pool, &company, async |c| {
+                save_leave_types(c, &user, &rows).await
+            })
+            .await
+            .unwrap()
+        };
+        let types = async || {
+            in_company(&pool, &company, async |c| leave_types(c).await)
+                .await
+                .unwrap()
+        };
+        let history = async || -> Vec<(String, Option<String>, Option<String>)> {
+            sqlx::query_as(
+                "select field, old_value, new_value from field_change
+                 where entity = 'leave_type' and employee_id is null and source = 'manual'
+                   and changed_by_name = 'Jordan Lee' order by id",
+            )
+            .fetch_all(&owner)
+            .await
+            .unwrap()
+        };
+        let h = |f: &str, old: Option<&str>, new: Option<&str>| {
+            (f.into(), old.map(Into::into), new.map(Into::into))
+        };
+
+        // added: every field is recorded; an untracked type can't carry over or overflow
+        assert_eq!(
+            save(vec![
+                row("", " Annual ", "20.0", true, false),
+                row("", "Sick", "", true, true),
+            ])
+            .await,
+            Ok(())
+        );
+        let t = types().await;
+        assert_eq!(
+            t.iter()
+                .map(|t| (t.1.as_str(), t.3.as_deref(), t.4, t.5))
+                .collect::<Vec<_>>(),
+            [
+                ("Annual", Some("20"), true, false),
+                ("Sick", None, false, false)
+            ]
+        );
+        assert_eq!(history().await.len(), 10);
+        assert_eq!(history().await[2], h("yearly_allowance", None, Some("20")));
+        let s = in_company(&pool, &company, async |c| setup(c, &user).await)
+            .await
+            .unwrap();
+        assert!(s.6, "an active Leave type marks the step done");
+
+        // changed: only the changed fields; Sick archived; a removed new row is dropped
+        let (annual, sick) = (t[0].0.clone(), t[1].0.clone());
+        let mut gone = row(&sick, "Sick", "", false, false);
+        gone.archived = Some("on".into());
+        let mut dropped = row("", "", "", false, false);
+        dropped.archived = Some("on".into());
+        assert_eq!(
+            save(vec![
+                row(&annual, "Annual", "25", true, true),
+                gone,
+                dropped
+            ])
+            .await,
+            Ok(())
+        );
+        let later = history().await[10..].to_vec();
+        assert_eq!(later.len(), 3);
+        assert_eq!(later[0].0, "archived_at");
+        assert_eq!(
+            later[1..],
+            [
+                h("yearly_allowance", Some("20"), Some("25")),
+                h("overflow_as_unpaid", Some("false"), Some("true")),
+            ]
+        );
+        assert_eq!(types().await.len(), 1);
+
+        // refused, nothing written: a blank name, bad days, a name already used (even archived)
+        for (rows, problem) in [
+            (vec![row(&annual, " ", "25", true, true)], (0, "name")),
+            (
+                vec![
+                    row(&annual, "Annual", "25", true, true),
+                    row("", "x", "400", false, false),
+                ],
+                (1, "yearly_allowance"),
+            ),
+            (
+                vec![
+                    row(&annual, "Annual", "25", true, true),
+                    row("", "sick", "", false, false),
+                ],
+                (1, "taken"),
+            ),
+            (
+                vec![
+                    row(&annual, "Annual", "25", true, true),
+                    row("", "ANNUAL", "", false, false),
+                ],
+                (1, "taken"),
+            ),
+        ] {
+            assert_eq!(save(rows).await, Err(problem));
+        }
+        assert_eq!(history().await.len(), 13);
+    }
 }
