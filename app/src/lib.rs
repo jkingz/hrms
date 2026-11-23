@@ -238,6 +238,59 @@ pub async fn save_leave_policy(
     }
 }
 
+/// One row of S4 step 3 as the form sends it: the day as typed, in the Company's date format.
+/// `removed` is `Some` for a row taken off the list.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct HolidayRow {
+    pub day: String,
+    pub name: String,
+    pub removed: Option<String>,
+}
+
+/// The Company's Holidays (ISO day, name), for an HR admin (`ManageSettings`).
+#[server]
+pub async fn company_holidays() -> Result<Vec<(String, String)>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ManageSettings, &Target::Company) {
+            Ok(()) => settings::holidays(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("holidays", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
+}
+
+/// S4 step 3. A row that doesn't validate comes back as "<row>:<problem>", for the form to mark.
+#[server]
+pub async fn save_company_holidays(
+    #[server(default)] holidays: Vec<HolidayRow>,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
+            return Ok(Err(None));
+        }
+        Ok(settings::save_holidays(c, &user, &holidays)
+            .await?
+            .map_err(Some))
+    })
+    .await
+    .map_err(|e| internal("save holidays", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect("/setup?step=import");
+            Ok(())
+        }
+        Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
+        _ => Err(ServerFnError::new(DENIED)),
+    }
+}
+
 /// S3's data for an HR admin (`ManageSettings`); `None` for everyone else.
 #[server]
 pub async fn setup_status() -> Result<
@@ -786,7 +839,8 @@ fn SetupPage() -> impl IntoView {
                             <Shell rail crumb=rail[0].0>
                                 {move || match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep/> }.into_any(),
-                                    // shortcut: the other steps say so until #38 and M4 build them
+                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2/> }.into_any(),
+                                    // shortcut: Import people and Invite your team say so until M4 builds them
                                     (Ok(Some(_)), Some(s)) if s != "company" => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
@@ -1122,6 +1176,155 @@ fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
             <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
                 <span class="mr-auto text-sm"><a class="link" href="/setup?step=company">"Back"</a></span>
                 <a class="btn" href="/setup?step=holidays">"Skip for now"</a>
+                <button type="submit" class="btn pri" disabled=move || action.pending().get()
+                    aria-busy=move || action.pending().get().to_string()>
+                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
+                </button>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// S4 step 3, Holidays (#38). Days show and are typed in the Company's date format.
+#[component]
+fn HolidaysStep(date_format: String) -> impl IntoView {
+    let list = Resource::new(|| (), |_| company_holidays());
+    view! {
+        <Suspense fallback=|| ()>
+            {move || {
+                let date_format = date_format.clone();
+                Suspend::new(async move {
+                    match list.await {
+                        Ok(h) => view! { <HolidaysForm holidays=h date_format/> }.into_any(),
+                        r => {
+                            let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                            view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        }
+                    }
+                })
+            }}
+        </Suspense>
+    }
+}
+
+#[component]
+fn HolidaysForm(holidays: Vec<(String, String)>, date_format: String) -> impl IntoView {
+    let sample = format::date("2025-11-22", &date_format);
+    // rows are only ever added, so an index is a stable key and the form's field index
+    let rows = RwSignal::new(
+        holidays
+            .into_iter()
+            .map(|(day, name)| {
+                let day = format::date(&day, &date_format);
+                (
+                    HolidayRow {
+                        day,
+                        name,
+                        removed: None,
+                    },
+                    RwSignal::new(false),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    let action = ServerAction::<SaveCompanyHolidays>::new();
+    let problem: Signal<Option<(Option<usize>, String)>> = Signal::derive(move || {
+        let m = failure(action.value().get())?;
+        Some(match m.split_once(':') {
+            Some((i, p)) if i.parse::<usize>().is_ok() => (i.parse().ok(), p.to_owned()),
+            _ => (None, m),
+        })
+    });
+    let alert = Signal::derive(move || {
+        problem
+            .get()
+            .map(|(i, m)| if i.is_some() { FIX_ONE.to_owned() } else { m })
+    });
+    let hint = format!("Dates are read in the format you chose: {sample}.");
+    let line = move |(i, (r, removed)): (usize, (HolidayRow, RwSignal<bool>))| {
+        let f = move |field: &str| format!("holidays[{i}][{field}]");
+        let error = Signal::derive(move || match problem.get() {
+            Some((Some(at), p)) if at == i => Some(p),
+            _ => None,
+        });
+        let day_bad = Signal::derive(move || error.get().is_some_and(|p| p != "name"));
+        let name_bad = Signal::derive(move || error.get().as_deref() == Some("name"));
+        let sample = sample.clone();
+        let label = if r.name.is_empty() {
+            "new holiday".to_owned()
+        } else {
+            r.name.clone()
+        };
+        view! {
+            {move || removed.get().then(|| view! {
+                <tr hidden><td><input type="hidden" name=f("removed") value="on"/></td></tr>
+            })}
+            <tr class="border-t border-line-2 align-top" hidden=move || removed.get()>
+                <td class="py-2 pr-2">
+                    <input class=INPUT.to_owned() + " w-40" name=f("day") value=r.day.clone() aria-label="Date"
+                        placeholder=sample.clone() disabled=move || removed.get()
+                        aria-invalid=move || day_bad.get().then_some("true")
+                        aria-describedby=move || day_bad.get().then(|| format!("hd-{i}-error"))/>
+                    {move || day_bad.get().then(|| view! {
+                        <span id=format!("hd-{i}-error") class="mt-1 block text-xs font-medium text-danger">
+                            {match error.get().as_deref().and_then(|p| p.strip_prefix("taken:")) {
+                                Some(other) => format!("Also on the list as {other}"),
+                                None => format!("Enter a date like {sample}"),
+                            }}
+                        </span>
+                    })}
+                </td>
+                <td class="w-full py-2 pr-2">
+                    <input class=INPUT name=f("name") value=r.name.clone() aria-label="Name"
+                        disabled=move || removed.get()
+                        aria-invalid=move || name_bad.get().then_some("true")
+                        aria-describedby=move || name_bad.get().then(|| format!("hd-{i}-name-error"))/>
+                    {move || name_bad.get().then(|| view! {
+                        <span id=format!("hd-{i}-name-error") class="mt-1 block text-xs font-medium text-danger">
+                            "Enter a name for this holiday"
+                        </span>
+                    })}
+                </td>
+                <td class="py-2 text-right">
+                    <button type="button" class="btn" aria-label=format!("Remove {label}")
+                        on:click=move |_| removed.set(true)>"Remove"</button>
+                </td>
+            </tr>
+        }
+    };
+    view! {
+        <ActionForm action attr:class="max-w-200 rounded-lg border border-line bg-surface" attr:novalidate=true>
+            <div class="border-b border-line px-6 py-5">
+                <div class="text-sm text-ink-3">"Step 3 of 5 · about 3 minutes"</div>
+                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Holidays"</h1>
+                <p class="mt-1 text-ink-2">"Days your company is closed. They aren't counted when someone requests leave."</p>
+            </div>
+            <div class="grid gap-4 px-6 pt-5 pb-6">
+                <Alert message=alert/>
+                <table class="w-full border-collapse text-left">
+                    <thead>
+                        <tr class="text-xs font-semibold text-ink-3">
+                            <th class="pb-2 font-semibold">"Date"</th>
+                            <th class="pb-2 font-semibold">"Name"</th>
+                            <th class="pb-2"><span class="sr-only">"Remove"</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <For each=move || rows.get().into_iter().enumerate() key=|(i, _)| *i children=line/>
+                    </tbody>
+                </table>
+                <p class="text-sm text-ink-3">{hint}</p>
+                // shortcut: S4's "Paste a list" is left out; one row at a time until someone asks for it
+                <div>
+                    <button type="button" class="btn edit"
+                        on:click=move |_| rows.update(|r| r.push((HolidayRow::default(), RwSignal::new(false))))>
+                        "Add a holiday"
+                    </button>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+                <span class="mr-auto text-sm"><a class="link" href="/setup?step=leave">"Back"</a></span>
+                <a class="btn" href="/setup?step=import">"Skip for now"</a>
                 <button type="submit" class="btn pri" disabled=move || action.pending().get()
                     aria-busy=move || action.pending().get().to_string()>
                     {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
