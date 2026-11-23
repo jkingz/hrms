@@ -260,6 +260,13 @@ pub struct HolidayRow {
     pub removed: Option<String>,
 }
 
+/// What a Holidays form opened with: the date format its days are typed in and the Holidays it
+/// showed. A save is refused when this no longer matches, so a stale tab can't drop a newer
+/// Holiday or read a day in the wrong format.
+pub fn holidays_opened(date_format: &str, holidays: &[(String, String)]) -> String {
+    format!("{date_format:?}{holidays:?}")
+}
+
 /// The Company's Holidays (ISO day, name), for an HR admin (`ManageSettings`).
 #[server]
 pub async fn company_holidays() -> Result<Vec<(String, String)>, ServerFnError> {
@@ -280,6 +287,7 @@ pub async fn company_holidays() -> Result<Vec<(String, String)>, ServerFnError> 
 #[server]
 pub async fn save_company_holidays(
     #[server(default)] holidays: Vec<HolidayRow>,
+    #[server(default)] opened: String,
     #[server(default)] settings: Option<String>,
 ) -> Result<(), ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
@@ -288,7 +296,7 @@ pub async fn save_company_holidays(
         if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
             return Ok(Err(None));
         }
-        Ok(settings::save_holidays(c, &user, &holidays)
+        Ok(settings::save_holidays(c, &user, &opened, &holidays)
             .await?
             .map_err(Some))
     })
@@ -299,7 +307,10 @@ pub async fn save_company_holidays(
             saved(settings, "holidays", "/setup?step=import");
             Ok(())
         }
-        Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
+        Some(Err(Some((Some(row), problem)))) => {
+            Err(ServerFnError::new(format!("{row}:{problem}")))
+        }
+        Some(Err(Some((None, problem)))) => Err(ServerFnError::new(problem)),
         _ => Err(ServerFnError::new(DENIED)),
     }
 }
@@ -834,6 +845,18 @@ fn SignInPage() -> impl IntoView {
     }
 }
 
+/// Counts CompanyPage's successful saves. A repeat save redirects to the URL already open, so the
+/// forms refetch on this as well as on the URL.
+#[derive(Clone, Copy)]
+struct Saves(RwSignal<u32>);
+
+/// After a successful save, refetches CompanyPage so the form shows what was stored.
+fn count_save(ok: bool) {
+    if ok {
+        expect_context::<Saves>().0.update(|n| *n += 1);
+    }
+}
+
 /// The Company's settings in the signed-in shell: S4's setup steps (`/setup?step=`), or S19
 /// Settings (`/settings?section=`) with the same forms, each saving on its own.
 #[component]
@@ -841,8 +864,10 @@ fn CompanyPage(settings: bool) -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let query = leptos_router::hooks::use_query_map();
     // refetched on every move between steps or sections and after each save, so no form starts stale
+    let saves = RwSignal::new(0);
+    provide_context(Saves(saves));
     let company = Resource::new(
-        move || query.read().to_query_string(),
+        move || (query.read().to_query_string(), saves.get()),
         |_| company_settings(),
     );
     let step = move || query.read().get(if settings { "section" } else { "step" });
@@ -1006,6 +1031,7 @@ fn Options(
 fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -> impl IntoView {
     let (name, currency, date_format, number_format, retention) = company;
     let action = ServerAction::<SaveCompany>::new();
+    Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
     let problem = Signal::derive(move || failure(action.value().get()));
     let bad = move |field: &'static str| move || problem.get().as_deref() == Some(field);
     let alert = Signal::derive(move || {
@@ -1097,20 +1123,15 @@ fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -
     }
 }
 
-/// S4 step 2, Leave policy (#37): every active Leave type in one form. First time, it starts
-/// with three unsaved suggestions. Removing a saved type archives it on save.
+/// S4 step 2, Leave policy (#37): every active Leave type in one form. In setup with none active,
+/// it starts with three unsaved suggestions; S19 shows what is active, even if that's nothing. Removing a saved type archives it on save.
 #[component]
 fn LeaveStep(settings: bool) -> impl IntoView {
     let action = ServerAction::<SaveLeavePolicy>::new();
-    // a save that stays on the page refetches, so rows it added come back with their ids
+    // the page refetches after a save, so rows it added come back with their ids
     // (else saving again would add them twice)
-    let saves = RwSignal::new(0);
-    Effect::new(move |_| {
-        if matches!(action.value().get(), Some(Ok(()))) {
-            saves.update(|n| *n += 1);
-        }
-    });
-    let types = Resource::new(move || saves.get(), |_| leave_policy());
+    Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
+    let types = Resource::new(|| (), |_| leave_policy());
     view! {
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
@@ -1140,7 +1161,7 @@ fn LeaveForm(
         overflow_as_unpaid: "block".into(),
         ..Default::default()
     };
-    let start: Vec<LeaveTypeRow> = if types.is_empty() {
+    let start: Vec<LeaveTypeRow> = if types.is_empty() && !settings {
         vec![
             row("Annual", true, "20", true),
             row("Sick", true, "", false),
@@ -1321,6 +1342,7 @@ fn HolidaysForm(
     settings: bool,
 ) -> impl IntoView {
     let sample = format::date("2025-11-22", &date_format);
+    let opened = holidays_opened(&date_format, &holidays);
     // rows are only ever added, so an index is a stable key and the form's field index
     let rows = RwSignal::new(
         holidays
@@ -1339,6 +1361,7 @@ fn HolidaysForm(
             .collect::<Vec<_>>(),
     );
     let action = ServerAction::<SaveCompanyHolidays>::new();
+    Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
     let problem: Signal<Option<(Option<usize>, String)>> = Signal::derive(move || {
         let m = failure(action.value().get())?;
         Some(match m.split_once(':') {
@@ -1407,6 +1430,7 @@ fn HolidaysForm(
         <ActionForm action attr:class="max-w-200 rounded-lg border border-line bg-surface" attr:novalidate=true>
             {form_head(settings, "Step 3 of 5 · about 3 minutes", "Holidays",
                 "Days your company is closed. They aren't counted when someone requests leave.")}
+            <input type="hidden" name="opened" value=opened/>
             <div class="grid gap-4 px-6 pt-5 pb-6">
                 <Alert message=alert/>
                 <table class="w-full border-collapse text-left">
