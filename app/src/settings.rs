@@ -3,7 +3,7 @@
 //! Server only.
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
-use crate::{HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened};
+use crate::{Change, HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened};
 use sqlx::PgConnection;
 
 /// Name, currency, date format, number format, retention in months.
@@ -570,4 +570,117 @@ pub async fn save_named(
         }
     }
     Ok(Ok(()))
+}
+
+/// Every Company-level Field history row, newest first, in one query (TRD §13).
+// shortcut: no paging, fine while a Company's settings history is short; page it if it grows
+// shortcut: the day is UTC's, as no Company time zone exists yet; use it once one does
+pub async fn history(c: &mut PgConnection) -> sqlx::Result<Vec<Change>> {
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "select co.date_format, co.number_format, f.entity, coalesce(t.name, d.name, k.name),
+                f.field, f.old_value, f.new_value, f.changed_by_name, f.changed_at::date::text
+         from field_change f
+         join company co on co.id = f.company_id
+         left join leave_type t on f.entity = 'leave_type' and t.id = f.entity_id
+         left join department d on f.entity = 'department' and d.id = f.entity_id
+         left join document_kind k on f.entity = 'document_kind' and k.id = f.entity_id
+         where f.employee_id is null
+         order by f.changed_at desc, f.id desc",
+    )
+    .fetch_all(c)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(df, nf, entity, name, field, old, new, by, at)| {
+            let fmt = |v: Option<String>| v.map(|v| shown(&field, &v, &df, &nf));
+            let (old, new) = match field.as_str() {
+                // the label says it, and the entry's day is when
+                "archived_at" => (None, None),
+                // an empty allowance is "no limit", so a new Leave type without one still reads
+                "yearly_allowance" => (fmt(old), Some(fmt(new).unwrap_or("No limit".into()))),
+                _ => (fmt(old), fmt(new)),
+            };
+            let what = match (entity.as_str(), name) {
+                ("company", _) => "Company".into(),
+                ("holiday", _) => "Holiday".into(),
+                ("leave_type", Some(n)) => format!("Leave type {n}"),
+                ("department", Some(n)) => format!("Department {n}"),
+                ("document_kind", Some(n)) => format!("Document kind {n}"),
+                (e, _) => e.replace('_', " "),
+            };
+            let by = by.unwrap_or_else(|| "Someone".into());
+            (
+                what,
+                label(&field).into(),
+                old,
+                new,
+                by,
+                crate::format::date(&at, &df),
+            )
+        })
+        .collect())
+}
+
+/// A Company-level field's name in S19's words.
+fn label(field: &str) -> &str {
+    match field {
+        "name" => "Name",
+        "currency" => "Currency",
+        "date_format" => "Date format",
+        "number_format" => "Number format",
+        "retention_months" => "Records of people who leave kept for",
+        "confirmed" => "Saved with no changes",
+        "day" => "Date",
+        "paid" => "Paid",
+        "yearly_allowance" => "Days a year",
+        "carry_over" => "Carries over unused days",
+        "overflow_as_unpaid" => "When days run out",
+        "sensitive" => "Sensitive",
+        "archived_at" => "Archived",
+        f => f,
+    }
+}
+
+/// A stored Field history value in the Company's formats.
+fn shown(field: &str, v: &str, date_format: &str, number_format: &str) -> String {
+    let yes = |v: &str| if v == "true" { "Yes" } else { "No" };
+    match field {
+        "day" => crate::format::date(v, date_format),
+        "yearly_allowance" => format!("{} days", crate::format::number(v, number_format)),
+        "retention_months" => format!("{v} months"),
+        "paid" | "carry_over" | "sensitive" => yes(v).into(),
+        "overflow_as_unpaid" if v == "true" => "Book the rest unpaid".into(),
+        "overflow_as_unpaid" => "Block the request".into(),
+        "date_format" => DATE_FORMATS
+            .iter()
+            .find(|f| f.0 == v)
+            .map_or(v.into(), |f| f.1.into()),
+        _ => v.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn history_values_read_in_the_company_formats() {
+        let s = |f, v| super::shown(f, v, "DD/MM/YYYY", "1.234,56");
+        assert_eq!(s("day", "2026-12-25"), "25/12/2026");
+        assert_eq!(s("yearly_allowance", "12.5"), "12,5 days");
+        assert_eq!(s("retention_months", "24"), "24 months");
+        assert_eq!(s("sensitive", "false"), "No");
+        assert_eq!(s("overflow_as_unpaid", "true"), "Book the rest unpaid");
+        assert_eq!(s("date_format", "MM/DD/YYYY"), "11/22/2025");
+        assert_eq!(s("name", "Annual"), "Annual");
+    }
 }

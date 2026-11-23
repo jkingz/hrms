@@ -888,6 +888,82 @@ pub mod tests {
     }
 
     #[sqlx::test(migrations = "../migrations")]
+    async fn company_history_lists_company_level_changes_newest_first_in_its_formats(
+        owner: PgPool,
+    ) {
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let (company, user): (String, String) =
+            sqlx::query_as("select company_id::text, id::text from app_user")
+                .fetch_one(&owner)
+                .await
+                .unwrap();
+        let rows = |id: &str, name: &str| {
+            vec![app::ListRow {
+                id: id.into(),
+                name: name.into(),
+                ..Default::default()
+            }]
+        };
+        in_company(&pool, &company, async |c| {
+            app::settings::save_named(c, &user, false, &rows("", "Ops")).await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let ops: String = sqlx::query_scalar("select id::text from department")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        in_company(&pool, &company, async |c| {
+            app::settings::save_named(c, &user, false, &rows(&ops, "Operations")).await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        // a Holiday by an author since purged, and an Employee-level change, which isn't listed
+        sqlx::raw_sql(
+            "update company set date_format = 'DD/MM/YYYY';
+             insert into field_change (company_id, entity, field, new_value, source, changed_by_name)
+             select id, 'holiday', 'day', '2026-12-25', 'manual', 'Sam Former' from company;
+             insert into field_change (company_id, employee_id, entity, field, new_value, source)
+             select company_id, id, 'employee', 'first_name', 'Jo', 'manual' from employee",
+        )
+        .execute(&owner)
+        .await
+        .unwrap();
+        let today: String = sqlx::query_scalar("select to_char(now(), 'DD/MM/YYYY')")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        let got = in_company(&pool, &company, async |c| app::settings::history(c).await)
+            .await
+            .unwrap();
+        let s = |v: &str| Some(v.to_string());
+        let e = |what: &str, field: &str, old, new, by: &str| {
+            (
+                what.into(),
+                field.into(),
+                old,
+                new,
+                by.into(),
+                today.clone(),
+            )
+        };
+        let ops = "Department Operations";
+        assert_eq!(
+            got,
+            vec![
+                e("Holiday", "Date", None, s("25/12/2026"), "Sam Former"),
+                e(ops, "Name", s("Ops"), s("Operations"), "Jordan Lee"),
+                e(ops, "Name", None, s("Ops"), "Jordan Lee"),
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
     async fn departments_and_document_kinds_record_each_add_rename_and_archive(owner: PgPool) {
         use app::ListRow;
         use app::settings::{named, save_named};
