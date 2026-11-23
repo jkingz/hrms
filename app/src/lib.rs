@@ -4,6 +4,7 @@ pub mod auth;
 pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
+pub mod format;
 
 use leptos::form::ActionForm;
 use leptos::prelude::*;
