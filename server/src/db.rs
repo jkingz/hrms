@@ -478,7 +478,7 @@ pub mod tests {
     #[sqlx::test(migrations = "../migrations")]
     async fn the_company_step_records_each_changed_field_or_a_confirmation(owner: PgPool) {
         use app::authorize::{Role, actor};
-        use app::settings::save_company;
+        use app::settings::{save_company, setup};
         let pool = app_pool(&owner, 1).await;
         app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
             .await
@@ -522,6 +522,14 @@ pub mod tests {
             )
         };
 
+        let status = async || {
+            in_company(&pool, &company, async |c| setup(c, &user).await)
+                .await
+                .unwrap()
+        };
+        let s = status().await;
+        assert_eq!((s.4, s.5, s.6, s.7), (None, None, false, false));
+
         // the defaults, accepted as they are
         let defaults = ("Brightwell Co.", "USD", "YYYY-MM-DD", "1,234.56", 72);
         assert_eq!(save(defaults).await, Ok(()));
@@ -563,5 +571,30 @@ pub mod tests {
             .await
             .unwrap();
         assert_eq!(name, "Brightwell Ltd");
+
+        // S3's statuses come from the data: the step's saver, an active Leave type, a Holiday this year
+        let s = status().await;
+        assert_eq!(
+            (s.0.as_str(), s.1.as_str(), s.3),
+            ("Brightwell Ltd", "EUR", 84)
+        );
+        assert_eq!(s.4.as_deref(), Some("You"));
+        assert!(s.5.is_some() && !s.6 && !s.7);
+        for q in [
+            "insert into leave_type (company_id, name, archived_at) values ($1::uuid, 'Old', now())",
+            "insert into holiday (company_id, day, name) values ($1::uuid, current_date - 400, 'Last year')",
+        ] {
+            sqlx::query(q).bind(&company).execute(&owner).await.unwrap();
+        }
+        let s = status().await;
+        assert!(!s.6 && !s.7, "archived types and past years don't count");
+        for q in [
+            "insert into leave_type (company_id, name) values ($1::uuid, 'Annual')",
+            "insert into holiday (company_id, day, name) values ($1::uuid, current_date, 'Today')",
+        ] {
+            sqlx::query(q).bind(&company).execute(&owner).await.unwrap();
+        }
+        let s = status().await;
+        assert!(s.6 && s.7);
     }
 }

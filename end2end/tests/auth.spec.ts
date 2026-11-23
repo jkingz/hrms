@@ -21,7 +21,7 @@ test("signing up lands signed in, on a page naming the Company", async ({ page, 
   await noViolations(page);
 
   await fill(page, `jordan-${id}@e2e.test`, "harbour-lamp-41", company);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(company);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up ${company}`);
   await noViolations(page);
 
   const session = (await context.cookies()).find((c) => c.name === "__Host-session");
@@ -41,7 +41,7 @@ test("sign up, sign out, then sign back in", async ({ page, context }, info) => 
   const company = `Brightwell ${id}`;
   await page.goto("/sign-up");
   await fill(page, email, "harbour-lamp-41", company);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(company);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up ${company}`);
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
@@ -59,7 +59,7 @@ test("sign up, sign out, then sign back in", async ({ page, context }, info) => 
   await noViolations(page);
 
   await signIn(email, "harbour-lamp-41");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(company);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up ${company}`);
 });
 
 test.describe("login throttling", () => {

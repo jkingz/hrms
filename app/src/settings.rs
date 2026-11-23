@@ -99,3 +99,34 @@ pub async fn save_company(
     .await?;
     Ok(Ok(()))
 }
+
+/// What S3 shows: the Company's name, currency, date format and retention, who last saved the
+/// Company step ("You" or their name) and on which day, and whether a Leave type and a Holiday
+/// this year exist. Worked out on every load; nothing is stored (#36).
+pub type Setup = (
+    String,
+    String,
+    String,
+    i32,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+);
+
+pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
+    sqlx::query_as(
+        "select c.name, c.currency::text, c.date_format, c.retention_months,
+                (select case when f.changed_by = $1::uuid then 'You' else f.changed_by_name end
+                 from field_change f where f.entity = 'company' order by f.id desc limit 1),
+                (select f.changed_at::date::text
+                 from field_change f where f.entity = 'company' order by f.id desc limit 1),
+                exists (select from leave_type where archived_at is null),
+                exists (select from holiday
+                        where extract(year from day) = extract(year from current_date))
+         from company c",
+    )
+    .bind(user)
+    .fetch_one(c)
+    .await
+}
