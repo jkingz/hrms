@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
     StaticSegment,
-    components::{Route, Router, Routes},
+    components::{A, Route, Router, Routes},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -39,13 +39,11 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/hrms.css"/>
         <Title text="HRMS"/>
         <Router>
-            <main>
-                <Routes fallback=|| "Page not found.".into_view()>
-                    <Route path=StaticSegment("") view=HomePage/>
-                    <Route path=StaticSegment("sign-up") view=SignUpPage/>
-                    <Route path=StaticSegment("sign-in") view=SignInPage/>
-                </Routes>
-            </main>
+            <Routes fallback=|| view! { <main>"Page not found."</main> }>
+                <Route path=StaticSegment("") view=HomePage/>
+                <Route path=StaticSegment("sign-up") view=SignUpPage/>
+                <Route path=StaticSegment("sign-in") view=SignInPage/>
+            </Routes>
         </Router>
     }
 }
@@ -73,13 +71,20 @@ fn set_cookie(cookie: &str) {
     );
 }
 
-/// The Company's name when this request has a live session.
+/// The Company's name, and whether the User is an HR admin and a Manager (ADR 0003),
+/// when this request has a live session.
 #[server]
-pub async fn signed_in_company() -> Result<Option<String>, ServerFnError> {
-    auth::in_session(async |c| {
-        sqlx::query_scalar("select name from company")
-            .fetch_one(c)
-            .await
+pub async fn signed_in() -> Result<Option<(String, bool, bool)>, ServerFnError> {
+    auth::in_session(async |c, user| {
+        sqlx::query_as(
+            "select c.name, u.role = 'hr_admin',
+                    exists (select from employee e where e.manager_id = u.employee_id and e.delete_after is null)
+             from app_user u join company c on c.id = u.company_id
+             where u.id = $1::uuid",
+        )
+        .bind(user)
+        .fetch_one(c)
+        .await
     })
     .await
     .map_err(|e| internal("session", e))
@@ -139,33 +144,104 @@ pub async fn sign_out() -> Result<(), ServerFnError> {
     Ok(())
 }
 
+/// A rail destination: its label, path and 24px icon (from `designs/nav.js` and the E1 tab bar).
+type Destination = (&'static str, &'static str, &'static str);
+
+const INBOX: &str = r#"<path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/>"#;
+const PEOPLE: &str = r#"<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 010 7M21 20c0-2.6-1.6-4.8-4-5.6"/>"#;
+const LEAVE: &str =
+    r#"<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>"#;
+const PAYROLL: &str = r#"<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>"#;
+const SETTINGS: &str = r#"<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>"#;
+const PERSON: &str = r#"<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>"#;
+const HOME: &str = r#"<path d="M3 11l9-7 9 7v9H3z"/>"#;
+const BELL: &str = r#"<path d="M6 16V11a6 6 0 1112 0v5l2 2H4zM10 20a2 2 0 004 0"/>"#;
+
+/// The rail per Role (design-system §9). Hiding a destination is a convenience; the server
+/// functions behind it still call `authorize()`. Only `/` exists yet; the rest arrive with
+/// their screens.
+fn destinations(hr: bool, manager: bool) -> &'static [Destination] {
+    if hr {
+        &[
+            ("Inbox", "/", INBOX),
+            ("People", "/people", PEOPLE),
+            ("Leave", "/leave", LEAVE),
+            ("Payroll", "/payroll", PAYROLL),
+            ("Settings", "/settings", SETTINGS),
+        ]
+    } else if manager {
+        &[
+            ("Inbox", "/", INBOX),
+            ("My team", "/team", PEOPLE),
+            ("Leave", "/leave", LEAVE),
+            ("Me", "/me", PERSON),
+        ]
+    } else {
+        // shortcut: the Employee desktop rail isn't designed; it reuses E1's phone tabs until it is.
+        &[
+            ("Home", "/", HOME),
+            ("Leave", "/leave", LEAVE),
+            ("Profile", "/me", PERSON),
+            ("Notifications", "/notifications", BELL),
+        ]
+    }
+}
+
+/// The signed-in frame: the rail, the top bar with the breadcrumb, and the page in `<main>`.
+// shortcut: the top bar's person search and "?" shortcuts button are left out until they work.
+#[component]
+fn Shell(rail: &'static [Destination], crumb: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <div class="app">
+            <nav class="nav" aria-label="Main">
+                <div class="logo" aria-hidden="true">"H"</div>
+                {rail.iter().map(|&(label, href, icon)| view! {
+                    <A href=href exact=true>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                            aria-hidden="true" inner_html=icon></svg>
+                        {label}
+                    </A>
+                }).collect_view()}
+            </nav>
+            <div>
+                <header class="top"><span class="crumb"><b>{crumb}</b></span></header>
+                <main class="grid gap-2 p-6">{children()}</main>
+            </div>
+        </div>
+    }
+}
+
 #[component]
 fn HomePage() -> impl IntoView {
-    let company = Resource::new(|| (), |_| signed_in_company());
+    let me = Resource::new(|| (), |_| signed_in());
     let sign_out = ServerAction::<SignOut>::new();
     view! {
-        <div class="grid gap-2 p-6">
-            <Suspense fallback=|| ()>
-                {move || Suspend::new(async move {
-                    match company.await {
-                        Ok(Some(name)) => view! {
-                            <h1 class="text-xl font-semibold text-ink">{name}</h1>
-                            <p class="text-ink-2">"You're signed in as its HR admin."</p>
-                            <ActionForm action=sign_out>
-                                <button type="submit" class="btn">"Sign out"</button>
-                            </ActionForm>
-                        }.into_any(),
-                        _ => view! {
+        <Suspense fallback=|| ()>
+            {move || Suspend::new(async move {
+                match me.await {
+                    Ok(Some((name, hr, manager))) => {
+                        let rail = destinations(hr, manager);
+                        view! {
+                            <Shell rail crumb=rail[0].0>
+                                <h1 class="text-xl font-semibold text-ink">{name}</h1>
+                                <ActionForm action=sign_out>
+                                    <button type="submit" class="btn">"Sign out"</button>
+                                </ActionForm>
+                            </Shell>
+                        }.into_any()
+                    }
+                    _ => view! {
+                        <main class="grid gap-2 p-6">
                             <h1 class="text-xl font-semibold text-ink">"HRMS"</h1>
                             <p class="flex gap-4">
                                 <a class="link" href="/sign-in">"Sign in"</a>
                                 <a class="link" href="/sign-up">"Create an account"</a>
                             </p>
-                        }.into_any(),
-                    }
-                })}
-            </Suspense>
-        </div>
+                        </main>
+                    }.into_any(),
+                }
+            })}
+        </Suspense>
     }
 }
 
@@ -237,6 +313,7 @@ fn AuthCard(
 ) -> impl IntoView {
     view! {
         <Title text=format!("{title} — HRMS")/>
+        <main>
         <div class="flex items-center gap-2.5 px-8 py-5 font-semibold text-ink">
             <span class="logo !m-0" aria-hidden="true">"H"</span>
             "HRMS"
@@ -249,6 +326,7 @@ fn AuthCard(
                 <p class="mt-5 border-t border-line-2 pt-5 text-sm text-ink-2">{switch}</p>
             </div>
         </div>
+        </main>
     }
 }
 

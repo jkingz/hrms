@@ -204,7 +204,7 @@ pub mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn sign_up_creates_one_of_each_and_stores_only_the_token_hash(owner: PgPool) {
-        use app::auth::{COOKIE, session_company, sign_up, token_hash};
+        use app::auth::{COOKIE, session, sign_up, token_hash};
         let pool = app_pool(&owner, 2).await;
         let cookie = sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
             .await
@@ -240,16 +240,14 @@ pub mod tests {
             .unwrap();
         let header = format!("theme=dark; {COOKIE}={token}");
         assert_eq!(
-            session_company(&pool, Some(&header)).await.unwrap(),
+            session(&pool, Some(&header)).await.unwrap().map(|(c, _)| c),
             Some(company)
         );
         assert_eq!(
-            session_company(&pool, Some(&format!("{COOKIE}=00")))
-                .await
-                .unwrap(),
+            session(&pool, Some(&format!("{COOKIE}=00"))).await.unwrap(),
             None
         );
-        assert_eq!(session_company(&pool, None).await.unwrap(), None);
+        assert_eq!(session(&pool, None).await.unwrap(), None);
     }
 
     #[sqlx::test(migrations = "../migrations")]
@@ -294,7 +292,7 @@ pub mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn sign_in_needs_the_right_password_and_an_enabled_user(owner: PgPool) {
-        use app::auth::{session_company, sign_in};
+        use app::auth::{session, sign_in};
         let pool = app_pool(&owner, 2).await;
         signed_up(&pool).await;
 
@@ -303,7 +301,7 @@ pub mod tests {
             .unwrap();
         let fresh = token(&cookie.expect("signed in"));
         assert!(
-            session_company(&pool, Some(&header(&fresh)))
+            session(&pool, Some(&header(&fresh)))
                 .await
                 .unwrap()
                 .is_some()
@@ -334,15 +332,12 @@ pub mod tests {
             None
         );
         // and the sessions it already had stop working
-        assert_eq!(
-            session_company(&pool, Some(&header(&fresh))).await.unwrap(),
-            None
-        );
+        assert_eq!(session(&pool, Some(&header(&fresh))).await.unwrap(), None);
     }
 
     #[sqlx::test(migrations = "../migrations")]
     async fn sign_out_deletes_the_session_and_clears_the_cookie(owner: PgPool) {
-        use app::auth::{session_company, sign_out};
+        use app::auth::{session, sign_out};
         let pool = app_pool(&owner, 2).await;
         let t = signed_up(&pool).await;
 
@@ -357,23 +352,15 @@ pub mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
-        assert_eq!(
-            session_company(&pool, Some(&header(&t))).await.unwrap(),
-            None
-        );
+        assert_eq!(session(&pool, Some(&header(&t))).await.unwrap(), None);
     }
 
     #[sqlx::test(migrations = "../migrations")]
     async fn sessions_end_after_8_hours_idle_or_14_days(owner: PgPool) {
-        use app::auth::session_company;
+        use app::auth::session;
         let pool = app_pool(&owner, 2).await;
         let t = signed_up(&pool).await;
-        let live = async || {
-            session_company(&pool, Some(&header(&t)))
-                .await
-                .unwrap()
-                .is_some()
-        };
+        let live = async || session(&pool, Some(&header(&t))).await.unwrap().is_some();
         assert!(live().await);
 
         // used 7 hours ago: still live, and using it moves the idle limit to 8 hours from now
