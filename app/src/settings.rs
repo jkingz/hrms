@@ -1,8 +1,9 @@
-//! Company settings (S4, S19): the Company's name, formats and retention, and its Leave types.
+//! Company settings (S4, S19): the Company's name, formats and retention, its Leave types and
+//! Holidays.
 //! Server only.
 
-use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS};
-use crate::{LeaveType, LeaveTypeRow};
+use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
+use crate::{HolidayRow, LeaveType, LeaveTypeRow};
 use sqlx::PgConnection;
 
 /// Name, currency, date format, number format, retention in months.
@@ -341,6 +342,78 @@ pub async fn save_leave_types(
         if !fields.is_empty() {
             record(c, user, "leave_type", Some(&id), &fields, &olds, &news).await?;
         }
+    }
+    Ok(Ok(()))
+}
+
+/// Every Holiday of the Company, oldest first: ISO day and name.
+pub async fn holidays(c: &mut PgConnection) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("select day::text, name from holiday order by day")
+        .fetch_all(c)
+        .await
+}
+
+/// Saves S4 step 3: the rows not marked `removed` become the Company's Holidays, days typed in
+/// its date format. Each removed Holiday and each added one gets Field history rows (`day`,
+/// `name`) in the same transaction; a renamed one is both. `Ok(Err((row, problem)))` names the
+/// first row that didn't validate (`day`, `name`, or `taken:<other Holiday's name>`); nothing is
+/// written then. Rows with neither a day nor a name are skipped.
+pub async fn save_holidays(
+    c: &mut PgConnection,
+    user: &str,
+    rows: &[HolidayRow],
+) -> sqlx::Result<Result<(), (usize, String)>> {
+    // the Company row is locked, so two saves at once can't both diff against the same Holidays
+    let format: String = sqlx::query_scalar("select date_format from company for update")
+        .fetch_one(&mut *c)
+        .await?;
+    let mut new: Vec<(String, String)> = vec![];
+    for (i, r) in rows.iter().enumerate() {
+        let name = r.name.trim();
+        if r.removed.is_some() || (name.is_empty() && r.day.trim().is_empty()) {
+            continue;
+        }
+        let Some(day) = parse_date(&r.day, &format) else {
+            return Ok(Err((i, "day".into())));
+        };
+        if name.is_empty() {
+            return Ok(Err((i, "name".into())));
+        }
+        if let Some((_, other)) = new.iter().find(|(d, _)| *d == day) {
+            return Ok(Err((i, format!("taken:{other}"))));
+        }
+        new.push((day, name.to_owned()));
+    }
+    let old = holidays(c).await?;
+    let gone: Vec<&(String, String)> = old.iter().filter(|o| !new.contains(o)).collect();
+    let added: Vec<&(String, String)> = new.iter().filter(|n| !old.contains(n)).collect();
+    let days = |l: &[&(String, String)]| l.iter().map(|h| h.0.clone()).collect::<Vec<_>>();
+    let names = |l: &[&(String, String)]| l.iter().map(|h| h.1.clone()).collect::<Vec<_>>();
+    sqlx::query("delete from holiday where day = any($1::date[])")
+        .bind(days(&gone))
+        .execute(&mut *c)
+        .await?;
+    sqlx::query(
+        "insert into holiday (company_id, day, name)
+         select u.company_id, h.day, h.name
+         from app_user u, unnest($2::date[], $3::text[]) as h (day, name) where u.id = $1::uuid",
+    )
+    .bind(user)
+    .bind(days(&added))
+    .bind(names(&added))
+    .execute(&mut *c)
+    .await?;
+    for (h, was) in gone
+        .iter()
+        .map(|h| (h, true))
+        .chain(added.iter().map(|h| (h, false)))
+    {
+        let (then, now) = if was {
+            ([Some(h.0.clone()), Some(h.1.clone())], [None, None])
+        } else {
+            ([None, None], [Some(h.0.clone()), Some(h.1.clone())])
+        };
+        record(c, user, "holiday", None, &["day", "name"], &then, &now).await?;
     }
     Ok(Ok(()))
 }

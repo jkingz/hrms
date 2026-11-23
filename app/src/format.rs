@@ -65,6 +65,44 @@ fn format_date(iso: &str, date_format: &str, with_year: bool) -> String {
     }
 }
 
+/// A date typed in `date_format` (`25 Dec 2025`, `12/25/2025`, ...) as ISO, or None when it
+/// isn't a real date in that format. Leading zeros and the month name's case don't matter.
+pub fn parse_date(typed: &str, date_format: &str) -> Option<String> {
+    let num = |s: &str, max: usize| {
+        (!s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u32>().ok())
+            .flatten()
+    };
+    let t = typed.trim();
+    let parts: Vec<&str> = match date_format {
+        "D MMM YYYY" => t.split_whitespace().collect(),
+        "MM/DD/YYYY" | "DD/MM/YYYY" => t.split('/').collect(),
+        _ => t.split('-').collect(),
+    };
+    let [a, b, c] = parts[..] else { return None };
+    let (y, m, d) = match date_format {
+        "D MMM YYYY" => {
+            let m = MONTHS.iter().position(|n| n.eq_ignore_ascii_case(b))? + 1;
+            (c, m as u32, num(a, 2)?)
+        }
+        "MM/DD/YYYY" => (c, num(a, 2)?, num(b, 2)?),
+        "DD/MM/YYYY" => (c, num(b, 2)?, num(a, 2)?),
+        _ => (a, num(b, 2)?, num(c, 2)?),
+    };
+    let y = num(y, 4).filter(|_| y.len() == 4)?;
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let last = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (1..=last)
+        .contains(&d)
+        .then(|| format!("{y}-{m:02}-{d:02}"))
+}
+
 /// A decimal (`4850.5`, `-12`) in `number_format`, keeping its decimals.
 pub fn number(value: &str, number_format: &str) -> String {
     let decimals = value.split_once('.').map_or(0, |(_, f)| f.len() as u32);
@@ -153,6 +191,33 @@ mod tests {
         }
         assert_eq!(day_month("2025-12-05", "D MMM YYYY"), "5 Dec");
         assert_eq!(day_month("22 Nov", "D MMM YYYY"), "22 Nov");
+    }
+
+    #[test]
+    fn a_date_typed_in_each_format_reads_back_as_iso() {
+        for (f, shown) in DATE_FORMATS {
+            assert_eq!(parse_date(shown, f).as_deref(), Some("2025-11-22"), "{f}");
+        }
+        assert_eq!(
+            parse_date(" 5 dec 2025 ", "D MMM YYYY").as_deref(),
+            Some("2025-12-05")
+        );
+        assert_eq!(
+            parse_date("2/29/2028", "MM/DD/YYYY").as_deref(),
+            Some("2028-02-29")
+        );
+        for (bad, f) in [
+            ("", "D MMM YYYY"),
+            ("29 Feb 2025", "D MMM YYYY"),
+            ("31 Abc 2025", "D MMM YYYY"),
+            ("11/22/2025", "DD/MM/YYYY"),
+            ("2025-11-31", "YYYY-MM-DD"),
+            ("25-11-22", "YYYY-MM-DD"),
+            ("22 Nov 2025 x", "D MMM YYYY"),
+            ("+1/02/2025", "MM/DD/YYYY"),
+        ] {
+            assert_eq!(parse_date(bad, f), None, "{bad} in {f}");
+        }
     }
 
     #[test]

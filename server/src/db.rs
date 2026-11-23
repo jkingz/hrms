@@ -743,4 +743,103 @@ pub mod tests {
         }
         assert_eq!(history().await.len(), 13);
     }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn the_holidays_step_records_each_add_and_remove(owner: PgPool) {
+        use app::HolidayRow;
+        use app::settings::{holidays, save_holidays, setup};
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let (company, user): (String, String) =
+            sqlx::query_as("select company_id::text, id::text from app_user")
+                .fetch_one(&owner)
+                .await
+                .unwrap();
+        // typed in the Company's date format, which sign-up sets to YYYY-MM-DD
+        let row = |day: &str, name: &str| HolidayRow {
+            day: day.into(),
+            name: name.into(),
+            removed: None,
+        };
+        let save = async |rows: Vec<HolidayRow>| {
+            in_company(&pool, &company, async |c| {
+                save_holidays(c, &user, &rows).await
+            })
+            .await
+            .unwrap()
+        };
+        let list = async || {
+            in_company(&pool, &company, async |c| holidays(c).await)
+                .await
+                .unwrap()
+        };
+        let history = async || -> Vec<(String, Option<String>, Option<String>)> {
+            sqlx::query_as(
+                "select field, old_value, new_value from field_change
+                 where entity = 'holiday' and employee_id is null and source = 'manual'
+                   and changed_by_name = 'Jordan Lee' order by id",
+            )
+            .fetch_all(&owner)
+            .await
+            .unwrap()
+        };
+        let h = |f: &str, old: Option<&str>, new: Option<&str>| {
+            (f.into(), old.map(Into::into), new.map(Into::into))
+        };
+        let year: String = sqlx::query_scalar("select extract(year from current_date)::text")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        let xmas = format!("{year}-12-25");
+
+        // added: day and name each; a blank row is skipped; a Holiday this year marks the step done
+        assert_eq!(
+            save(vec![
+                row(&xmas, " Christmas Day "),
+                row("", ""),
+                row("2020-01-01", "New Year"),
+            ])
+            .await,
+            Ok(())
+        );
+        let both = vec![
+            ("2020-01-01".to_owned(), "New Year".to_owned()),
+            (xmas.clone(), "Christmas Day".to_owned()),
+        ];
+        assert_eq!(list().await, both);
+        assert_eq!(history().await.len(), 4);
+        assert_eq!(history().await[0], h("day", None, Some(&xmas)));
+        let s = in_company(&pool, &company, async |c| setup(c, &user).await)
+            .await
+            .unwrap();
+        assert!(s.7, "a Holiday this year marks the step done");
+
+        // removed: old day and name; the unchanged one writes nothing
+        let mut gone = row("2020-01-01", "New Year");
+        gone.removed = Some("on".into());
+        assert_eq!(save(vec![gone, row(&xmas, "Christmas Day")]).await, Ok(()));
+        assert_eq!(
+            history().await[4..],
+            [
+                h("day", Some("2020-01-01"), None),
+                h("name", Some("New Year"), None)
+            ]
+        );
+
+        // refused, nothing written: a second Holiday on the same day, a bad date, a blank name
+        for (rows, problem) in [
+            (
+                vec![row(&xmas, "Christmas Day"), row(&xmas, "Boxing Day")],
+                (1, "taken:Christmas Day"),
+            ),
+            (vec![row("25 Dec 2025", "Christmas Day")], (0, "day")),
+            (vec![row(&xmas, " ")], (0, "name")),
+        ] {
+            assert_eq!(save(rows).await, Err((problem.0, problem.1.to_owned())));
+        }
+        assert_eq!(history().await.len(), 6);
+        assert_eq!(list().await, both[1..]);
+    }
 }
