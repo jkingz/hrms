@@ -46,7 +46,8 @@ pub fn App() -> impl IntoView {
                 <Route path=StaticSegment("") view=HomePage/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
-                <Route path=StaticSegment("setup") view=SetupPage/>
+                <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
+                <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
             </Routes>
         </Router>
     }
@@ -215,6 +216,7 @@ pub async fn leave_policy() -> Result<Vec<LeaveType>, ServerFnError> {
 #[server]
 pub async fn save_leave_policy(
     #[server(default)] types: Vec<LeaveTypeRow>,
+    #[server(default)] settings: Option<String>,
 ) -> Result<(), ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let r = auth::in_session(async |c, user| {
@@ -230,11 +232,21 @@ pub async fn save_leave_policy(
     .map_err(|e| internal("save leave policy", e))?;
     match r {
         Some(Ok(())) => {
-            leptos_axum::redirect("/setup?step=holidays");
+            saved(settings, "leave", "/setup?step=holidays");
             Ok(())
         }
         Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
         _ => Err(ServerFnError::new(DENIED)),
+    }
+}
+
+/// After a save: from S19 Settings (`settings` sent), back to its section in the saved state;
+/// from S4, on to `next`.
+#[cfg(feature = "ssr")]
+fn saved(settings: Option<String>, section: &str, next: &str) {
+    match settings {
+        Some(_) => leptos_axum::redirect(&format!("/settings?section={section}&state=saved")),
+        None => leptos_axum::redirect(next),
     }
 }
 
@@ -268,6 +280,7 @@ pub async fn company_holidays() -> Result<Vec<(String, String)>, ServerFnError> 
 #[server]
 pub async fn save_company_holidays(
     #[server(default)] holidays: Vec<HolidayRow>,
+    #[server(default)] settings: Option<String>,
 ) -> Result<(), ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let r = auth::in_session(async |c, user| {
@@ -283,7 +296,7 @@ pub async fn save_company_holidays(
     .map_err(|e| internal("save holidays", e))?;
     match r {
         Some(Ok(())) => {
-            leptos_axum::redirect("/setup?step=import");
+            saved(settings, "holidays", "/setup?step=import");
             Ok(())
         }
         Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
@@ -327,6 +340,7 @@ pub async fn save_company(
     date_format: String,
     number_format: String,
     retention_months: String,
+    #[server(default)] settings: Option<String>,
 ) -> Result<(), ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let Ok(retention) = retention_months.parse() else {
@@ -344,7 +358,7 @@ pub async fn save_company(
     .map_err(|e| internal("save company", e))?;
     match r {
         Some(Ok(())) => {
-            leptos_axum::redirect("/setup?step=leave");
+            saved(settings, "company", "/setup?step=leave");
             Ok(())
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
@@ -820,39 +834,57 @@ fn SignInPage() -> impl IntoView {
     }
 }
 
-/// S4's frame: the setup steps open in the signed-in shell. The S3 checklist beside it
-/// comes with #36.
+/// The Company's settings in the signed-in shell: S4's setup steps (`/setup?step=`), or S19
+/// Settings (`/settings?section=`) with the same forms, each saving on its own.
 #[component]
-fn SetupPage() -> impl IntoView {
+fn CompanyPage(settings: bool) -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
-    let company = Resource::new(|| (), |_| company_settings());
     let query = leptos_router::hooks::use_query_map();
-    let step = move || query.read().get("step");
+    // refetched on every move between steps or sections and after each save, so no form starts stale
+    let company = Resource::new(
+        move || query.read().to_query_string(),
+        |_| company_settings(),
+    );
+    let step = move || query.read().get(if settings { "section" } else { "step" });
     view! {
-        <Title text="Set up — HRMS"/>
+        <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
                 match (me.await, company.await) {
                     (Ok(Some((_, hr, manager))), company) => {
                         let rail = destinations(hr, manager);
-                        view! {
-                            <Shell rail crumb=rail[0].0>
-                                {move || match (company.clone(), step().as_deref()) {
-                                    (Ok(Some(_)), Some("leave")) => view! { <LeaveStep/> }.into_any(),
-                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2/> }.into_any(),
+                        let forms = move || match (company.clone(), step().as_deref()) {
+                                    (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
+                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2 settings/> }.into_any(),
                                     // shortcut: Import people and Invite your team say so until M4 builds them
-                                    (Ok(Some(_)), Some(s)) if s != "company" => view! {
+                                    (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
                                     }.into_any(),
-                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c/> }.into_any(),
+                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c settings/> }.into_any(),
                                     (r, _) => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                                     }
-                                }}
-                            </Shell>
-                        }.into_any()
+                                };
+                        let current = move || step().unwrap_or_else(|| "company".into());
+                        let page = if settings && hr {
+                            view! {
+                                <div class="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
+                                    <nav aria-label="Settings" class="grid">
+                                        <h1 class="mb-3 text-xl font-semibold text-ink">"Settings"</h1>
+                                        {SECTIONS.map(|(s, label)| view! {
+                                            <a href=format!("/settings?section={s}") class=SECTION_LINK
+                                                aria-current=move || (current() == s).then_some("page")>{label}</a>
+                                        })}
+                                    </nav>
+                                    <div>{forms}</div>
+                                </div>
+                            }.into_any()
+                        } else {
+                            forms.into_any()
+                        };
+                        view! { <Shell rail crumb=if settings { "Settings" } else { rail[0].0 }>{page}</Shell> }.into_any()
                     }
                     _ => view! {
                         <main class="grid gap-2 p-6">
@@ -862,6 +894,76 @@ fn SetupPage() -> impl IntoView {
                 }
             })}
         </Suspense>
+    }
+}
+
+/// S19's section list: the S4 forms, each saving on its own.
+const SECTIONS: [(&str, &str); 3] = [
+    ("company", "Company and formats"),
+    ("leave", "Leave policy"),
+    ("holidays", "Holidays"),
+];
+const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 font-medium text-ink-2 no-underline \
+    hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:text-ink \
+    aria-[current=page]:shadow-[inset_0_0_0_1px_var(--color-line)]";
+
+/// The top of an S4 form: in setup, its step and the page's h1; in S19, a section's h2.
+fn form_head(
+    settings: bool,
+    step: &'static str,
+    title: &'static str,
+    blurb: &'static str,
+) -> impl IntoView {
+    view! {
+        <div class="border-b border-line px-6 py-5">
+            {if settings {
+                view! { <h2 class="text-lg font-semibold text-ink">{title}</h2> }.into_any()
+            } else {
+                view! {
+                    <div class="text-sm text-ink-3">{step}</div>
+                    <h1 class="mt-0.5 text-xl font-semibold text-ink">{title}</h1>
+                }.into_any()
+            }}
+            <p class="mt-1 text-ink-2">{blurb}</p>
+        </div>
+    }
+}
+
+/// The foot of an S4 form: in setup, `left`, Skip (to `skip`) and Save & continue; in S19, the
+/// saved state (`?state=saved`, gone once a later save fails) and Save.
+fn form_bar(
+    settings: bool,
+    left: AnyView,
+    skip: &'static str,
+    pending: Signal<bool>,
+    failed: Signal<bool>,
+) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let saved = move || query.read().get("state").as_deref() == Some("saved") && !failed.get();
+    view! {
+        <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+            {if settings {
+                view! {
+                    <input type="hidden" name="settings" value="on"/>
+                    <span class="mr-auto text-sm font-medium text-ok" role="status">
+                        {move || saved().then_some("Saved")}
+                    </span>
+                }.into_any()
+            } else {
+                view! {
+                    <span class="mr-auto text-sm">{left}</span>
+                    <a class="btn" href=skip>"Skip for now"</a>
+                }.into_any()
+            }}
+            <button type="submit" class="btn pri" disabled=move || pending.get()
+                aria-busy=move || pending.get().to_string()>
+                {move || match (pending.get(), settings) {
+                    (true, _) => "Saving",
+                    (false, true) => "Save",
+                    (false, false) => "Save & continue",
+                }}
+            </button>
+        </div>
     }
 }
 
@@ -901,7 +1003,7 @@ fn Options(
 /// S4 step 1, Company and formats (#41). Each format option shows a sample in that format,
 /// through the same helpers every screen uses.
 #[component]
-fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView {
+fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -> impl IntoView {
     let (name, currency, date_format, number_format, retention) = company;
     let action = ServerAction::<SaveCompany>::new();
     let problem = Signal::derive(move || failure(action.value().get()));
@@ -933,13 +1035,11 @@ fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView 
         .into();
     view! {
         <ActionForm action attr:class="max-w-190 rounded-lg border border-line bg-surface" attr:novalidate=true>
-            <div class="border-b border-line px-6 py-5">
-                <div class="text-sm text-ink-3">"Step 1 of 5 · about 2 minutes"</div>
-                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Company and formats"</h1>
-                <p class="mt-1 text-ink-2">
-                    "These defaults suit most companies. You can change them later in Settings."
-                </p>
-            </div>
+            {form_head(settings, "Step 1 of 5 · about 2 minutes", "Company and formats", if settings {
+                "Your company's name, currency, and how dates and numbers show on every screen."
+            } else {
+                "These defaults suit most companies. You can change them later in Settings."
+            })}
             <div class="grid gap-5 px-6 pt-5 pb-6">
                 <Alert message=alert/>
                 <div class="grid gap-x-10 gap-y-5 min-[1100px]:grid-cols-2">
@@ -986,14 +1086,13 @@ fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView 
                     </span>
                 </label>
             </div>
-            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
-                <span class="mr-auto text-sm text-ink-2">"Saved as you go. Stop any time"</span>
-                <a class="btn" href="/setup?step=leave">"Skip for now"</a>
-                <button type="submit" class="btn pri" disabled=move || action.pending().get()
-                    aria-busy=move || action.pending().get().to_string()>
-                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
-                </button>
-            </div>
+            {form_bar(
+                settings,
+                view! { <span class="text-ink-2">"Saved as you go. Stop any time"</span> }.into_any(),
+                "/setup?step=leave",
+                action.pending().into(),
+                Signal::derive(move || problem.get().is_some()),
+            )}
         </ActionForm>
     }
 }
@@ -1001,13 +1100,22 @@ fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView 
 /// S4 step 2, Leave policy (#37): every active Leave type in one form. First time, it starts
 /// with three unsaved suggestions. Removing a saved type archives it on save.
 #[component]
-fn LeaveStep() -> impl IntoView {
-    let types = Resource::new(|| (), |_| leave_policy());
+fn LeaveStep(settings: bool) -> impl IntoView {
+    let action = ServerAction::<SaveLeavePolicy>::new();
+    // a save that stays on the page refetches, so rows it added come back with their ids
+    // (else saving again would add them twice)
+    let saves = RwSignal::new(0);
+    Effect::new(move |_| {
+        if matches!(action.value().get(), Some(Ok(()))) {
+            saves.update(|n| *n += 1);
+        }
+    });
+    let types = Resource::new(move || saves.get(), |_| leave_policy());
     view! {
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
                 match types.await {
-                    Ok(t) => view! { <LeaveForm types=t/> }.into_any(),
+                    Ok(t) => view! { <LeaveForm types=t action settings/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
@@ -1019,7 +1127,11 @@ fn LeaveStep() -> impl IntoView {
 }
 
 #[component]
-fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
+fn LeaveForm(
+    types: Vec<LeaveType>,
+    action: ServerAction<SaveLeavePolicy>,
+    settings: bool,
+) -> impl IntoView {
     let row = |name: &str, paid: bool, days: &str, carry: bool| LeaveTypeRow {
         name: name.into(),
         paid: paid.then(|| "on".into()),
@@ -1051,7 +1163,6 @@ fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
             .map(|r| (r, RwSignal::new(false)))
             .collect::<Vec<_>>(),
     );
-    let action = ServerAction::<SaveLeavePolicy>::new();
     let problem: Signal<Option<(Option<usize>, String)>> = Signal::derive(move || {
         let m = failure(action.value().get())?;
         Some(match m.split_once(':') {
@@ -1139,11 +1250,8 @@ fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
     };
     view! {
         <ActionForm action attr:class="max-w-250 rounded-lg border border-line bg-surface" attr:novalidate=true>
-            <div class="border-b border-line px-6 py-5">
-                <div class="text-sm text-ink-3">"Step 2 of 5 · about 5 minutes"</div>
-                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Leave policy"</h1>
-                <p class="mt-1 text-ink-2">"The kinds of leave people can take and how many days each gets a year."</p>
-            </div>
+            {form_head(settings, "Step 2 of 5 · about 5 minutes", "Leave policy",
+                "The kinds of leave people can take and how many days each gets a year.")}
             <div class="grid gap-4 px-6 pt-5 pb-6">
                 <Alert message=alert/>
                 <div class="overflow-x-auto">
@@ -1173,21 +1281,20 @@ fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
                     </button>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
-                <span class="mr-auto text-sm"><a class="link" href="/setup?step=company">"Back"</a></span>
-                <a class="btn" href="/setup?step=holidays">"Skip for now"</a>
-                <button type="submit" class="btn pri" disabled=move || action.pending().get()
-                    aria-busy=move || action.pending().get().to_string()>
-                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
-                </button>
-            </div>
+            {form_bar(
+                settings,
+                view! { <a class="link" href="/setup?step=company">"Back"</a> }.into_any(),
+                "/setup?step=holidays",
+                action.pending().into(),
+                Signal::derive(move || problem.get().is_some()),
+            )}
         </ActionForm>
     }
 }
 
 /// S4 step 3, Holidays (#38). Days show and are typed in the Company's date format.
 #[component]
-fn HolidaysStep(date_format: String) -> impl IntoView {
+fn HolidaysStep(date_format: String, settings: bool) -> impl IntoView {
     let list = Resource::new(|| (), |_| company_holidays());
     view! {
         <Suspense fallback=|| ()>
@@ -1195,7 +1302,7 @@ fn HolidaysStep(date_format: String) -> impl IntoView {
                 let date_format = date_format.clone();
                 Suspend::new(async move {
                     match list.await {
-                        Ok(h) => view! { <HolidaysForm holidays=h date_format/> }.into_any(),
+                        Ok(h) => view! { <HolidaysForm holidays=h date_format settings/> }.into_any(),
                         r => {
                             let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                             view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
@@ -1208,7 +1315,11 @@ fn HolidaysStep(date_format: String) -> impl IntoView {
 }
 
 #[component]
-fn HolidaysForm(holidays: Vec<(String, String)>, date_format: String) -> impl IntoView {
+fn HolidaysForm(
+    holidays: Vec<(String, String)>,
+    date_format: String,
+    settings: bool,
+) -> impl IntoView {
     let sample = format::date("2025-11-22", &date_format);
     // rows are only ever added, so an index is a stable key and the form's field index
     let rows = RwSignal::new(
@@ -1294,11 +1405,8 @@ fn HolidaysForm(holidays: Vec<(String, String)>, date_format: String) -> impl In
     };
     view! {
         <ActionForm action attr:class="max-w-200 rounded-lg border border-line bg-surface" attr:novalidate=true>
-            <div class="border-b border-line px-6 py-5">
-                <div class="text-sm text-ink-3">"Step 3 of 5 · about 3 minutes"</div>
-                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Holidays"</h1>
-                <p class="mt-1 text-ink-2">"Days your company is closed. They aren't counted when someone requests leave."</p>
-            </div>
+            {form_head(settings, "Step 3 of 5 · about 3 minutes", "Holidays",
+                "Days your company is closed. They aren't counted when someone requests leave.")}
             <div class="grid gap-4 px-6 pt-5 pb-6">
                 <Alert message=alert/>
                 <table class="w-full border-collapse text-left">
@@ -1322,14 +1430,13 @@ fn HolidaysForm(holidays: Vec<(String, String)>, date_format: String) -> impl In
                     </button>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
-                <span class="mr-auto text-sm"><a class="link" href="/setup?step=leave">"Back"</a></span>
-                <a class="btn" href="/setup?step=import">"Skip for now"</a>
-                <button type="submit" class="btn pri" disabled=move || action.pending().get()
-                    aria-busy=move || action.pending().get().to_string()>
-                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
-                </button>
-            </div>
+            {form_bar(
+                settings,
+                view! { <a class="link" href="/setup?step=leave">"Back"</a> }.into_any(),
+                "/setup?step=import",
+                action.pending().into(),
+                Signal::derive(move || problem.get().is_some()),
+            )}
         </ActionForm>
     }
 }
