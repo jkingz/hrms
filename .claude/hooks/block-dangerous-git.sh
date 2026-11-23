@@ -6,9 +6,9 @@ COMMAND=$(jq -r '.tool_input.command // empty')
 PATTERNS=(
   '--no-verify'                          # skips the pre-commit hook
   '--no-gpg-sign'
-  'git push.*--force($|[^-])'            # --force-with-lease is allowed
-  'git push.* -f( |$)'
-  'git push.* (origin )?(HEAD:)?main( |$)'
+  'git push[^;&|]*--force($|[^-])'            # --force-with-lease is allowed
+  'git push[^;&|]* -f( |$)'
+  'git push[^;&|]* (origin )?(HEAD:)?main( |$)'
   'git reset --hard'
   'git clean -[a-z]*f'
   'git branch -D'
