@@ -42,7 +42,7 @@ One deployable binary, one database, one file store.
 ### Sign-in
 - Passwords: argon2id (OWASP-recommended parameters), at least 12 characters, no composition rules, and rejected if on a common-password list.
 - Session: 32 random bytes in a cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-` prefix). Only its SHA-256 hash is stored. Sessions expire after 8 hours idle and 14 days at most. Signing out deletes the row.
-- Login throttling: after 5 failures per email or 20 per IP in 15 minutes, a delay is applied. Error messages never say whether an email exists.
+- Login throttling: after 5 failures per email or 20 per IP in 15 minutes, further attempts are refused with the usual message, even with the right password, until those failures are 15 minutes old. The IP is the last `X-Forwarded-For` entry (the proxy's), else the peer. Error messages never say whether an email exists.
 - Cross-site request forgery: `SameSite=Lax` plus an `Origin` header check on every server-function call.
 - **Invites** (F2): a single-use token, valid 7 days, shown to HR as a link to copy. Resending one revokes the old one.
 - **Forgotten password:** there's no email in v1, so HR issues a reset link the same way as an invite. HR admins reset each other. A sole HR admin who is locked out needs operator help (a support runbook item).

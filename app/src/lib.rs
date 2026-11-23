@@ -122,7 +122,13 @@ pub async fn sign_up(
 /// S1 in sign-in mode: a fresh session for the right email and password.
 #[server]
 pub async fn sign_in(email: String, password: String) -> Result<(), ServerFnError> {
-    match auth::sign_in(&expect_context(), &email, password).await {
+    use axum::extract::ConnectInfo;
+    let (headers, ConnectInfo(peer)): (axum::http::HeaderMap, ConnectInfo<std::net::SocketAddr>) =
+        leptos_axum::extract()
+            .await
+            .map_err(|e| internal("sign-in", e))?;
+    let ip = auth::client_ip(&headers, peer.ip());
+    match auth::sign_in(&expect_context(), &email, password, ip).await {
         Ok(Some(cookie)) => {
             set_cookie(&cookie);
             leptos_axum::redirect("/");

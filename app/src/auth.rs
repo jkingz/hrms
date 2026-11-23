@@ -114,19 +114,67 @@ async fn password_matches(password: String, hash: Option<String>) -> bool {
     .unwrap_or(false)
 }
 
+/// The address a request came from: the last `X-Forwarded-For` entry, else the peer.
+// shortcut: trusts the last entry as the one our proxy appended (Render does); revisit if a CDN goes in front.
+pub fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::IpAddr) -> std::net::IpAddr {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .unwrap_or(peer)
+}
+
+/// Login throttling (TRD §3): true while the email has 5 failures, or the address 20,
+/// in the last 15 minutes. Attempts then wait out the window, even with the right password.
+async fn throttled(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select (select count(*) from sign_in_failure
+                 where email = $1::citext and at > now() - interval '15 minutes') >= 5
+             or (select count(*) from sign_in_failure
+                 where ip = $2::inet and at > now() - interval '15 minutes') >= 20",
+    )
+    .bind(email)
+    .bind(ip)
+    .fetch_one(pool)
+    .await
+}
+
+/// Records a failed sign-in and drops the ones older than the window.
+async fn record_failure(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "with old as (delete from sign_in_failure where at <= now() - interval '15 minutes')
+         insert into sign_in_failure (email, ip) values ($1::citext, $2::inet)",
+    )
+    .bind(email)
+    .bind(ip)
+    .execute(pool)
+    .await
+    .map(drop)
+}
+
 /// Signs in and returns a new session's `Set-Cookie` value. None for a wrong email or
-/// password, a disabled User, or one who hasn't set a password yet: the caller shows one
-/// message for all of them, so it never says whether the email exists (TRD §3).
-pub async fn sign_in(pool: &PgPool, email: &str, password: String) -> sqlx::Result<Option<String>> {
+/// password, a disabled User, one who hasn't set a password yet, or a throttled email or
+/// address: the caller shows one message for all of them, so it never says whether the
+/// email exists (TRD §3).
+pub async fn sign_in(
+    pool: &PgPool,
+    email: &str,
+    password: String,
+    ip: std::net::IpAddr,
+) -> sqlx::Result<Option<String>> {
+    let (email, ip) = (email.trim(), ip.to_string());
+    if throttled(pool, email, &ip).await? {
+        return Ok(None);
+    }
     let user: Option<(String, String)> = sqlx::query_as(
         "select id::text, password_hash from app_user
          where email = $1::citext and disabled_at is null and password_hash is not null",
     )
-    .bind(email.trim())
+    .bind(email)
     .fetch_optional(pool)
     .await?;
     let hash = user.as_ref().map(|(_, h)| h.clone());
     if !password_matches(password, hash).await {
+        record_failure(pool, email, &ip).await?;
         return Ok(None);
     }
     let Some((user_id, _)) = user else {
@@ -263,6 +311,23 @@ pub async fn sign_up(pool: &PgPool, f: SignUp) -> Result<String, SignUpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_client_is_the_last_forwarded_address_or_the_peer() {
+        let peer: std::net::IpAddr = "10.0.0.9".parse().unwrap();
+        let ip = |forwarded: Option<&str>| {
+            let mut h = axum::http::HeaderMap::new();
+            if let Some(f) = forwarded {
+                h.insert("x-forwarded-for", f.parse().unwrap());
+            }
+            client_ip(&h, peer).to_string()
+        };
+        assert_eq!(ip(None), "10.0.0.9");
+        // the client can write the left entries; the proxy appends the real one last
+        assert_eq!(ip(Some("1.2.3.4, 203.0.113.7")), "203.0.113.7");
+        assert_eq!(ip(Some("2001:db8::1")), "2001:db8::1");
+        assert_eq!(ip(Some("not an address")), "10.0.0.9");
+    }
 
     #[test]
     fn short_and_common_passwords_are_refused() {

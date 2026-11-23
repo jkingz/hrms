@@ -296,9 +296,14 @@ pub mod tests {
         let pool = app_pool(&owner, 2).await;
         signed_up(&pool).await;
 
-        let cookie = sign_in(&pool, "Jordan@Brightwell.test", "harbour-lamp-41".into())
-            .await
-            .unwrap();
+        let cookie = sign_in(
+            &pool,
+            "Jordan@Brightwell.test",
+            "harbour-lamp-41".into(),
+            HOME,
+        )
+        .await
+        .unwrap();
         let fresh = token(&cookie.expect("signed in"));
         assert!(
             session(&pool, Some(&header(&fresh)))
@@ -309,15 +314,25 @@ pub mod tests {
 
         // a wrong password and an unknown email look the same to the caller
         assert_eq!(
-            sign_in(&pool, "jordan@brightwell.test", "harbour-lamp-42".into())
-                .await
-                .unwrap(),
+            sign_in(
+                &pool,
+                "jordan@brightwell.test",
+                "harbour-lamp-42".into(),
+                HOME
+            )
+            .await
+            .unwrap(),
             None
         );
         assert_eq!(
-            sign_in(&pool, "nobody@brightwell.test", "harbour-lamp-41".into())
-                .await
-                .unwrap(),
+            sign_in(
+                &pool,
+                "nobody@brightwell.test",
+                "harbour-lamp-41".into(),
+                HOME
+            )
+            .await
+            .unwrap(),
             None
         );
 
@@ -326,9 +341,14 @@ pub mod tests {
             .await
             .unwrap();
         assert_eq!(
-            sign_in(&pool, "jordan@brightwell.test", "harbour-lamp-41".into())
-                .await
-                .unwrap(),
+            sign_in(
+                &pool,
+                "jordan@brightwell.test",
+                "harbour-lamp-41".into(),
+                HOME
+            )
+            .await
+            .unwrap(),
             None
         );
         // and the sessions it already had stop working
@@ -388,5 +408,70 @@ pub mod tests {
         sqlx::query("update session set created_at = now() - interval '14 days 1 minute', expires_at = now() + interval '1 hour'")
             .execute(&owner).await.unwrap();
         assert!(!live().await);
+    }
+
+    const HOME: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 7));
+
+    /// Signs in as Jordan from `ip`; true when it gave a session.
+    async fn try_sign_in(pool: &PgPool, password: &str, ip: std::net::IpAddr) -> bool {
+        app::auth::sign_in(pool, "jordan@brightwell.test", password.into(), ip)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn after_5_failures_for_an_email_even_the_right_password_is_refused(owner: PgPool) {
+        let pool = app_pool(&owner, 2).await;
+        signed_up(&pool).await;
+        for _ in 0..4 {
+            assert!(!try_sign_in(&pool, "harbour-lamp-42", HOME).await);
+        }
+        assert!(
+            try_sign_in(&pool, "harbour-lamp-41", HOME).await,
+            "4 failures: not yet"
+        );
+        assert!(!try_sign_in(&pool, "harbour-lamp-42", HOME).await);
+        // the 6th attempt: refused like a wrong password, from any address
+        assert!(!try_sign_in(&pool, "harbour-lamp-41", HOME).await);
+        let elsewhere = std::net::IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 1));
+        assert!(!try_sign_in(&pool, "harbour-lamp-41", elsewhere).await);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn after_20_failures_from_an_address_it_is_refused_for_any_email(owner: PgPool) {
+        let pool = app_pool(&owner, 2).await;
+        signed_up(&pool).await;
+        for n in 0..20 {
+            let email = format!("guess-{n}@brightwell.test"); // 1 each, under the email limit
+            let r = app::auth::sign_in(&pool, &email, "harbour-lamp-41".into(), HOME).await;
+            assert_eq!(r.unwrap(), None);
+        }
+        assert!(!try_sign_in(&pool, "harbour-lamp-41", HOME).await);
+        let elsewhere = std::net::IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 1));
+        assert!(try_sign_in(&pool, "harbour-lamp-41", elsewhere).await);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn the_limit_clears_15_minutes_after_the_last_failure(owner: PgPool) {
+        let pool = app_pool(&owner, 2).await;
+        signed_up(&pool).await;
+        for _ in 0..5 {
+            assert!(!try_sign_in(&pool, "harbour-lamp-42", HOME).await);
+        }
+        let back = async |by: &str| {
+            sqlx::query("update sign_in_failure set at = at - $1::interval")
+                .bind(by)
+                .execute(&owner)
+                .await
+                .unwrap();
+        };
+        back("14 minutes").await;
+        assert!(
+            !try_sign_in(&pool, "harbour-lamp-41", HOME).await,
+            "still inside the window"
+        );
+        back("1 minute 1 second").await;
+        assert!(try_sign_in(&pool, "harbour-lamp-41", HOME).await);
     }
 }
