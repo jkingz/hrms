@@ -886,4 +886,149 @@ pub mod tests {
             "a form opened after the switch saves"
         );
     }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn departments_and_document_kinds_record_each_add_rename_and_archive(owner: PgPool) {
+        use app::ListRow;
+        use app::settings::{named, save_named};
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let (company, user): (String, String) =
+            sqlx::query_as("select company_id::text, id::text from app_user")
+                .fetch_one(&owner)
+                .await
+                .unwrap();
+        let row = |id: &str, name: &str, sensitive: bool| ListRow {
+            id: id.into(),
+            name: name.into(),
+            sensitive: sensitive.then(|| "on".into()),
+            archived: None,
+        };
+        let gone = |id: &str| ListRow {
+            archived: Some("on".into()),
+            ..row(id, "", false)
+        };
+        let save = async |kinds: bool, rows: Vec<ListRow>| {
+            in_company(&pool, &company, async |c| {
+                save_named(c, &user, kinds, &rows).await
+            })
+            .await
+            .unwrap()
+        };
+        let list = async |kinds: bool| {
+            in_company(&pool, &company, async |c| named(c, kinds).await)
+                .await
+                .unwrap()
+        };
+        let history = async |entity: &str| -> Vec<(String, Option<String>, Option<String>)> {
+            sqlx::query_as(
+                "select field, old_value, new_value from field_change
+                 where entity = $1 and employee_id is null and source = 'manual'
+                   and changed_by_name = 'Jordan Lee' order by id",
+            )
+            .bind(entity)
+            .fetch_all(&owner)
+            .await
+            .unwrap()
+        };
+        let h = |f: &str, old: Option<&str>, new: Option<&str>| {
+            (f.to_owned(), old.map(Into::into), new.map(Into::into))
+        };
+
+        // Departments: added (trimmed, a blank-named one refused), renamed, archived
+        assert_eq!(
+            save(false, vec![row("", " Sales ", false), row("", " ", false)]).await,
+            Err((1, "name"))
+        );
+        assert_eq!(
+            save(
+                false,
+                vec![row("", " Sales ", false), row("", "Ops", false)]
+            )
+            .await,
+            Ok(())
+        );
+        let d = list(false).await;
+        assert_eq!(
+            d.iter().map(|d| d.1.as_str()).collect::<Vec<_>>(),
+            ["Ops", "Sales"]
+        );
+        let (ops, sales) = (d[0].0.clone(), d[1].0.clone());
+        assert_eq!(
+            save(false, vec![row(&ops, "Operations", false), gone(&sales)]).await,
+            Ok(())
+        );
+        assert_eq!(
+            list(false).await,
+            [(ops.clone(), "Operations".to_owned(), false)]
+        );
+        let dh = history("department").await;
+        assert_eq!(
+            dh[..2],
+            [h("name", None, Some("Sales")), h("name", None, Some("Ops"))]
+        );
+        // archives are written before renames
+        assert_eq!(
+            (dh.len(), dh[2].0.as_str(), dh[2].1.as_deref()),
+            (4, "archived_at", None)
+        );
+        assert_eq!(dh[3], h("name", Some("Ops"), Some("Operations")));
+
+        // an archived name stays taken, in any case; so does another row's in the same save
+        assert_eq!(
+            save(
+                false,
+                vec![row(&ops, "Operations", false), row("", "SALES", false)]
+            )
+            .await,
+            Err((1, "taken"))
+        );
+        assert_eq!(
+            save(
+                false,
+                vec![row(&ops, "Operations", false), row("", "operations", false)]
+            )
+            .await,
+            Err((1, "taken"))
+        );
+        assert_eq!(history("department").await.len(), 4);
+
+        // Document kinds: sensitive unless unticked; a saved one keeps its name and sensitivity
+        assert_eq!(
+            save(
+                true,
+                vec![row("", "Contract", true), row("", "Payslip", false)]
+            )
+            .await,
+            Ok(())
+        );
+        let k = list(true).await;
+        assert_eq!(
+            k.iter().map(|k| (k.1.as_str(), k.2)).collect::<Vec<_>>(),
+            [("Contract", true), ("Payslip", false)]
+        );
+        let (contract, payslip) = (k[0].0.clone(), k[1].0.clone());
+        assert_eq!(
+            save(true, vec![row(&contract, "Renamed", false), gone(&payslip)]).await,
+            Ok(())
+        );
+        assert_eq!(list(true).await, [(contract, "Contract".to_owned(), true)]);
+        let kh = history("document_kind").await;
+        assert_eq!(
+            kh[..4],
+            [
+                h("name", None, Some("Contract")),
+                h("sensitive", None, Some("true")),
+                h("name", None, Some("Payslip")),
+                h("sensitive", None, Some("false")),
+            ]
+        );
+        assert_eq!((kh.len(), kh[4].0.as_str()), (5, "archived_at"));
+        assert_eq!(
+            save(true, vec![row("", "payslip", true)]).await,
+            Err((0, "taken"))
+        );
+    }
 }
