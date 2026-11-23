@@ -3,7 +3,7 @@
 //! Server only.
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
-use crate::{HolidayRow, LeaveType, LeaveTypeRow};
+use crate::{HolidayRow, LeaveType, LeaveTypeRow, holidays_opened};
 use sqlx::PgConnection;
 
 /// Name, currency, date format, number format, retention in months.
@@ -355,18 +355,28 @@ pub async fn holidays(c: &mut PgConnection) -> sqlx::Result<Vec<(String, String)
 
 /// Saves S4 step 3: the rows not marked `removed` become the Company's Holidays, days typed in
 /// its date format. Each removed Holiday and each added one gets Field history rows (`day`,
-/// `name`) in the same transaction; a renamed one is both. `Ok(Err((row, problem)))` names the
-/// first row that didn't validate (`day`, `name`, or `taken:<other Holiday's name>`); nothing is
-/// written then. Rows with neither a day nor a name are skipped.
+/// `name`) in the same transaction; a renamed one is both. `Ok(Err((Some(row), problem)))` names
+/// the first row that didn't validate (`day`, `name`, or `taken:<other Holiday's name>`);
+/// `Ok(Err((None, message)))` means the Holidays or the date format changed since the form
+/// opened (`opened`, from [`holidays_opened`]). Nothing is written then. Rows with neither a day
+/// nor a name are skipped.
 pub async fn save_holidays(
     c: &mut PgConnection,
     user: &str,
+    opened: &str,
     rows: &[HolidayRow],
-) -> sqlx::Result<Result<(), (usize, String)>> {
+) -> sqlx::Result<Result<(), (Option<usize>, String)>> {
     // the Company row is locked, so two saves at once can't both diff against the same Holidays
     let format: String = sqlx::query_scalar("select date_format from company for update")
         .fetch_one(&mut *c)
         .await?;
+    let old = holidays(c).await?;
+    if holidays_opened(&format, &old) != opened {
+        return Ok(Err((
+            None,
+            "Holidays or the date format changed since you opened this page, maybe in another tab. Nothing was saved: reload the page, then make your change again.".into(),
+        )));
+    }
     let mut new: Vec<(String, String)> = vec![];
     for (i, r) in rows.iter().enumerate() {
         let name = r.name.trim();
@@ -374,17 +384,16 @@ pub async fn save_holidays(
             continue;
         }
         let Some(day) = parse_date(&r.day, &format) else {
-            return Ok(Err((i, "day".into())));
+            return Ok(Err((Some(i), "day".into())));
         };
         if name.is_empty() {
-            return Ok(Err((i, "name".into())));
+            return Ok(Err((Some(i), "name".into())));
         }
         if let Some((_, other)) = new.iter().find(|(d, _)| *d == day) {
-            return Ok(Err((i, format!("taken:{other}"))));
+            return Ok(Err((Some(i), format!("taken:{other}"))));
         }
         new.push((day, name.to_owned()));
     }
-    let old = holidays(c).await?;
     let gone: Vec<&(String, String)> = old.iter().filter(|o| !new.contains(o)).collect();
     let added: Vec<&(String, String)> = new.iter().filter(|n| !old.contains(n)).collect();
     let days = |l: &[&(String, String)]| l.iter().map(|h| h.0.clone()).collect::<Vec<_>>();

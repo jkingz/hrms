@@ -746,8 +746,8 @@ pub mod tests {
 
     #[sqlx::test(migrations = "../migrations")]
     async fn the_holidays_step_records_each_add_and_remove(owner: PgPool) {
-        use app::HolidayRow;
         use app::settings::{holidays, save_holidays, setup};
+        use app::{HolidayRow, holidays_opened};
         let pool = app_pool(&owner, 1).await;
         app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
             .await
@@ -763,13 +763,25 @@ pub mod tests {
             name: name.into(),
             removed: None,
         };
-        let save = async |rows: Vec<HolidayRow>| {
+        // what a form opened now would send
+        let opened = async || {
             in_company(&pool, &company, async |c| {
-                save_holidays(c, &user, &rows).await
+                let f: String = sqlx::query_scalar("select date_format from company")
+                    .fetch_one(&mut *c)
+                    .await?;
+                Ok::<_, sqlx::Error>(holidays_opened(&f, &holidays(c).await?))
             })
             .await
             .unwrap()
         };
+        let save_as = async |opened: String, rows: Vec<HolidayRow>| {
+            in_company(&pool, &company, async |c| {
+                save_holidays(c, &user, &opened, &rows).await
+            })
+            .await
+            .unwrap()
+        };
+        let save = async |rows: Vec<HolidayRow>| save_as(opened().await, rows).await;
         let list = async || {
             in_company(&pool, &company, async |c| holidays(c).await)
                 .await
@@ -837,9 +849,41 @@ pub mod tests {
             (vec![row("25 Dec 2025", "Christmas Day")], (0, "day")),
             (vec![row(&xmas, " ")], (0, "name")),
         ] {
-            assert_eq!(save(rows).await, Err((problem.0, problem.1.to_owned())));
+            assert_eq!(
+                save(rows).await,
+                Err((Some(problem.0), problem.1.to_owned()))
+            );
         }
         assert_eq!(history().await.len(), 6);
         assert_eq!(list().await, both[1..]);
+
+        // refused, nothing written: a tab opened before another tab added New Year, and one
+        // opened before the date format changed (its 03/04 would be read the other way round)
+        let stale = opened().await;
+        assert_eq!(
+            save(vec![
+                row(&xmas, "Christmas Day"),
+                row("2027-01-01", "New Year")
+            ])
+            .await,
+            Ok(())
+        );
+        let refused = |r: Result<(), (Option<usize>, String)>| matches!(r, Err((None, _)));
+        assert!(refused(save_as(stale, vec![row(&xmas, "Christmas")]).await));
+        let before_switch = opened().await;
+        sqlx::query("update company set date_format = 'DD/MM/YYYY' where id = $1::uuid")
+            .bind(&company)
+            .execute(&owner)
+            .await
+            .unwrap();
+        let day = format!("25/12/{year}");
+        let keep = vec![row(&day, "Christmas"), row("01/01/2027", "New Year")];
+        assert!(refused(save_as(before_switch, keep.clone()).await));
+        assert_eq!(history().await.len(), 8);
+        assert_eq!(
+            save(keep).await,
+            Ok(()),
+            "a form opened after the switch saves"
+        );
     }
 }
