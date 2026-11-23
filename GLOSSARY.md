@@ -64,6 +64,10 @@ _Avoid_: Manager role, supervisor, approver (as a role)
 An Employee whose manager on record is a given Manager.
 _Avoid_: Team member, subordinate
 
+**Department**:
+A company-defined group an Employee's job belongs to, such as Sales. An archived Department stays on the Employees who have it but can't be chosen for new ones.
+_Avoid_: Team, division, unit
+
 ## Changes and approvals
 
 **Change request**:
