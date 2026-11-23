@@ -177,6 +177,34 @@ pub async fn company_settings()
     }
 }
 
+/// S3's data for an HR admin (`ManageSettings`); `None` for everyone else.
+#[server]
+pub async fn setup_status() -> Result<
+    Option<(
+        String,
+        String,
+        String,
+        i32,
+        Option<String>,
+        Option<String>,
+        bool,
+        bool,
+    )>,
+    ServerFnError,
+> {
+    use authorize::{Action, Target, actor, authorize};
+    auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ManageSettings, &Target::Company) {
+            Ok(()) => settings::setup(c, &user).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map(Option::flatten)
+    .map_err(|e| internal("setup status", e))
+}
+
 /// S4 step 1. A field that doesn't validate comes back as its name, for the form to mark.
 #[server]
 pub async fn save_company(
@@ -281,6 +309,7 @@ fn Shell(rail: &'static [Destination], crumb: &'static str, children: Children) 
 #[component]
 fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
+    let setup = Resource::new(|| (), |_| setup_status());
     let sign_out = ServerAction::<SignOut>::new();
     view! {
         <Suspense fallback=|| ()>
@@ -288,9 +317,14 @@ fn HomePage() -> impl IntoView {
                 match me.await {
                     Ok(Some((name, hr, manager))) => {
                         let rail = destinations(hr, manager);
+                        let page = match setup.await {
+                            Ok(Some(s)) => view! { <Checklist setup=s/> }.into_any(),
+                            _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
+                        };
                         view! {
                             <Shell rail crumb=rail[0].0>
-                                <h1 class="text-xl font-semibold text-ink">{name}</h1>
+                                {page}
+                                // shortcut: signing out lives here until the top bar has a person menu
                                 <ActionForm action=sign_out>
                                     <button type="submit" class="btn">"Sign out"</button>
                                 </ActionForm>
@@ -311,6 +345,222 @@ fn HomePage() -> impl IntoView {
         </Suspense>
     }
 }
+
+/// S3's five steps: id, name, minutes, what it does, what you'll need, call to action.
+const STEPS: [(&str, &str, i32, &str, &str, &str); 5] = [
+    (
+        "company",
+        "Company and formats",
+        2,
+        "Currency, date and number format, and how long to keep records of people who leave.",
+        "Nothing. Sensible defaults are filled in for you",
+        "Set company and formats",
+    ),
+    (
+        "leave",
+        "Leave policy",
+        5,
+        "The kinds of leave people can take, how many days each gets a year, and whether unused days carry over.",
+        "Your current leave rules, if they're written down",
+        "Set leave policy",
+    ),
+    (
+        "holidays",
+        "Holidays",
+        3,
+        "The days your company is closed. They aren't counted when people request leave.",
+        "Your company's list of days off for this year and next. You can paste it",
+        "Add holidays",
+    ),
+    (
+        "import",
+        "Import people",
+        10,
+        "Upload the spreadsheet you use now. Columns are matched to fields for you, valid rows import straight away, and rows with problems wait in your inbox to fix.",
+        "Your staff spreadsheet as a CSV file, up to 10 MB",
+        "Import people",
+    ),
+    (
+        "invite",
+        "Invite your team",
+        5,
+        "Copy a link for each person so they can set a password and add their own personal, bank and emergency details from their phone.",
+        "People in HRMS first. Import them in the step before",
+        "Invite your team",
+    ),
+];
+
+const CHECK: &str = r#"<path d="M5 12l4 4 10-10"/>"#;
+
+/// S3, the HR inbox's day-one state (#36). Each step's status comes from the data; skipping
+/// only moves the selection, so a skipped step stays open.
+#[component]
+fn Checklist(
+    setup: (
+        String,
+        String,
+        String,
+        i32,
+        Option<String>,
+        Option<String>,
+        bool,
+        bool,
+    ),
+) -> impl IntoView {
+    let (company, currency, date_format, retention, by, on, leave, holidays) = setup;
+    // shortcut: Import people and Invite your team stay open until their screens land in M4
+    let done = [by.is_some(), leave, holidays, false, false];
+    let count = done.iter().filter(|d| **d).count();
+    let next = done.iter().position(|d| !d);
+    let minutes: i32 = STEPS
+        .iter()
+        .zip(done)
+        .filter(|(_, d)| !d)
+        .map(|(s, _)| s.2)
+        .sum();
+    let selected = RwSignal::new(next.unwrap_or(0));
+    let set_by = by.map(|b| {
+        format!(
+            "{b}, {}",
+            format::date(&on.unwrap_or_default(), &date_format)
+        )
+    });
+    let years = if retention % 12 == 0 {
+        format!("{} years", retention / 12)
+    } else {
+        format!("{retention} months")
+    };
+    let company_summary = format!(
+        "{currency} · dates like {} · records kept {years} after someone leaves",
+        format::date("2025-11-22", &date_format)
+    );
+    let skip = move || {
+        let at = selected.get();
+        if let Some(n) = (1..5).map(|k| (at + k) % 5).find(|&i| !done[i]) {
+            selected.set(n);
+        }
+    };
+    let row = move |i: usize| {
+        let (_, name, min, ..) = STEPS[i];
+        let status = if done[i] {
+            "Done".to_owned()
+        } else if Some(i) == next {
+            format!("Next · about {min} min")
+        } else {
+            format!("About {min} min")
+        };
+        view! {
+            <button type="button" on:click=move |_| selected.set(i)
+                aria-pressed=move || (selected.get() == i).to_string()
+                class="grid w-full cursor-pointer grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line-2 px-5 py-3 text-left hover:bg-surface-hover aria-pressed:bg-action-tint aria-pressed:shadow-[inset_0_0_0_1.5px_var(--color-action)]">
+                <span class=if done[i] {
+                    "grid size-7 place-items-center rounded-full bg-ok-tint text-ok"
+                } else {
+                    "grid size-7 place-items-center rounded-full border border-line-input text-xs font-semibold text-ink-2"
+                }>
+                    {if done[i] {
+                        view! { <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.6" aria-hidden="true" inner_html=CHECK></svg> }.into_any()
+                    } else {
+                        (i + 1).to_string().into_any()
+                    }}
+                </span>
+                <span>
+                    <b class="block font-medium">{name}</b>
+                    <span class="block text-xs text-ink-3">{status}</span>
+                </span>
+                {(Some(i) == next).then(|| view! { <span class="chip pending">"Next"</span> })}
+            </button>
+        }
+    };
+    let group = move |title: &'static str, want: bool| {
+        let rows: Vec<usize> = (0..5).filter(|&i| done[i] == want).collect();
+        (!rows.is_empty()).then(|| {
+            view! {
+                <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{title}</h2>
+                {rows.into_iter().map(row).collect_view()}
+            }
+        })
+    };
+    let card = move || {
+        let i = selected.get();
+        let (id, name, min, what, need, cta) = STEPS[i];
+        let href = if id == "company" {
+            "/setup".to_owned()
+        } else {
+            format!("/setup?step={id}")
+        };
+        view! {
+            <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="step-heading">
+                <div class="border-b border-line px-6 py-5">
+                    <div class="text-sm text-ink-3">{format!("Step {} of 5 · about {min} minutes", i + 1)}</div>
+                    <h2 id="step-heading" class="mt-0.5 text-xl font-semibold text-ink">{name}</h2>
+                </div>
+                {(done[i] && i == 0).then(|| view! {
+                    <p class="mx-6 mt-5 mb-1 rounded-sm bg-ok-tint px-3 py-2 text-sm text-ok">
+                        {format!("Done. {company_summary}")}
+                    </p>
+                })}
+                <dl class="px-6 pt-2 pb-4">
+                    <div class=ROW><dt class="text-sm text-ink-3">"What it does"</dt><dd>{what}</dd></div>
+                    <div class=ROW><dt class="text-sm text-ink-3">"You'll need"</dt><dd>{need}</dd></div>
+                    {(done[i] && i == 0).then(|| view! {
+                        <div class=ROW><dt class="text-sm text-ink-3">"Set by"</dt>
+                            <dd class="font-medium">{set_by.clone()}</dd></div>
+                    })}
+                </dl>
+                <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+                    {if done[i] {
+                        view! {
+                            <span class="mr-auto text-sm text-ink-2">"You can change this any time in Settings"</span>
+                            <a class="btn edit" href=href>{format!("Change {}", name.to_lowercase())}</a>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <span class="mr-auto text-sm text-ink-2">"Saved as you go. Stop any time"</span>
+                            <button type="button" class="btn" on:click=move |_| skip()>"Skip for now"</button>
+                            <a class=if Some(i) == next { "btn pri" } else { "btn edit" } href=href>{cta}</a>
+                        }.into_any()
+                    }}
+                </div>
+            </article>
+        }
+    };
+    view! {
+        <div class="-m-6 grid min-[900px]:grid-cols-[300px_minmax(0,1fr)] min-[1100px]:grid-cols-[340px_minmax(0,1fr)] min-[1280px]:grid-cols-[400px_minmax(0,1fr)]">
+            <section class="border-line bg-surface min-[900px]:border-r" aria-label="Setup steps">
+                <div class="border-b border-line px-5 pt-5 pb-4">
+                    <h1 class="text-xl font-semibold text-ink">{format!("Set up {company}")}</h1>
+                    <p class="mt-1 mb-3 text-ink-2">
+                        "Do these in order, or skip one and come back. Your inbox takes over when you're done."
+                    </p>
+                    <div class="h-1.5 overflow-hidden rounded-md bg-line-2" role="progressbar"
+                        aria-label="Setup progress" aria-valuemin="0" aria-valuemax="5" aria-valuenow=count>
+                        <span class="block h-full bg-ok" style=format!("width:{}%", count * 20)></span>
+                    </div>
+                    <div class="mt-2 text-sm text-ink-2">
+                        {if count == 5 { "Setup done".to_owned() } else { format!("{count} of 5 done · about {minutes} minutes left") }}
+                    </div>
+                </div>
+                {group("To do", false)}
+                {group("Done", true)}
+            </section>
+            <section class="p-6" aria-live="polite">
+                {(count == 5).then(|| view! {
+                    <div class="mb-4 max-w-190 rounded-lg bg-ok-tint px-5 py-4 font-medium text-ok" role="status">
+                        "Setup done. Your inbox takes over from here"
+                        <p class="mt-0.5 font-regular text-ink-2">
+                            "Requests, profile changes and reminders will show up in this list. Change any of these in Settings."
+                        </p>
+                    </div>
+                })}
+                {card}
+            </section>
+        </div>
+    }
+}
+
+const ROW: &str = "grid grid-cols-[var(--size-label-col)_minmax(0,1fr)] gap-4 border-t border-line-2 py-2.5 first:border-t-0";
 
 /// One labelled input; `hint` sits under it and describes it.
 #[component]
@@ -463,6 +713,8 @@ fn SignInPage() -> impl IntoView {
 fn SetupPage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let company = Resource::new(|| (), |_| company_settings());
+    let query = leptos_router::hooks::use_query_map();
+    let step = move || query.read_untracked().get("step");
     view! {
         <Title text="Set up — HRMS"/>
         <Suspense fallback=|| ()>
@@ -473,6 +725,11 @@ fn SetupPage() -> impl IntoView {
                         view! {
                             <Shell rail crumb=rail[0].0>
                                 {match company {
+                                    // shortcut: the other steps say so until #37, #38 and M4 build them
+                                    Ok(Some(_)) if step().is_some_and(|s| s != "company") => view! {
+                                        <p class="text-ink-2">"This step isn't ready yet. "
+                                            <a class="link" href="/">"Back to setup"</a></p>
+                                    }.into_any(),
                                     Ok(Some(c)) => view! { <CompanyStep company=c/> }.into_any(),
                                     r => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());

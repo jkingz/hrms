@@ -50,10 +50,14 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   await context.clearCookies();
   await signIn(page, mia);
   await expectRail(page, ["Inbox", "My team", "Leave", "Me"]);
+  // the setup checklist (S3) is for HR admins only
+  await expect(page.getByRole("progressbar", { name: "Setup progress" })).toHaveCount(0);
 
   await context.clearCookies();
   await signIn(page, sam);
   await expectRail(page, ["Home", "Leave", "Profile", "Notifications"]);
+  // the setup checklist (S3) is for HR admins only
+  await expect(page.getByRole("progressbar", { name: "Setup progress" })).toHaveCount(0);
 
   // the rail is reachable by keyboard: Tab from the top of a fresh page lands on its first link
   await page.reload();
