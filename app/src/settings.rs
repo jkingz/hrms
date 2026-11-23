@@ -1,6 +1,8 @@
-//! Company settings (S4, S19): the Company's name, formats and retention. Server only.
+//! Company settings (S4, S19): the Company's name, formats and retention, and its Leave types.
+//! Server only.
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS};
+use crate::{LeaveType, LeaveTypeRow};
 use sqlx::PgConnection;
 
 /// Name, currency, date format, number format, retention in months.
@@ -82,22 +84,39 @@ pub async fn save_company(
     .bind(retention)
     .execute(&mut *c)
     .await?;
+    record(c, user, "company", None, &fields, &olds, &news).await?;
+    Ok(Ok(()))
+}
+
+/// Writes one Field history row per field, by `user`, for a Company-level `entity`
+/// (`entity_id` None = the Company itself).
+async fn record(
+    c: &mut PgConnection,
+    user: &str,
+    entity: &str,
+    entity_id: Option<&str>,
+    fields: &[&str],
+    olds: &[Option<String>],
+    news: &[Option<String>],
+) -> sqlx::Result<()> {
     sqlx::query(
         "insert into field_change (company_id, entity, entity_id, field, old_value, new_value,
                                    source, changed_by, changed_by_name)
-         select u.company_id, 'company', u.company_id, f.field, f.old, f.new, 'manual', u.id,
-                e.first_name || ' ' || e.last_name
+         select u.company_id, $5, coalesce($6::uuid, u.company_id), f.field, f.old, f.new,
+                'manual', u.id, e.first_name || ' ' || e.last_name
          from app_user u left join employee e on e.id = u.employee_id,
               unnest($2::text[], $3::text[], $4::text[]) as f (field, old, new)
          where u.id = $1::uuid",
     )
     .bind(user)
-    .bind(&fields)
-    .bind(&olds)
-    .bind(&news)
+    .bind(fields)
+    .bind(olds)
+    .bind(news)
+    .bind(entity)
+    .bind(entity_id)
     .execute(c)
     .await?;
-    Ok(Ok(()))
+    Ok(())
 }
 
 /// What S3 shows: the Company's name, currency, date format and retention, who last saved the
@@ -129,4 +148,199 @@ pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
     .bind(user)
     .fetch_one(c)
     .await
+}
+
+pub async fn leave_types(c: &mut PgConnection) -> sqlx::Result<Vec<LeaveType>> {
+    sqlx::query_as(
+        "select id::text, name, paid, trim_scale(yearly_allowance)::text, carry_over,
+                overflow_as_unpaid
+         from leave_type where archived_at is null order by name",
+    )
+    .fetch_all(c)
+    .await
+}
+
+/// Days a year as typed: empty is None (not tracked); else up to 366 in half or quarter days,
+/// written without trailing zeros. `Err` names the field when it isn't such a number.
+pub fn days(typed: &str) -> Result<Option<String>, &'static str> {
+    let t = typed.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let (whole, frac) = t.split_once('.').unwrap_or((t, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || whole.len() > 3 || frac.len() > 2 || !digits(whole) || !digits(frac) {
+        return Err("yearly_allowance");
+    }
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let frac = frac.trim_end_matches('0');
+    if whole.parse::<u32>().unwrap() + u32::from(!frac.is_empty()) > 366 {
+        return Err("yearly_allowance");
+    }
+    Ok(Some(if frac.is_empty() {
+        whole.to_owned()
+    } else {
+        format!("{whole}.{frac}")
+    }))
+}
+
+/// Saves S4 step 2 in one go: rows without an id are added, the rest updated, and rows marked
+/// `archived` archived as they were, each change with its Field history rows in the same transaction.
+/// `Ok(Err((row, problem)))` names the first row that didn't validate (`name`,
+/// `yearly_allowance` or `taken`); nothing is written then.
+pub async fn save_leave_types(
+    c: &mut PgConnection,
+    user: &str,
+    rows: &[LeaveTypeRow],
+) -> sqlx::Result<Result<(), (usize, &'static str)>> {
+    // locked, so two saves at once can't both diff against the same old values
+    // a Leave type as stored, with whether it's archived
+    type Stored = (String, String, bool, Option<String>, bool, bool, bool);
+    let old: Vec<Stored> = sqlx::query_as(
+        "select id::text, name, paid, trim_scale(yearly_allowance)::text, carry_over,
+                overflow_as_unpaid, archived_at is not null
+         from leave_type for update",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    // names stay taken once archived, since a request may still refer to the type by name
+    let mut names: Vec<String> = old
+        .iter()
+        .filter(|o| !rows.iter().any(|r| r.id == o.0 && r.archived.is_none()))
+        .map(|o| o.1.to_lowercase())
+        .collect();
+    let mut new = Vec::with_capacity(rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        if r.archived.is_some() {
+            continue; // archived below, as it was; an added row removed before saving is dropped
+        }
+        let name = r.name.trim();
+        if name.is_empty() {
+            return Ok(Err((i, "name")));
+        }
+        let Ok(allowance) = days(&r.yearly_allowance) else {
+            return Ok(Err((i, "yearly_allowance")));
+        };
+        if names.contains(&name.to_lowercase()) {
+            return Ok(Err((i, "taken")));
+        }
+        names.push(name.to_lowercase());
+        // untracked types have no balance, so nothing to carry over or overflow (TRD §6)
+        let tracked = allowance.is_some();
+        new.push((
+            r,
+            name,
+            r.paid.is_some(),
+            allowance,
+            tracked && r.carry_over.is_some(),
+            tracked && r.overflow_as_unpaid == "unpaid",
+        ));
+    }
+    // shortcut: swapping two types' names in one save hits unique (company_id, name) and fails
+    // the save; fine until someone needs it
+    for r in rows.iter().filter(|r| r.archived.is_some()) {
+        let Some(o) = old.iter().find(|o| o.0 == r.id) else {
+            if r.id.is_empty() {
+                continue;
+            }
+            return Err(sqlx::Error::RowNotFound);
+        };
+        if o.6 {
+            continue;
+        }
+        let at: String = sqlx::query_scalar(
+            "update leave_type set archived_at = now() where id = $1::uuid
+             returning archived_at::text",
+        )
+        .bind(&o.0)
+        .fetch_one(&mut *c)
+        .await?;
+        record(
+            c,
+            user,
+            "leave_type",
+            Some(&o.0),
+            &["archived_at"],
+            &[None],
+            &[Some(at)],
+        )
+        .await?;
+    }
+    for (r, name, paid, allowance, carry, unpaid) in new {
+        let now = [
+            Some(name.to_owned()),
+            Some(paid.to_string()),
+            allowance.clone(),
+            Some(carry.to_string()),
+            Some(unpaid.to_string()),
+        ];
+        let was = old.iter().find(|o| o.0 == r.id);
+        let id: String = match was {
+            None if !r.id.is_empty() => return Err(sqlx::Error::RowNotFound),
+            None => {
+                sqlx::query_scalar(
+                    "insert into leave_type (company_id, name, paid, yearly_allowance, carry_over,
+                                             overflow_as_unpaid)
+                     select company_id, $2, $3, $4::numeric, $5, $6 from app_user where id = $1::uuid
+                     returning id::text",
+                )
+                .bind(user)
+                .bind(name)
+                .bind(paid)
+                .bind(&allowance)
+                .bind(carry)
+                .bind(unpaid)
+                .fetch_one(&mut *c)
+                .await?
+            }
+            Some(o) => {
+                sqlx::query(
+                    "update leave_type set name = $2, paid = $3, yearly_allowance = $4::numeric,
+                                           carry_over = $5, overflow_as_unpaid = $6
+                     where id = $1::uuid",
+                )
+                .bind(&o.0)
+                .bind(name)
+                .bind(paid)
+                .bind(&allowance)
+                .bind(carry)
+                .bind(unpaid)
+                .execute(&mut *c)
+                .await?;
+                o.0.clone()
+            }
+        };
+        let before = was.map(|o| {
+            [
+                Some(o.1.clone()),
+                Some(o.2.to_string()),
+                o.3.clone(),
+                Some(o.4.to_string()),
+                Some(o.5.to_string()),
+            ]
+        });
+        let (mut fields, mut olds, mut news) = (vec![], vec![], vec![]);
+        for (k, field) in [
+            "name",
+            "paid",
+            "yearly_allowance",
+            "carry_over",
+            "overflow_as_unpaid",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b = before.as_ref().and_then(|b| b[k].clone());
+            if before.is_none() || b != now[k] {
+                fields.push(field);
+                olds.push(b);
+                news.push(now[k].clone());
+            }
+        }
+        if !fields.is_empty() {
+            record(c, user, "leave_type", Some(&id), &fields, &olds, &news).await?;
+        }
+    }
+    Ok(Ok(()))
 }

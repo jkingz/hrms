@@ -25,6 +25,8 @@ uuid = { version = "=1.29.3", features = ["v4"] }
 tower = "=0.5.3"
 tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-header"] }
 tracing = "=0.1.44"
+# form rows that come back as structs, such as S4's Leave types
+serde = { version = "=1.0.229", features = ["derive"] }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std"] }
 wasm-bindgen = "=0.2.130"
 # Sign-in (TRD §3): argon2id hashes; sessions are 32 OS-random bytes, stored as SHA-256

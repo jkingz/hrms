@@ -55,6 +55,7 @@ dependencies = [
  "leptos_axum",
  "leptos_meta",
  "leptos_router",
+ "serde",
  "sha2 0.11.1",
  "sqlx",
  "tokio",

@@ -177,6 +177,67 @@ pub async fn company_settings()
     }
 }
 
+/// An active Leave type: id, name, paid, days a year (None = not tracked), carry-over, and
+/// whether days past the Balance are booked unpaid (else the request is blocked).
+pub type LeaveType = (String, String, bool, Option<String>, bool, bool);
+
+/// One row of S4 step 2 as the form sends it. Checkboxes are `Some` when ticked; an empty `id`
+/// is a new Leave type; `overflow_as_unpaid` is "unpaid" or "block".
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LeaveTypeRow {
+    pub id: String,
+    pub name: String,
+    pub paid: Option<String>,
+    pub yearly_allowance: String,
+    pub carry_over: Option<String>,
+    pub overflow_as_unpaid: String,
+    pub archived: Option<String>,
+}
+
+/// The Company's active Leave types, for an HR admin (`ManageSettings`).
+#[server]
+pub async fn leave_policy() -> Result<Vec<LeaveType>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ManageSettings, &Target::Company) {
+            Ok(()) => settings::leave_types(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("leave policy", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
+}
+
+/// S4 step 2. A row that doesn't validate comes back as "<row>:<problem>", for the form to mark.
+#[server]
+pub async fn save_leave_policy(
+    #[server(default)] types: Vec<LeaveTypeRow>,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
+            return Ok(Err(None));
+        }
+        Ok(settings::save_leave_types(c, &user, &types)
+            .await?
+            .map_err(Some))
+    })
+    .await
+    .map_err(|e| internal("save leave policy", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect("/setup?step=holidays");
+            Ok(())
+        }
+        Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
+        _ => Err(ServerFnError::new(DENIED)),
+    }
+}
+
 /// S3's data for an HR admin (`ManageSettings`); `None` for everyone else.
 #[server]
 pub async fn setup_status() -> Result<
@@ -230,8 +291,7 @@ pub async fn save_company(
     .map_err(|e| internal("save company", e))?;
     match r {
         Some(Ok(())) => {
-            // shortcut: goes to the inbox until #37 adds the Leave policy step
-            leptos_axum::redirect("/");
+            leptos_axum::redirect("/setup?step=leave");
             Ok(())
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
@@ -714,7 +774,7 @@ fn SetupPage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let company = Resource::new(|| (), |_| company_settings());
     let query = leptos_router::hooks::use_query_map();
-    let step = move || query.read_untracked().get("step");
+    let step = move || query.read().get("step");
     view! {
         <Title text="Set up — HRMS"/>
         <Suspense fallback=|| ()>
@@ -724,14 +784,15 @@ fn SetupPage() -> impl IntoView {
                         let rail = destinations(hr, manager);
                         view! {
                             <Shell rail crumb=rail[0].0>
-                                {match company {
-                                    // shortcut: the other steps say so until #37, #38 and M4 build them
-                                    Ok(Some(_)) if step().is_some_and(|s| s != "company") => view! {
+                                {move || match (company.clone(), step().as_deref()) {
+                                    (Ok(Some(_)), Some("leave")) => view! { <LeaveStep/> }.into_any(),
+                                    // shortcut: the other steps say so until #38 and M4 build them
+                                    (Ok(Some(_)), Some(s)) if s != "company" => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
                                     }.into_any(),
-                                    Ok(Some(c)) => view! { <CompanyStep company=c/> }.into_any(),
-                                    r => {
+                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c/> }.into_any(),
+                                    (r, _) => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                                     }
@@ -873,8 +934,194 @@ fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView 
             </div>
             <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
                 <span class="mr-auto text-sm text-ink-2">"Saved as you go. Stop any time"</span>
-                // shortcut: skip goes to the inbox until #37 adds the next step
-                <a class="btn" href="/">"Skip for now"</a>
+                <a class="btn" href="/setup?step=leave">"Skip for now"</a>
+                <button type="submit" class="btn pri" disabled=move || action.pending().get()
+                    aria-busy=move || action.pending().get().to_string()>
+                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
+                </button>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// S4 step 2, Leave policy (#37): every active Leave type in one form. First time, it starts
+/// with three unsaved suggestions. Removing a saved type archives it on save.
+#[component]
+fn LeaveStep() -> impl IntoView {
+    let types = Resource::new(|| (), |_| leave_policy());
+    view! {
+        <Suspense fallback=|| ()>
+            {move || Suspend::new(async move {
+                match types.await {
+                    Ok(t) => view! { <LeaveForm types=t/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+#[component]
+fn LeaveForm(types: Vec<LeaveType>) -> impl IntoView {
+    let row = |name: &str, paid: bool, days: &str, carry: bool| LeaveTypeRow {
+        name: name.into(),
+        paid: paid.then(|| "on".into()),
+        yearly_allowance: days.into(),
+        carry_over: carry.then(|| "on".into()),
+        overflow_as_unpaid: "block".into(),
+        ..Default::default()
+    };
+    let start: Vec<LeaveTypeRow> = if types.is_empty() {
+        vec![
+            row("Annual", true, "20", true),
+            row("Sick", true, "", false),
+            row("Unpaid", false, "", false),
+        ]
+    } else {
+        types
+            .into_iter()
+            .map(|(id, name, paid, days, carry, unpaid)| LeaveTypeRow {
+                id,
+                overflow_as_unpaid: if unpaid { "unpaid" } else { "block" }.into(),
+                ..row(&name, paid, &days.unwrap_or_default(), carry)
+            })
+            .collect()
+    };
+    // rows are only ever added, so an index is a stable key and the form's field index
+    let rows = RwSignal::new(
+        start
+            .into_iter()
+            .map(|r| (r, RwSignal::new(false)))
+            .collect::<Vec<_>>(),
+    );
+    let action = ServerAction::<SaveLeavePolicy>::new();
+    let problem: Signal<Option<(Option<usize>, String)>> = Signal::derive(move || {
+        let m = failure(action.value().get())?;
+        Some(match m.split_once(':') {
+            Some((i, p)) if i.parse::<usize>().is_ok() => (i.parse().ok(), p.to_owned()),
+            _ => (None, m),
+        })
+    });
+    let alert = Signal::derive(move || {
+        problem
+            .get()
+            .map(|(i, m)| if i.is_some() { FIX_ONE.to_owned() } else { m })
+    });
+    let line = move |(i, (r, removed)): (usize, (LeaveTypeRow, RwSignal<bool>))| {
+        let f = move |field: &str| format!("types[{i}][{field}]");
+        let error = Signal::derive(move || match problem.get() {
+            Some((Some(at), p)) if at == i => Some(p),
+            _ => None,
+        });
+        let name_bad =
+            Signal::derive(move || error.get().is_some_and(|p| p == "name" || p == "taken"));
+        let days_bad = Signal::derive(move || error.get().as_deref() == Some("yearly_allowance"));
+        let label = if r.name.is_empty() {
+            "New leave type".to_owned()
+        } else {
+            r.name.clone()
+        };
+        let id = r.id.clone();
+        view! {
+            {move || removed.get().then(|| view! {
+                <tr hidden>
+                    <td><input type="hidden" name=f("id") value=id.clone()/>
+                        <input type="hidden" name=f("archived") value="on"/></td>
+                </tr>
+            })}
+            <tr class="border-t border-line-2 align-top" hidden=move || removed.get()>
+                <td class="py-2 pr-2">
+                    <input type="hidden" name=f("id") value=r.id.clone() disabled=move || removed.get()/>
+                    <input class=INPUT name=f("name") value=r.name.clone() aria-label="Leave type name"
+                        disabled=move || removed.get()
+                        aria-invalid=move || name_bad.get().then_some("true")
+                        aria-describedby=move || name_bad.get().then(|| format!("lt-{i}-error"))/>
+                    {move || name_bad.get().then(|| view! {
+                        <span id=format!("lt-{i}-error") class="mt-1 block text-xs font-medium text-danger">
+                            {if error.get().as_deref() == Some("taken") {
+                                "Another leave type is already called this. Choose a different name"
+                            } else {
+                                "Enter a name for this leave type"
+                            }}
+                        </span>
+                    })}
+                </td>
+                <td class="py-2 pr-2 text-center">
+                    <input type="checkbox" name=f("paid") checked=r.paid.is_some() class="mt-3 size-4 accent-action"
+                        aria-label=format!("{label} is paid") disabled=move || removed.get()/>
+                </td>
+                <td class="py-2 pr-2">
+                    <input class=INPUT.to_owned() + " w-24" name=f("yearly_allowance") value=r.yearly_allowance.clone()
+                        inputmode="decimal" placeholder="No limit" aria-label=format!("{label} days a year")
+                        disabled=move || removed.get()
+                        aria-invalid=move || days_bad.get().then_some("true")
+                        aria-describedby=move || days_bad.get().then(|| format!("lt-{i}-days-error"))/>
+                    {move || days_bad.get().then(|| view! {
+                        <span id=format!("lt-{i}-days-error") class="mt-1 block text-xs font-medium text-danger">
+                            "Enter up to 366 days, like 20 or 12.5, or leave it empty for no limit"
+                        </span>
+                    })}
+                </td>
+                <td class="py-2 pr-2 text-center">
+                    <input type="checkbox" name=f("carry_over") checked=r.carry_over.is_some() class="mt-3 size-4 accent-action"
+                        aria-label=format!("{label} carries over unused days") disabled=move || removed.get()/>
+                </td>
+                <td class="py-2 pr-2">
+                    <select class=SELECT name=f("overflow_as_unpaid") aria-label=format!("When {label} days run out")
+                        disabled=move || removed.get()>
+                        <option value="block" selected=r.overflow_as_unpaid == "block">"Block the request"</option>
+                        <option value="unpaid" selected=r.overflow_as_unpaid == "unpaid">"Book the rest unpaid"</option>
+                    </select>
+                </td>
+                <td class="py-2 text-right">
+                    <button type="button" class="btn" aria-label=format!("Remove {label}")
+                        on:click=move |_| removed.set(true)>"Remove"</button>
+                </td>
+            </tr>
+        }
+    };
+    view! {
+        <ActionForm action attr:class="max-w-250 rounded-lg border border-line bg-surface" attr:novalidate=true>
+            <div class="border-b border-line px-6 py-5">
+                <div class="text-sm text-ink-3">"Step 2 of 5 · about 5 minutes"</div>
+                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Leave policy"</h1>
+                <p class="mt-1 text-ink-2">"The kinds of leave people can take and how many days each gets a year."</p>
+            </div>
+            <div class="grid gap-4 px-6 pt-5 pb-6">
+                <Alert message=alert/>
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-170 border-collapse text-left">
+                        <thead>
+                            <tr class="text-xs font-semibold text-ink-3">
+                                <th class="pb-2 font-semibold">"Leave type"</th>
+                                <th class="pb-2 text-center font-semibold">"Paid"</th>
+                                <th class="pb-2 font-semibold">"Days a year"</th>
+                                <th class="pb-2 text-center font-semibold">"Carry over unused days"</th>
+                                <th class="pb-2 font-semibold">"When days run out"</th>
+                                <th class="pb-2"><span class="sr-only">"Remove"</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <For each=move || rows.get().into_iter().enumerate() key=|(i, _)| *i children=line/>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-sm text-ink-3">
+                    "Leave Days a year empty for leave that isn't tracked, like sick leave: it only counts days taken, with no balance to carry over or run out."
+                </p>
+                <div>
+                    <button type="button" class="btn edit"
+                        on:click=move |_| rows.update(|r| r.push((LeaveTypeRow { paid: Some("on".into()), overflow_as_unpaid: "block".into(), ..Default::default() }, RwSignal::new(false))))>
+                        "Add leave type"
+                    </button>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+                <span class="mr-auto text-sm"><a class="link" href="/setup?step=company">"Back"</a></span>
+                <a class="btn" href="/setup?step=holidays">"Skip for now"</a>
                 <button type="submit" class="btn pri" disabled=move || action.pending().get()
                     aria-busy=move || action.pending().get().to_string()>
                     {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
