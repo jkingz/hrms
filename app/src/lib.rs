@@ -315,6 +315,73 @@ pub async fn save_company_holidays(
     }
 }
 
+/// An active Department or Document kind: id, name, sensitive (never, for a Department).
+pub type Named = (String, String, bool);
+
+/// One row of S19's Departments or Document kinds as the form sends it: an empty `id` is a new
+/// one; `sensitive` (Document kinds) and `archived` are `Some` when set.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ListRow {
+    pub id: String,
+    pub name: String,
+    pub sensitive: Option<String>,
+    pub archived: Option<String>,
+}
+
+/// The Company's active Departments, or with `kinds` its Document kinds, for an HR admin
+/// (`ManageSettings`).
+#[server]
+pub async fn company_list(kinds: bool) -> Result<Vec<Named>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ManageSettings, &Target::Company) {
+            Ok(()) => settings::named(c, kinds).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("company list", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
+}
+
+/// S19 Departments, or Document kinds when `kinds` is sent. A row that doesn't validate comes
+/// back as "<row>:<problem>", for the form to mark.
+#[server]
+pub async fn save_company_list(
+    #[server(default)] rows: Vec<ListRow>,
+    #[server(default)] kinds: Option<String>,
+    #[server(default)] settings: Option<String>,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let kinds = kinds.is_some();
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
+            return Ok(Err(None));
+        }
+        Ok(settings::save_named(c, &user, kinds, &rows)
+            .await?
+            .map_err(Some))
+    })
+    .await
+    .map_err(|e| internal("save company list", e))?;
+    let section = if kinds {
+        "document_kinds"
+    } else {
+        "departments"
+    };
+    match r {
+        Some(Ok(())) => {
+            saved(settings, section, &format!("/settings?section={section}"));
+            Ok(())
+        }
+        Some(Err(Some((row, problem)))) => Err(ServerFnError::new(format!("{row}:{problem}"))),
+        _ => Err(ServerFnError::new(DENIED)),
+    }
+}
+
 /// S3's data for an HR admin (`ManageSettings`); `None` for everyone else.
 #[server]
 pub async fn setup_status() -> Result<
@@ -893,6 +960,9 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                         let forms = move || match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2 settings/> }.into_any(),
+                                    (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
+                                        view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
+                                    }
                                     // shortcut: Import people and Invite your team say so until M4 builds them
                                     (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
@@ -935,10 +1005,12 @@ fn CompanyPage(settings: bool) -> impl IntoView {
 }
 
 /// S19's section list: the S4 forms, each saving on its own.
-const SECTIONS: [(&str, &str); 3] = [
+const SECTIONS: [(&str, &str); 5] = [
     ("company", "Company and formats"),
     ("leave", "Leave policy"),
     ("holidays", "Holidays"),
+    ("departments", "Departments"),
+    ("document_kinds", "Document kinds"),
 ];
 const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 font-medium text-ink-2 no-underline \
     hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:text-ink \
@@ -1470,6 +1542,182 @@ fn HolidaysForm(
                 settings,
                 view! { <a class="link" href="/setup?step=leave">"Back"</a> }.into_any(),
                 "/setup?step=import",
+                action.pending().into(),
+                Signal::derive(move || problem.get().is_some()),
+            )}
+        </ActionForm>
+    }
+}
+
+/// S19 Departments (#39), or with `kinds` Document kinds: every active one in one form. Removing
+/// a saved one archives it on save. A saved Document kind can't be renamed or change sensitivity.
+#[component]
+fn ListStep(kinds: bool) -> impl IntoView {
+    let list = Resource::new(|| (), move |_| company_list(kinds));
+    view! {
+        <Suspense fallback=|| ()>
+            {move || Suspend::new(async move {
+                match list.await {
+                    Ok(l) => view! { <ListForm list=l kinds/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+#[component]
+fn ListForm(list: Vec<Named>, kinds: bool) -> impl IntoView {
+    let action = ServerAction::<SaveCompanyList>::new();
+    Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
+    let (title, one, blurb, empty) = if kinds {
+        (
+            "Document kinds",
+            "document kind",
+            "The kinds of Document you file on an Employee, like Contract or Visa.",
+            "No document kinds yet. Every Document filed on an Employee has one. A sensitive kind \
+             can only be downloaded through a logged reveal, so new kinds start sensitive.",
+        )
+    } else {
+        (
+            "Departments",
+            "department",
+            "The groups people work in, like Sales or Operations.",
+            "No departments yet. Each Employee's job can name one, to group people by where they work.",
+        )
+    };
+    // rows are only ever added, so an index is a stable key and the form's field index
+    let rows = RwSignal::new(
+        list.into_iter()
+            .map(|(id, name, sensitive)| {
+                let r = ListRow {
+                    id,
+                    name,
+                    sensitive: sensitive.then(|| "on".into()),
+                    archived: None,
+                };
+                (r, RwSignal::new(false))
+            })
+            .collect::<Vec<_>>(),
+    );
+    let problem: Signal<Option<(Option<usize>, String)>> = Signal::derive(move || {
+        let m = failure(action.value().get())?;
+        Some(match m.split_once(':') {
+            Some((i, p)) if i.parse::<usize>().is_ok() => (i.parse().ok(), p.to_owned()),
+            _ => (None, m),
+        })
+    });
+    let alert = Signal::derive(move || {
+        problem
+            .get()
+            .map(|(i, m)| if i.is_some() { FIX_ONE.to_owned() } else { m })
+    });
+    let shown = move || rows.read().iter().any(|(_, removed)| !removed.get());
+    let line = move |(i, (r, removed)): (usize, (ListRow, RwSignal<bool>))| {
+        let f = move |field: &str| format!("rows[{i}][{field}]");
+        let error = Signal::derive(move || match problem.get() {
+            Some((Some(at), p)) if at == i => Some(p),
+            _ => None,
+        });
+        let label = if r.name.is_empty() {
+            format!("new {one}")
+        } else {
+            r.name.clone()
+        };
+        // a saved Document kind is kept as it is; only removing it is possible
+        let fixed = kinds && !r.id.is_empty();
+        let id = r.id.clone();
+        view! {
+            {move || removed.get().then(|| view! {
+                <tr hidden>
+                    <td><input type="hidden" name=f("id") value=id.clone()/>
+                        <input type="hidden" name=f("archived") value="on"/></td>
+                </tr>
+            })}
+            <tr class="border-t border-line-2 align-top" hidden=move || removed.get()>
+                <td class="w-full py-2 pr-2">
+                    <input type="hidden" name=f("id") value=r.id.clone() disabled=move || removed.get()/>
+                    {if fixed {
+                        view! { <span class="block py-2.5 text-ink">{r.name.clone()}</span> }.into_any()
+                    } else {
+                        view! {
+                            <input class=INPUT name=f("name") value=r.name.clone()
+                                aria-label=if kinds { "Document kind name" } else { "Department name" }
+                                disabled=move || removed.get()
+                                aria-invalid=move || error.get().is_some().then_some("true")
+                                aria-describedby=move || error.get().is_some().then(|| format!("nm-{i}-error"))/>
+                            {move || error.get().map(|p| view! {
+                                <span id=format!("nm-{i}-error") class="mt-1 block text-xs font-medium text-danger">
+                                    {if p == "taken" {
+                                        format!("Another {one} is already called this, an archived one included. Choose a different name")
+                                    } else {
+                                        format!("Enter a name for this {one}")
+                                    }}
+                                </span>
+                            })}
+                        }.into_any()
+                    }}
+                </td>
+                {kinds.then(|| if fixed {
+                    view! {
+                        <td class="py-2 pr-2 whitespace-nowrap">
+                            <span class="block py-2.5 text-ink-2">
+                                {if r.sensitive.is_some() { "Sensitive" } else { "Not sensitive" }}
+                            </span>
+                        </td>
+                    }.into_any()
+                } else {
+                    view! {
+                        <td class="py-2 pr-2 text-center">
+                            <input type="checkbox" name=f("sensitive") checked=r.sensitive.is_some()
+                                class="mt-3 size-4 accent-action" aria-label=format!("{label} is sensitive")
+                                disabled=move || removed.get()/>
+                        </td>
+                    }.into_any()
+                })}
+                <td class="py-2 text-right">
+                    <button type="button" class="btn" aria-label=format!("Remove {label}")
+                        on:click=move |_| removed.set(true)>"Remove"</button>
+                </td>
+            </tr>
+        }
+    };
+    view! {
+        <ActionForm action attr:class="max-w-200 rounded-lg border border-line bg-surface" attr:novalidate=true>
+            {form_head(true, "", title, blurb)}
+            {kinds.then(|| view! { <input type="hidden" name="kinds" value="on"/> })}
+            <div class="grid gap-4 px-6 pt-5 pb-6">
+                <Alert message=alert/>
+                <table class="w-full border-collapse text-left" hidden=move || !shown()>
+                    <thead>
+                        <tr class="text-xs font-semibold text-ink-3">
+                            <th class="pb-2 font-semibold">"Name"</th>
+                            {kinds.then(|| view! { <th class="pb-2 text-center font-semibold">"Sensitive"</th> })}
+                            <th class="pb-2"><span class="sr-only">"Remove"</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <For each=move || rows.get().into_iter().enumerate() key=|(i, _)| *i children=line/>
+                    </tbody>
+                </table>
+                <p class="text-ink-2" hidden=shown>{empty}</p>
+                <div>
+                    <button type="button" class="btn edit"
+                        on:click=move |_| rows.update(|r| r.push((
+                            ListRow { sensitive: kinds.then(|| "on".into()), ..Default::default() },
+                            RwSignal::new(false),
+                        )))>
+                        {if kinds { "Add a document kind" } else { "Add a department" }}
+                    </button>
+                </div>
+            </div>
+            {form_bar(
+                true,
+                ().into_any(),
+                "",
                 action.pending().into(),
                 Signal::derive(move || problem.get().is_some()),
             )}

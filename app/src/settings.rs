@@ -1,9 +1,9 @@
-//! Company settings (S4, S19): the Company's name, formats and retention, its Leave types and
-//! Holidays.
+//! Company settings (S4, S19): the Company's name, formats and retention, its Leave types,
+//! Holidays, Departments and Document kinds.
 //! Server only.
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
-use crate::{HolidayRow, LeaveType, LeaveTypeRow, holidays_opened};
+use crate::{HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened};
 use sqlx::PgConnection;
 
 /// Name, currency, date format, number format, retention in months.
@@ -423,6 +423,151 @@ pub async fn save_holidays(
             ([None, None], [Some(h.0.clone()), Some(h.1.clone())])
         };
         record(c, user, "holiday", None, &["day", "name"], &then, &now).await?;
+    }
+    Ok(Ok(()))
+}
+
+/// The Company's active Departments (`kinds` false) or Document kinds (`kinds` true), by name.
+/// A Department is never sensitive.
+pub async fn named(c: &mut PgConnection, kinds: bool) -> sqlx::Result<Vec<Named>> {
+    sqlx::query_as(if kinds {
+        "select id::text, name, sensitive from document_kind where archived_at is null order by name"
+    } else {
+        "select id::text, name, false from department where archived_at is null order by name"
+    })
+    .fetch_all(c)
+    .await
+}
+
+/// Saves S19's Departments (`kinds` false: add, rename, archive) or Document kinds (`kinds`
+/// true: add and archive; a saved kind's name and sensitivity are kept as they are, since
+/// Documents already filed under it rely on them). Each change gets its Field history rows in the
+/// same transaction. `Ok(Err((row, problem)))` names the first row that didn't validate (`name`
+/// or `taken`); nothing is written then.
+pub async fn save_named(
+    c: &mut PgConnection,
+    user: &str,
+    kinds: bool,
+    rows: &[ListRow],
+) -> sqlx::Result<Result<(), (usize, &'static str)>> {
+    let table = if kinds { "document_kind" } else { "department" };
+    // locked, so two saves at once can't both diff against the same old values
+    let old: Vec<(String, String, bool)> = sqlx::query_as(if kinds {
+        "select id::text, name, archived_at is not null from document_kind for update"
+    } else {
+        "select id::text, name, archived_at is not null from department for update"
+    })
+    .fetch_all(&mut *c)
+    .await?;
+    let kept = |id: &str| !kinds && rows.iter().any(|r| r.id == id && r.archived.is_none());
+    // names stay taken once archived, so Field history and Employees that name one stay clear
+    let mut names: Vec<String> = old
+        .iter()
+        .filter(|o| !kept(&o.0))
+        .map(|o| o.1.to_lowercase())
+        .collect();
+    let mut new = vec![];
+    for (i, r) in rows.iter().enumerate() {
+        if r.archived.is_some() || (kinds && !r.id.is_empty()) {
+            continue;
+        }
+        let name = r.name.trim();
+        if name.is_empty() {
+            return Ok(Err((i, "name")));
+        }
+        if names.contains(&name.to_lowercase()) {
+            return Ok(Err((i, "taken")));
+        }
+        names.push(name.to_lowercase());
+        new.push((r, name));
+    }
+    for r in rows
+        .iter()
+        .filter(|r| r.archived.is_some() && !r.id.is_empty())
+    {
+        let Some(o) = old.iter().find(|o| o.0 == r.id) else {
+            return Err(sqlx::Error::RowNotFound);
+        };
+        if o.2 {
+            continue;
+        }
+        let at: String = sqlx::query_scalar(if kinds {
+            "update document_kind set archived_at = now() where id = $1::uuid
+             returning archived_at::text"
+        } else {
+            "update department set archived_at = now() where id = $1::uuid
+             returning archived_at::text"
+        })
+        .bind(&o.0)
+        .fetch_one(&mut *c)
+        .await?;
+        record(
+            c,
+            user,
+            table,
+            Some(&o.0),
+            &["archived_at"],
+            &[None],
+            &[Some(at)],
+        )
+        .await?;
+    }
+    // shortcut: swapping two Departments' names in one save hits unique (company_id, name) and
+    // fails the save; fine until someone needs it
+    for (r, name) in new {
+        if r.id.is_empty() {
+            let sensitive = kinds && r.sensitive.is_some();
+            let q = sqlx::query_scalar(if kinds {
+                "insert into document_kind (company_id, name, sensitive)
+                 select company_id, $2, $3 from app_user where id = $1::uuid returning id::text"
+            } else {
+                "insert into department (company_id, name)
+                 select company_id, $2 from app_user where id = $1::uuid returning id::text"
+            })
+            .bind(user)
+            .bind(name);
+            let q = if kinds { q.bind(sensitive) } else { q };
+            let id: String = q.fetch_one(&mut *c).await?;
+            let (fields, news): (&[&str], Vec<Option<String>>) = if kinds {
+                (
+                    &["name", "sensitive"],
+                    vec![Some(name.into()), Some(sensitive.to_string())],
+                )
+            } else {
+                (&["name"], vec![Some(name.into())])
+            };
+            record(
+                c,
+                user,
+                table,
+                Some(&id),
+                fields,
+                &vec![None; fields.len()],
+                &news,
+            )
+            .await?;
+            continue;
+        }
+        let Some(o) = old.iter().find(|o| o.0 == r.id) else {
+            return Err(sqlx::Error::RowNotFound);
+        };
+        if o.1 != name {
+            sqlx::query("update department set name = $2 where id = $1::uuid")
+                .bind(&o.0)
+                .bind(name)
+                .execute(&mut *c)
+                .await?;
+            record(
+                c,
+                user,
+                table,
+                Some(&o.0),
+                &["name"],
+                &[Some(o.1.clone())],
+                &[Some(name.into())],
+            )
+            .await?;
+        }
     }
     Ok(Ok(()))
 }
