@@ -95,3 +95,60 @@ It carries job #1 and the core promise of one trusted record, and it holds the h
 **Must have:** records (personal, job, pay, emergency, documents) · full audit trail · 3 roles · employee light self-service with HR approval · leave (configurable types, allowance, carry-over, holidays, approvals, balances) · payroll CSV export with mappable columns · CSV import with row errors · self-serve setup and invites (copy link) · in-app notifications · offboarding with retention · privacy baseline (masking, reveal logging, access log, data download) · multi-tenant model.
 **Should have:** team leave calendar · document expiry reminders.
 **Won't have (do not design):** payroll calculation or payslips · time tracking · performance reviews, goals, training · recruiting, benefits · native apps · email, calendar sync, SSO or any integration · multiple languages · country-specific rules · org chart · HR reports.
+
+---
+
+# Public homepage (added 2026-11-24)
+Self-contained handoff for the homepage UI round. Source: `requirements.md` § Public homepage and `ux-brief.md` § Public homepage. The product screens above are approved and unchanged.
+
+## Product and problem
+HRMS is a responsive web HR system for 10–200 person companies moving off spreadsheets: one trusted employee record, leave, and a month-end payroll CSV. The homepage is a single public page at `/` for signed-out visitors. It is a real product page, and it is itself the portfolio piece.
+
+**Problem:** HR admins at small companies who are evaluating tools need to see quickly and honestly what HRMS does with their people's data, because they're switching away from spreadsheets and the risk they fear most is getting pay or privacy wrong.
+
+## Visitor and context
+An HR admin, office manager or owner, at a desk between other tasks, arriving from a link or a search. Wants to understand it in under a minute, judge whether it's safe, and decide whether to try it. Wary of hidden costs, sales calls and careless handling of salary and ID data.
+
+## Concept: The Record
+The page is one real employee record (approved screen S9, `designs/final/s9-employee-profile.html`), shown large and annotated with three callouts. The headline names the spreadsheet in words; there are no invented "before" images.
+
+## Flows (condensed)
+- **F8 · Evaluate and sign up:** `/` → headline → S9 record with callouts (record → privacy → payroll) → Create account with "Free while in early access" → S1 sign up → S3 setup. Sign in goes to S1 in sign-in mode.
+- **F9 · Wrong door:** an invited employee reads "Invited by your company? Use the link in your invite". A signed-in user at `/` sees S7 Inbox or E1 Employee home, never P1.
+
+## Navigation and screens (journey order)
+Header on P1–P3: wordmark (→ `/`), Sign in, Create account. Footer: Privacy, Terms, Sign in. No other navigation.
+
+| # | Screen | Primary action | Content priority | Type |
+|---|---|---|---|---|
+| P1 | Homepage | Create account (hero and end) | Headline + spreadsheet line + CTA + "Free while in early access" → S9 record, salary/ID masked → callout 1 one record (employees fill in their own details) → callout 2 privacy (masked fields, audit trail, deletion after retention) → callout 3 payroll (S16 export rows, changes marked) → supporting lines (leave, day-one import) → What HRMS isn't → "Invited by your company?" → final CTA → footer | **KEY** |
+| P2 | Privacy policy | Back to homepage | "Draft, not legal advice" banner, what's stored, who sees it, retention and deletion, no tracking | supporting |
+| P3 | Terms | Back to homepage | Draft banner, terms text | supporting |
+
+States: P1 is server-rendered and arrives complete; images reserve space; every screenshot has alt text, and each callout's text stands alone if the image fails.
+
+## Hero screen: P1 Homepage (design first)
+The only key screen. Its centrepiece is S9, so it extends the locked design language rather than inventing one.
+
+## UX principles
+1. **Show the real screen, not a claim.**
+2. **Privacy is visible:** masked values in every screenshot.
+3. **Say what it isn't:** limits stated as plainly as features.
+4. **One way in:** Create account is the only invitation.
+5. **The page is the app's first screen:** same tokens and voice into S1.
+
+## Brand and tone
+- **Personality:** calm, trustworthy, clear, efficient (same as the app).
+- **Must never feel:** generic SaaS (gradients, stock photos of people at laptops, "revolutionise your HR") or pushy (countdowns, pop-ups, chat widgets).
+- **Visual system:** the locked tokens in `designs/tokens.css` and `docs/design-system.md`; a larger, more expressive type scale is allowed for marketing.
+- **Competitors:** BambooHR, Gusto, Rippling. Stand apart: no feature grid, no testimonials, no stock imagery.
+- **Voice:** short, second person, no superlatives or exclamation marks. Placeholder headline for the owner to edit: *"Your people's records, in one place you can trust. Not three spreadsheets and a chat thread."*
+- **Name:** "HRMS" is a placeholder wordmark, kept in one place.
+- **Sample data:** the fictional company and dates of the approved screens (Sat 22 Nov 2025).
+
+## Platform and accessibility
+Desktop first: design at 1440 and 1280, fully responsive down to 375. Server-rendered Leptos route, same CSP (no third-party scripts or fonts beyond what the app loads). WCAG 2.2 AA, `prefers-reduced-motion` respected, readable at 200% zoom. No analytics, tracking or cookie banner.
+
+## Scope guard (homepage)
+**Must have:** P1 with the content above, P2 and P3 as drafts.
+**Won't have (do not design):** pricing section or table, feature grid, testimonials, customer logos or numbers, FAQ, changelog or "what's new", other marketing pages, newsletter or waitlist, chat widget, analytics.

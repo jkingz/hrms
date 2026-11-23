@@ -8,6 +8,18 @@
 - **Approved screens:** `designs/final/` (S3 Setup checklist, S5 CSV import, S7 Inbox, S9 Employee profile, S11 Add employee, S12 Review submission, S13 Offboard, S15 Leave request, S16 Payroll readiness, E1 Employee home, E2 Request leave, E3 My profile). Roll-out screens link `../tokens.css` and the shared `shell.css` (rail, top bar, buttons, chips) in `designs/`. From S6 on, screens also use `queue.css` (split queue) and `nav.js` (injects rail and top bar).
 - **Preview:** if port 4410 is busy, the `designs-2` config serves the same folder on 4411.
 
+## Public homepage (P1–P3), started 2026-11-24
+- **Brief:** `docs/design-brief.md` § Public homepage. Hero: P1 Homepage. Files in `designs/homepage/` (shared `record.css`: a static copy of S9 and S16 with salary masked). Row in `designs/index.html#homepage`.
+- **Current round:** Done 2026-11-24. P1–P3 approved; final copies in `designs/final/p1-homepage.html`, `p2-privacy.html`, `p3-terms.html`.
+
+| Round | Options | Pick | Why |
+|---|---|---|---|
+| 1 · Directions | A · Margin notes, B · Follow along, C · Reveal is logged | C | Visitor tests the privacy promise instead of reading it; answers the pay/privacy fear from phase 1 |
+| 2 · Variations | C1 · Hierarchy, C2 · Signature, C3 · Craft | C3 + C2's manager switch | C3 is the strongest base; the switch proves "managers never see pay" (TRD §3) |
+| 3 · Critique | 7 findings (2 major, 3 minor, 2 polish) | Applied 1–4, 6 | Removed duplicate payroll column; Reveal updates hero and record together; export label shortened; masked export cells say Hidden; breakpoint type fixed. Skipped 5 (Leave/Day one placement, per brief) and 7 (View as label) |
+| 4 · Design system | 5 new patterns | Added marketing type and ink band (§12) | Reused by P2/P3; View as switch, salary card and access log stay homepage-only |
+| 5 · Roll-out | P2 Privacy (draft), P3 Terms (draft) in `designs/homepage/round-5/` | Approved | One version each; text is placeholder, open items marked "to confirm" |
+
 ## Rounds
 | Round | Options | Pick | Why |
 |---|---|---|---|

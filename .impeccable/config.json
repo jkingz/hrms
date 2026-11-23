@@ -155,6 +155,114 @@
         ],
         "createdAt": "2026-11-21T20:00:49.195Z",
         "reason": "agent: copy of round-5/s5-import/a-steps.html; flagged .top is the 52px top bar with centred text"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-3/homepage.html"
+        ],
+        "createdAt": "2026-11-23T19:09:58.546Z",
+        "reason": "agent: same S9 app frame and full-bleed bands as rounds 1-2; children carry the padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-1/a-margin-notes.html"
+        ],
+        "createdAt": "2026-11-23T18:52:22.723Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; their children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-1/b-follow-along.html"
+        ],
+        "createdAt": "2026-11-23T18:52:22.737Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; their children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-1/c-reveal-logged.html"
+        ],
+        "createdAt": "2026-11-23T18:52:22.749Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; their children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-2/c1-hierarchy.html"
+        ],
+        "createdAt": "2026-11-23T19:07:48.197Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-2/c2-signature.html"
+        ],
+        "createdAt": "2026-11-23T19:07:48.217Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-2/c3-craft.html"
+        ],
+        "createdAt": "2026-11-23T19:07:48.235Z",
+        "reason": "agent: wrappers of the approved S9 app frame and full-bleed bands; children carry the padding (checked in 1440 screenshots)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-5/p2-privacy.html"
+        ],
+        "createdAt": "2026-11-23T19:20:17.501Z",
+        "reason": "agent: .top is the ink header band; its 72px header centres the text vertically"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/homepage/round-5/p3-terms.html"
+        ],
+        "createdAt": "2026-11-23T19:20:17.518Z",
+        "reason": "agent: .top is the ink header band; its 72px header centres the text vertically"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/p1-homepage.html"
+        ],
+        "createdAt": "2026-11-23T19:22:37.866Z",
+        "reason": "agent: final copy of designs/homepage round-3/round-5 files already triaged; flagged wrappers are the S9 app frame and ink bands whose children carry the padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/p2-privacy.html"
+        ],
+        "createdAt": "2026-11-23T19:22:37.884Z",
+        "reason": "agent: final copy of designs/homepage round-3/round-5 files already triaged; flagged wrappers are the S9 app frame and ink bands whose children carry the padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "designs/final/p3-terms.html"
+        ],
+        "createdAt": "2026-11-23T19:22:37.898Z",
+        "reason": "agent: final copy of designs/homepage round-3/round-5 files already triaged; flagged wrappers are the S9 app frame and ink bands whose children carry the padding"
       }
     ]
   }

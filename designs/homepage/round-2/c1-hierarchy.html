@@ -1,0 +1,158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homepage — C1 · Hierarchy</title><link rel="stylesheet" href="../../tokens.css"><link rel="stylesheet" href="../record.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans);color:var(--color-ink);-webkit-font-smoothing:antialiased}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+a:focus-visible,button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:12px;background:#fff;padding:8px 12px;border-radius:6px;z-index:9}
+.cta{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:var(--radius-sm);background:var(--color-action);color:#fff;font-weight:500;font-size:16px;text-decoration:none}
+.cta:hover{background:#2349A6}
+.quiet{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:var(--radius-sm);color:var(--color-ink);font-weight:500;font-size:14px;text-decoration:none;border:1px solid var(--color-line);background:var(--color-surface)}
+.quiet:hover{background:var(--color-surface-hover)}
+.word{font-weight:600;font-size:18px;color:var(--color-ink);text-decoration:none;letter-spacing:-.01em}
+
+body{background:var(--color-bg)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 48px}
+.top{background:var(--color-ink);color:#fff}
+header.site{display:flex;align-items:center;gap:20px;height:72px}
+header.site .word{margin-right:auto;color:#fff}header.site .sign{color:#C9D1DE;font-weight:500;text-decoration:none;font-size:15px}
+header.site .quiet{background:transparent;color:#fff;border-color:#3A4558}header.site .quiet:hover{background:#1E2838}
+.hero{display:grid;grid-template-columns:1fr 480px;gap:72px;align-items:center;padding:64px 0 96px}
+h1{font-size:60px;line-height:66px;font-weight:600;letter-spacing:-.028em;margin:0}
+.hero p{font-size:19px;line-height:30px;color:#C9D1DE;margin:24px 0 32px}
+.act{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.act small{font-size:14px;color:var(--color-ink-3)}
+.top .act small{color:#C9D1DE}
+.top .cta{background:#fff;color:var(--color-ink)}.top .cta:hover{background:#E9ECF1}
+.top a:focus-visible,.top button:focus-visible{outline-color:#fff}
+.field{background:var(--color-surface);color:var(--color-ink);border-radius:14px;padding:28px;font-variant-numeric:tabular-nums}
+.field .who{display:flex;gap:12px;align-items:center;font-size:14px;color:var(--color-ink-2)}
+.field .av{width:36px;height:36px;border-radius:10px;background:var(--color-action-tint);display:grid;place-items:center;font-weight:600;color:var(--color-ink);font-size:13px}
+.field .who b{display:block;color:var(--color-ink);font-weight:600}
+.field .lab{margin:28px 0 6px;font-size:14px;color:var(--color-ink-3)}
+.field .val{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:52px}
+.field .amt{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.01em}
+.field .amt.mask{letter-spacing:.12em}
+.field .amt small{font-size:16px;font-weight:500;color:var(--color-ink-2);letter-spacing:0}
+.rvb{font:inherit;font-size:14px;font-weight:500;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:var(--radius-sm);border:1px solid var(--color-action-line);background:var(--color-surface);color:var(--color-action);cursor:pointer}
+.rvb:hover{background:var(--color-action-tint)}
+.field .sub{font-size:13px;color:var(--color-ink-3);margin:6px 0 0}
+.log{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:10px;font-size:13px}
+.logh{font-size:13px;font-weight:500;color:var(--color-ink-3);margin:24px 0 0;padding-top:16px;border-top:1px solid var(--color-line);font-size:13px;font-weight:500;color:var(--color-ink-3);margin:0 0 2px}
+.log li{display:flex;justify-content:space-between;gap:12px}.log li span:last-child{color:var(--color-ink-3);white-space:nowrap}
+.log li.new{color:var(--color-action);font-weight:500}
+@keyframes in{from{background:var(--color-action-tint)}}
+.log li.new{animation:in 1.6s ease-out}
+@media (prefers-reduced-motion:reduce){.log li.new{animation:none}}
+.record{margin-top:-48px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;padding:48px 0 80px}
+.three h2{font-size:22px;line-height:30px;margin:0 0 10px;font-weight:600;letter-spacing:-.01em}
+.three p{font-size:16px;line-height:26px;color:var(--color-ink-2);margin:0}
+.three .n{display:block;font-size:14px;color:var(--color-ink-3);font-weight:500;margin-bottom:14px;padding-top:16px;border-top:2px solid var(--color-ink)}
+.band{background:var(--color-surface);border-top:1px solid var(--color-line);border-bottom:1px solid var(--color-line);padding:80px 0}
+.month{display:grid;grid-template-columns:1fr 1.8fr;gap:56px;align-items:center}
+h2.big{font-size:36px;line-height:44px;letter-spacing:-.02em;margin:0 0 14px;font-weight:600}
+.month p{font-size:17px;line-height:28px;color:var(--color-ink-2);margin:0}
+.also{display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:72px 0;border-bottom:1px solid var(--color-line)}
+.also h3{font-size:18px;margin:0 0 6px;font-weight:600}.also p{margin:0;font-size:16px;line-height:26px;color:var(--color-ink-2)}
+.isnt{padding:80px 0;display:grid;grid-template-columns:1fr 1.8fr;gap:56px}
+.isnt ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
+.isnt li{padding:14px 0;border-top:1px solid var(--color-line);font-size:16px;line-height:25px}
+.end{background:var(--color-ink);color:#fff;padding:88px 0}
+.end .wrap{display:grid;grid-template-columns:1fr auto;gap:40px;align-items:end}
+.end p{color:#C9D1DE;font-size:17px;line-height:28px;margin:0;max-width:36em}
+.end .cta{background:#fff;color:var(--color-ink)}.end small{color:#C9D1DE}
+.end .inv{grid-column:1/-1;border-top:1px solid #2B3547;padding-top:24px;margin-top:16px;font-size:15px}
+footer{background:var(--color-ink);color:#8E99AB;padding:0 0 40px;font-size:14px}
+footer .wrap{display:flex;gap:24px;flex-wrap:wrap}footer a{color:#C9D1DE}footer span{margin-left:auto}
+@media (max-width:1100px){.hero,.month,.isnt{grid-template-columns:1fr;gap:32px}.three{grid-template-columns:1fr;gap:32px}h1{font-size:46px;line-height:52px}.record{margin-top:0;padding-top:32px}}
+@media (max-width:640px){.wrap{padding:0 20px}h1{font-size:36px;line-height:42px}.isnt ul,.also,.end .wrap{grid-template-columns:1fr}.field .amt{font-size:30px}header.site .quiet{display:none}}
+
+
+.hero{padding:40px 0 88px;grid-template-columns:1fr 420px;gap:64px}
+h1{font-size:56px;line-height:62px}
+.hero p{margin:20px 0 28px}
+.top .cta{min-height:52px;padding:0 28px;font-size:17px}
+header.site .quiet{display:none}
+.field{padding:24px}.field .amt{font-size:34px;line-height:42px}
+.record{display:grid;grid-template-columns:1fr 300px;gap:40px;padding-bottom:88px}
+.record .three{grid-template-columns:1fr;gap:28px;padding:64px 0 0;align-content:start}
+.record .three .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--color-ink);color:#fff;font-size:12px;font-weight:600;border:0;padding:0;margin-bottom:10px}
+.record .three h2{font-size:18px;line-height:26px;margin-bottom:6px}.record .three p{font-size:15px;line-height:24px}
+@media (max-width:1100px){.record{grid-template-columns:1fr}.record .three{padding-top:0}}
+.record .app .diff{grid-template-columns:104px 1fr}.record .app .diff .a{grid-column:2}
+</style></head><body><a class="skip" href="#main">Skip to content</a>
+
+<div class="top"><div class="wrap">
+<header class="site"><a class="word" href="#">HRMS</a><a class="sign" href="#">Sign in</a><a class="quiet" href="#">Create account</a></header>
+<main id="main"><div class="hero"><div><h1>Your people’s records, in one place you can trust.</h1><p>Not three spreadsheets and a chat thread. HRMS keeps each person’s job, pay and documents in one record, and turns the month’s changes into your payroll export.</p><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div></div>
+<div class="field" aria-labelledby="flab">
+ <div class="who"><span class="av" aria-hidden="true">MO</span><span><b>Marisol Ortega</b>Operations Coordinator · sample record</span></div>
+ <p class="lab" id="flab">Salary</p>
+ <div class="val"><span class="amt mask" id="amt" role="img" aria-label="Hidden">USD ••••••</span><button class="rvb" id="rv" type="button" aria-controls="amt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Reveal</span></button></div>
+ <p class="sub">From 1 Dec 2025. Managers never see this field.</p>
+ <h2 class="logh">Access log</h2><ul class="log" id="log" aria-live="polite">
+  <li><span>Tax ID revealed by Jordan Lee</span><span>5 Nov</span></li>
+  </ul>
+</div></div>
+</div></div>
+<div class="wrap">
+<div class="record"><div class="app" role="img" aria-label="The employee record for Marisol Ortega, an Operations Coordinator at the sample company Brightwell. Her job details are shown, while her salary, bank account and tax ID are hidden behind Reveal buttons. A phone number she changed waits for HR to approve, and a list of recent changes shows who changed what and when.">
+ <div class="rail" aria-hidden="true"><i>B</i><b></b><b class="on"></b><b></b><b></b><b></b></div>
+ <div aria-hidden="true">
+  <div class="top">People /<strong>Marisol Ortega</strong></div>
+  <div class="who">
+   <div class="id"><div class="av">MO</div><div><div class="nm">Marisol Ortega <span class="chip ok">Active</span></div><p>Operations Coordinator · Operations · Reports to Daniel Kim · Since 14 Mar 2022</p></div></div>
+   <div class="tabs"><span>Overview</span><span>Job</span><span>Pay</span><span>Personal</span><span>Bank and ID</span><span>Documents</span><span>History</span></div>
+  </div>
+  <div class="body">
+   <div class="sheet">
+    <div class="grp" data-part="record"><div class="gh"><div class="gt">Job</div></div>
+     <div class="f"><span class="k">Job title</span><span class="v">Operations Coordinator<span class="t">Since 1 Jun 2025</span></span></div>
+     <div class="f"><span class="k">Manager</span><span class="v">Daniel Kim</span></div>
+    </div>
+    <div class="grp" data-part="payroll"><div class="gh"><div class="gt">Pay</div><span class="m">Updated 18 Nov</span></div>
+     <div class="f"><span class="k">Salary<span class="dot"></span></span><span class="v"><span class="mask">USD ••••••</span><span class="rv"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Reveal</span><span class="t">New amount from 1 Dec 2025, in the December export</span></span></div>
+    </div>
+    <div class="grp" data-part="record"><div class="gh"><div class="gt">Personal</div><span class="m warn">1 change to review</span></div>
+     <div class="diff"><span class="k">Mobile phone</span><span><s>+1 415 555 0182</s> → <b>+1 415 555 0247</b><span class="t">Marisol changed this on her phone, 20 Nov</span></span><span class="a"><span class="b">Decline</span><span class="b pri">Approve</span></span></div>
+    </div>
+    <div class="grp" data-part="privacy"><div class="gh"><div class="gt">Bank and ID</div><span class="m">Hidden until revealed. Each reveal is logged</span></div>
+     <div class="f"><span class="k">Bank account</span><span class="v"><span class="mask">•••• 4412</span><span class="rv"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Reveal</span></span></div>
+     <div class="f"><span class="k">Tax ID</span><span class="v"><span class="mask">•••-••-7730</span><span class="rv"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Reveal</span></span></div>
+    </div>
+   </div>
+   <div>
+    <div class="card" data-part="privacy"><div class="ct">Recent changes</div><ul class="hist">
+     <li>Salary changed, from 1 Dec<small>Jordan Lee, 18 Nov</small></li>
+     <li>Home address approved<small>Marisol, 6 Nov. Approved by Jordan Lee</small></li>
+     <li>Tax ID revealed<small>Jordan Lee, 5 Nov</small></li>
+     <li>Imported from spreadsheet<small>Jordan Lee, 2 Nov</small></li></ul></div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="three">
+ <div><span class="n">1</span><h2>One record for each person</h2><p>Job, pay, personal details, emergency contacts and documents, each with the date it takes effect. Employees update their own details from their phone, and you approve them.</p></div>
+ <div><span class="n">2</span><h2>Salary and ID stay hidden until you need them</h2><p>Bank and ID numbers are masked, and every reveal is logged. Managers never see pay. Each change keeps who made it and when, and a leaver’s record is deleted once the retention period ends.</p></div>
+ <div><span class="n">3</span><h2>Month-end without the chase</h2><p>Every change is saved with the date it starts, so it lands in the right month’s export on its own.</p></div>
+</div></div></div>
+<div class="band"><div class="wrap month"><div><h2 class="big">Month-end without the chase</h2><p>The payroll export lists what changed since last month: raises, new hires, leavers and unpaid leave, with missing details flagged. Check it, then download a CSV with the columns your payroll provider expects.</p></div><table class="rows"><caption class="sr">Sample rows from the November payroll export, compared with October. Salaries are hidden.</caption>
+<thead><tr><th scope="col">Person</th><th scope="col">Salary, monthly</th><th scope="col">Bank account</th><th scope="col">Status</th><th scope="col">Unpaid days</th></tr></thead><tbody>
+<tr><td><b>Ana Petrova</b><small>Support Specialist</small><span class="tag">New hire</span></td><td class="chg"><s>—</s><span class="mask">•,•••.••</span></td><td class="miss">Missing</td><td class="chg"><s>—</s>New hire</td><td>0</td></tr>
+<tr><td><b>Ben Hart</b><small>Driver</small><span class="tag">Leaver</span></td><td><span class="mask">•,•••.••</span></td><td>•••• 2087</td><td class="chg"><s>Active</s><b>Leaving 28 Nov</b></td><td>0</td></tr>
+<tr><td><b>Daniel Kim</b><small>Head of Operations</small><span class="tag">Pay change</span></td><td class="chg"><s>•,•••.••</s><span class="mask">•,•••.••</span></td><td>•••• 3310</td><td>Active</td><td>0</td></tr>
+<tr><td><b>Tom Becker</b><small>Operations Analyst</small><span class="tag">Unpaid leave</span></td><td><span class="mask">•,•••.••</span></td><td>•••• 1094</td><td>Active</td><td class="chg"><s>0</s><b>2</b></td></tr>
+</tbody></table></div></div>
+<div class="wrap"><div class="also"><div><h3>Leave</h3><p>Requests, approvals and balances, with your holidays and carry-over rules.</p></div><div><h3>Day one</h3><p>Import your spreadsheet. Rows with problems are listed so you can fix them; the rest go straight in.</p></div></div>
+<div class="isnt"><h2 class="big">What HRMS isn’t</h2><ul><li>It doesn’t calculate pay or make payslips. Your payroll provider still does that.</li><li>No time tracking or timesheets.</li><li>No performance reviews, recruiting or benefits.</li><li>No integrations: no email, calendar sync or single sign-on. Data leaves as CSV.</li><li>No app to install. Employees use it in their phone’s browser.</li><li>English only, with your company’s date and money formats.</li></ul></div></div>
+<div class="end"><div class="wrap"><div><h2 class="big">Start with your own company’s records.</h2><p>Create an account, then a short checklist walks you through your company, leave rules and the spreadsheet import.</p></div><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div><p class="inv">Invited by your company? Use the link in your invite. You don’t need an account of your own.</p></div></div>
+</main>
+<footer><div class="wrap"><strong style="color:#fff">HRMS</strong><a href="#">Privacy (draft)</a><a href="#">Terms (draft)</a><a href="#">Sign in</a><span>No analytics and no tracking cookies on this site.</span></div></footer>
+<script>
+const rv=document.getElementById('rv'),amt=document.getElementById('amt'),log=document.getElementById('log');let open=false;
+rv.addEventListener('click',()=>{open=!open;
+ amt.classList.toggle('mask',!open);amt.innerHTML=open?'USD 4,850.00 <small>per month</small>':'USD ••••••';amt.setAttribute('aria-label',open?'USD 4,850.00 per month':'Hidden');
+ rv.querySelector('span').textContent=open?'Hide':'Reveal';
+ if(open){const li=document.createElement('li');li.className='new';li.innerHTML='<span>Salary revealed by you</span><span>Just now</span>';log.prepend(li)}});
+</script>
+</body></html>

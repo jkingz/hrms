@@ -180,3 +180,9 @@ Field inspector, pending diff, conflict callout, Reveal, completeness meter, rec
 - **Danger button (from S13):** filled danger colour, only inside a confirmation dialog for something hard to undo ("Offboard Lina").
 - **Employee phone shell (from E1):** `designs/phone.css`. Bottom tab bar Home · Leave · Profile · Notifications, 56px tall; tasks use the pending callout with a full-width 44px button; one filled button per region.
 - **Changes tray (from E3):** on phone, edits to your own details collect in an ink tray above the tab bar ("2 changes to send") and go to HR as one submission. Changed fields show action-tint and "Changed, not sent yet". Pending fields show a neutral "With HR" chip; things the employee must do show a pending "To do" chip.
+
+## 12. Public pages (from P1 Homepage)
+Signed-out pages (homepage, Privacy, Terms) use the same tokens and components, plus two patterns. Reference: `designs/homepage/round-3/homepage.html`.
+- **Marketing type:** page headline 64/68px weight 600, letter-spacing −0.032em, `text-wrap: balance`; 46/52 under 1100px, 34/40 under 640px. Section headings 36/44 weight 600. Body 17–19px at line-height 1.6. App screens keep §2.
+- **Ink band:** full-width `--color-ink` background for the opening and the closing call to action only. Text on it is white, secondary text `#C9D1DE`; the primary button turns white with ink text, and focus rings turn white. One ink band per end of the page, never mid-page.
+Homepage-only, not for reuse: the "View as" HR admin / Manager switch, the large revealable salary card and its access log.
