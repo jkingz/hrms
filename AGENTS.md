@@ -26,7 +26,10 @@ Coding mode: Ponytail (full), the smallest complete change; known limits get a `
 | Build | `/implement`, or `/tdd` for risky logic (leave counting, balances, permissions, CSV) |
 | Bug | `/diagnosing-bugs` |
 | Review | `/code-review` (vs TRD and plan), `/ponytail-review` (bloat, safety) |
+| Branch, commit, push, PR, merge | `/git-workflow` |
 | PR body | `/pr` |
+| Watch a PR to ready | `/babysitting-a-pr` |
+| Post on a PR or issue | `/leaving-pr-comment` |
 | Design (resume) | `/uxui-workflow` |
 
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
