@@ -27,6 +27,7 @@ Sources:
 | Screens | Status |
 |---|---|
 | S3, S5, S7, S9, S11, S12, S13, S15, S16, E1, E2, E3 | Final designs in `designs/final/` |
+| P1, P2, P3 (public homepage, privacy, terms) | Final designs in `designs/final/p1-homepage.html`, `p2-privacy.html`, `p3-terms.html` |
 | S1, S2, S4, S6, S8, S14, S17–S20, E4–E6 | Not designed yet. Build them from design-system.md patterns, or design each one-version screen just before its milestone (ui-progress Round 5). |
 
 ---
@@ -69,6 +70,18 @@ Sources:
 - Formatting helpers for dates, numbers and money in the company's format, used everywhere from now on.
 
 **Done when:** a new company can complete the first three checklist steps, and changes appear in history.
+
+## M2b · Public pages
+
+Runs after M2, alongside M3. Numbered M2b so M3–M8 keep their numbers.
+
+**Screens:** P1 (homepage), P2 (privacy, draft), P3 (terms, draft). Patterns in design-system.md §12.
+
+- P1 replaces the signed-out page: server-rendered and complete without JavaScript; the Reveal demo and the "View as" switch are added when JavaScript runs. Sample data only, never a real company's.
+- P2 and P3 as drafts, with the draft banner and every unknown marked "to confirm"; shared public header and footer.
+- The "to confirm" items (hosting region, responsible company and contact, backup retention, deletion after closing, liability, governing law) are the owner's to settle. They block removing the draft banner, not shipping the pages.
+
+**Done when:** a signed-out visitor to the staging URL sees P1, can reach P2, P3, sign-in and sign-up from it, and every page works with JavaScript off.
 
 ## M3 · Employee records (hero)
 
@@ -165,6 +178,8 @@ Not needed for internal use, but needed before the first paying client (§17).
 M0 → M1 → M2 → M3 → M4 → M5 → M6 → M7 → M8
                  │         └──────┘ payroll needs unpaid leave
                  └─ everything after needs the employee record
+
+M2 → M2b public pages (alongside M3 onward)
 ```
 
 Some work can run alongside the main line:

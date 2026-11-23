@@ -12,8 +12,8 @@ use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
-    StaticSegment,
-    components::{A, Route, Router, Routes},
+    NavigateOptions, StaticSegment,
+    components::{A, Redirect, Route, Router, Routes},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -861,9 +861,21 @@ fn AuthCard(
     children: Children,
     switch: AnyView,
 ) -> impl IntoView {
+    // Someone already signed in (Back after signing in, an old tab) goes home, and the form page
+    // leaves the history. Blocking, so the server can redirect before it sends the page.
+    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let home = NavigateOptions {
+        replace: true,
+        ..Default::default()
+    };
     view! {
         <Title text=format!("{title} — HRMS")/>
-        <main>
+        <Suspense fallback=|| ()>
+            {move || { let home = home.clone(); Suspend::new(async move {
+                matches!(me.await, Ok(Some(_))).then(|| view! { <Redirect path="/" options=home/> })
+            })}}
+        </Suspense>
+        <main hidden=move || !matches!(me.get(), Some(Ok(None) | Err(_)))>
         <div class="flex items-center gap-2.5 px-8 py-5 font-semibold text-ink">
             <span class="logo !m-0" aria-hidden="true">"H"</span>
             "HRMS"

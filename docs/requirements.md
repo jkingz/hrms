@@ -81,6 +81,8 @@ Approvals: leave goes employee → manager, and HR can override. Employee profil
 - Privacy baseline: strict role-based access, masked sensitive fields, logging of sensitive-data views, employee data download
 - Multi-tenant data model (launches with one company)
 
+- Public homepage at `/` (see [Public homepage](#public-homepage))
+
 ### Should have
 - Team leave calendar
 - Document expiry reminders (visas, contracts)
@@ -139,6 +141,47 @@ Approvals: leave goes employee → manager, and HR can override. Employee profil
 - **Formats:** English only. Date, currency and number formats are set per company.
 - **Permissions:** managers never see salary. Sensitive fields are masked until revealed.
 
+## Public homepage
+Added 2026-11-24, after the product screens were approved. A single public page at `/` for signed-out visitors.
+
+### Problem statement
+HR admins at small companies who are evaluating tools need to see quickly and honestly what HRMS does with their people's data, because they're switching away from spreadsheets and the risk they fear most is getting pay or privacy wrong.
+
+### Primary visitor snapshot
+An HR admin, office manager or owner at a 10–200 person company, at a desk and often between other tasks, who arrived from a link or a search.
+- **Jobs:** understand what it does in under a minute, judge whether it's safe, decide whether to try it.
+- **Worries:** another tool that's hard to move into, sensitive data handled carelessly, hidden costs, being pushed into a sales call.
+
+### Key scenarios
+1. **The skim:** an admin opens the page from a link and sees the record, payroll and privacy story in real screens. They click Create account and land in S1.
+2. **The sceptic:** an admin worried about salary and ID data scrolls to the privacy part, sees the masked fields and the audit trail, and reads what HRMS isn't. They decide it's honest.
+3. **The cost check:** the admin wonders what it costs, sees "Free while in early access" beside the button, and signs up without having to look for a pricing page.
+4. **The wrong door:** an invited employee arrives from a search, reads "Invited by your company? Use the link in your invite", and doesn't create a second company.
+5. **The returning user:** a signed-in user opens `/` and sees S7 Inbox or E1 Employee home, as today.
+
+### How might we
+1. …show the product's value through its real screens rather than claims?
+2. …make privacy something visitors see working, not something they're promised?
+3. …be honest about the product's early stage and what it doesn't do, and turn that into trust?
+4. …make the page feel like the first screen of the app, so signing up feels like stepping inside?
+
+### Requirements
+- **Audience:** HR admins evaluating the product. The page is a real product page, and it is itself the portfolio piece: nothing on it addresses reviewers.
+- **Primary action:** Create account (leads to S1). A secondary Sign in link. Beside the button, a small note: "Free while in early access". No pricing section.
+- **Messages (ranked):** 1. One trusted record instead of spreadsheets. 2. Month-end payroll export without the chase. 3. Privacy: masked salary and ID data, an audit trail, deletion after retention. Employee self-service, leave and the day-one import appear only as short supporting lines.
+- **Honesty:** claims cover only what the product does. No customer logos, numbers, quotes or testimonials until real ones exist. A short "What HRMS isn't" list (no payroll calculation, no time tracking, and so on; see Won't have).
+- **Visuals:** real screens from `designs/final/` with the fictional sample company and dates (Sat 22 Nov 2025). Salary and ID values are masked, as in the app.
+- **Scope:** one page, plus footer links to a privacy policy and terms. No other marketing pages, changelog, FAQ page or "what's new" section.
+- **Tone:** the app's personality (calm, trustworthy, clear, efficient). It must never feel like generic SaaS (gradients, stock photos, "revolutionise your HR") or pushy (countdowns, pop-ups, chat widgets).
+- **Visual system:** the locked tokens (`designs/tokens.css`), with a larger, more expressive type scale allowed for marketing. Distinct from BambooHR, Gusto and Rippling.
+- **Name:** "HRMS" as a placeholder wordmark, kept in one place so it is easy to rename.
+- **Platform:** desktop first, fully responsive. Served by the Leptos app as a server-rendered `/` route, under the same CSP.
+- **States:** `/` already shows a signed-in user their home (S7 or E1) and signed-out visitors a stub with Sign in and Create account links (`app/src/lib.rs` `HomePage`). The homepage replaces that stub; signed-in users are unchanged. Invited employees see a quiet line: "Invited by your company? Use the link in your invite".
+- **Privacy:** no analytics, tracking or cookie banner.
+- **Accessibility:** WCAG 2.2 AA, reduced motion respected, readable at 200% zoom.
+- **Success:** not measured for now.
+- **Copy:** drafted by the designer from this document, then edited by the owner.
+
 ## Assumptions (signed off)
 - A1: The internal team is small (about 5–20 people, 1–3 managers). The design must still work for 200.
 - A2: Empty states explain what goes there and give the next action.
@@ -150,6 +193,7 @@ Approvals: leave goes employee → manager, and HR can override. Employee profil
 
 ## Open questions
 - Exact internal team size (assumed in A1).
+- Privacy policy and terms text for the public homepage: who writes and reviews it before outside companies sign up. Until then, placeholder pages marked "Draft, not legal advice".
 - Country of the first paying client, which will bring local leave, tax and payroll requirements.
 
 ## Decision log
@@ -183,3 +227,8 @@ Approvals: leave goes employee → manager, and HR can override. Employee profil
 | Language | English + per-company formats / multi / fixed | English, per-company formats | Generic without translation cost |
 | Business model | Per-employee / flat / one-off / later | Per-employee monthly | Standard for small-business HR |
 | Should-haves | Org chart / expiry reminders / leave calendar / reports | Leave calendar, expiry reminders | Cheap and remove real pain |
+| Homepage audience | HR admins / portfolio reviewers / both | HR admins | Same story as the product; the page is the portfolio piece |
+| Homepage action | Create account / demo / waitlist / none | Create account, with "Free while in early access" | Self-serve setup already exists; answers cost without a pricing page |
+| Homepage proof | Product facts only / internal case study / placeholders | Product facts only | Invented social proof breaks a calm, trustworthy brand |
+| Homepage visuals | Real screens / illustrations / words | Real screens, masked data | Honest, and shows the privacy promise in action |
+| Homepage hosting | Leptos route / static site / later | `/` in the Leptos app | No second stack; same CSP and tokens |

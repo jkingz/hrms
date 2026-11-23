@@ -379,3 +379,74 @@ The alternative is **S7 · Inbox**: it's home and the hybrid's distinctive idea,
 
 ### Voice and tone
 Calm, plain and specific. Use second person ("You're up to date"). Give exact dates, amounts and counts ("2 people are missing bank details", not "Some issues found"). Avoid HR jargon and exclamation marks. Errors say what happened and what to do next, and never blame the user.
+
+## Public homepage (added 2026-11-24)
+From `requirements.md` § Public homepage. Screens P1–P3, flows F8–F9.
+
+### Concepts considered
+| Concept | Idea | Outcome |
+|---|---|---|
+| A · The Month | Follow one month of HR day by day: import, raise, leave, export | Rejected: the long scroll flattens the ranked messages and buries payroll; most sections to build |
+| B · The Record | The page is one real employee record (S9), annotated with three callouts | **Chosen** |
+| C · Sheets → HRMS | Before/after pairs against the visitor's spreadsheet | Rejected: the "before" images would be invented, which breaks honest proof, and the pain framing drifts pushy. Its spreadsheet line is kept in words |
+
+**Chosen: B + C's line.** The headline names the spreadsheet in words; the real S9 record carries the three messages (record, privacy, payroll).
+
+### Journey map (visitor)
+| Stage | Goal | Actions | Thinks / feels | Pain | Opportunity |
+|---|---|---|---|---|---|
+| Arrive | "What is this?" | Reads headline | Wary: "another HR tool" | Generic SaaS fog | A spreadsheet line they recognise, plus the real record |
+| Inspect | "Would I trust it?" | Scans record and callouts | Curious, then relieved | Can't tell if it's real | Real screen, salary masked in the picture |
+| Doubt | "What's the catch?" | Looks for price and limits | Sceptical | Hidden costs, sales calls | "Free while in early access", What HRMS isn't |
+| Decide | "Try it" | Create account | Low commitment | Long forms | S1 is short; setup comes later in S3 |
+| Return | Get to work | Opens `/` | — | A landing page in the way | Signed in → S7 or E1, as today |
+
+### F8 · Evaluate and sign up [Homepage scenarios 1–3]
+1. Open `/` signed out.
+2. Headline: one record instead of spreadsheets.
+3. S9 record, callout 1 (one trusted record).
+4. Callout 2: salary masked, every change logged.
+5. Callout 3: changes flow into the month-end export (S16 rows).
+6. Create account, with "Free while in early access" beside it.
+7. S1 sign up → S3 setup.
+- **Alternatives:** Create account straight from the hero at step 2; scroll to What HRMS isn't, then the final Create account; open Privacy (P2) and return; existing users take Sign in → S1 in sign-in mode.
+- **Failure:** screenshots don't load → each has alt text saying what it shows, and the callout text stands alone. No JavaScript → the page is server-rendered and every link works.
+
+### F9 · Wrong door [Homepage scenarios 4–5]
+- Invited employee: the line "Invited by your company? Use the link in your invite" tells them not to sign up. If they sign up anyway, S1's existing behaviour applies (out of scope).
+- Signed-in user at `/`: sees S7 or E1 directly, as today.
+
+### Information architecture
+- `/`: signed out → **P1**; signed in → S7 or E1 (unchanged).
+- Global header (P1–P3): wordmark (→ `/`), Sign in, Create account.
+- Footer: Privacy (P2), Terms (P3), Sign in.
+- No other navigation. P1 is one scroll, short enough to need no in-page menu.
+
+### Screen inventory
+**P1 · Homepage** · KEY
+- Purpose: understand, trust, sign up (F8).
+- Primary: Create account (hero and end). Secondary: Sign in, Privacy.
+- Content, in priority order: 1. headline with the spreadsheet line, Create account and "Free while in early access"; 2. the S9 record, large, salary and ID masked; 3. callout 1, the record: one place per person, employees fill in their own details from their phone; 4. callout 2, privacy: masked fields, audit trail, deletion after retention; 5. callout 3, payroll: S16 export rows with changes marked; 6. supporting lines: leave requests and approvals, day-one spreadsheet import; 7. What HRMS isn't; 8. "Invited by your company?" line; 9. final Create account; 10. footer.
+- States: server-rendered, so it arrives complete; images reserve their space (no layout shift). Image failure → alt text and callout carry the point. No empty or success state. First-time and returning visitors see the same page; signed-in users never see it.
+- Obvious at a glance: a real product, careful with salary data, free to try.
+
+**P2 · Privacy policy** · supporting
+- Primary: back to the homepage. Content: "Draft, not legal advice" banner, what's stored, who sees it, retention and deletion, no tracking. State: draft until reviewed (open question in requirements).
+
+**P3 · Terms** · supporting
+- Same as P2, also marked draft.
+
+### Requirement trace
+Every homepage requirement maps to P1–P3 or F8–F9; none is unserved. Deliberately absent: feature grid, testimonials, pricing table (out of scope).
+
+### Hero screen
+**P1.** It's the only key screen, and its centrepiece is S9, which already set the design language, so P1 extends that language rather than inventing one.
+
+### UX principles (homepage)
+1. **Show the real screen, not a claim.** Every message points at something you can see in the app.
+2. **Privacy is visible.** Masked values appear in every screenshot.
+3. **Say what it isn't.** Limits are stated as plainly as features.
+4. **One way in.** The only invitation is Create account; no secondary sales paths.
+5. **The page is the app's first screen.** Same tokens and voice, so stepping into S1 feels continuous.
+
+**Voice:** the app's voice (above). Short, second person, no superlatives, no exclamation marks, no "revolutionise". Placeholder headline for the owner to edit: *"Your people's records, in one place you can trust. Not three spreadsheets and a chat thread."*

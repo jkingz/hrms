@@ -1,0 +1,64 @@
+/* The S9 record and S16 rows as they appear on the homepage: a trimmed, static copy of the approved screens.
+   shortcut: hand-copied from designs/final/s9 and s16, so they can drift; production uses screenshots of the real app. */
+.app{display:grid;grid-template-columns:var(--size-rail) 1fr;background:var(--color-bg);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden;font-size:var(--text-md);line-height:var(--leading-md);color:var(--color-ink);font-variant-numeric:tabular-nums;text-align:left}
+.app .rail{background:var(--color-rail);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0}
+.app .rail i{width:32px;height:32px;border-radius:8px;background:var(--color-action);color:#fff;font:600 13px/32px var(--font-sans);text-align:center;font-style:normal;margin-bottom:10px}
+.app .rail b{width:40px;height:34px;border-radius:8px;display:block;position:relative}
+.app .rail b::after{content:"";position:absolute;inset:9px 12px;border:1.7px solid var(--color-rail-ink);border-radius:4px;opacity:.8}
+.app .rail b.on{background:var(--color-rail-active)}
+.app .top{height:44px;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid var(--color-line);background:var(--color-surface);font-size:var(--text-sm);color:var(--color-ink-3)}
+.app .top strong{color:var(--color-ink);font-weight:500;margin-left:4px}
+.app .who{background:var(--color-surface);padding:16px 20px 0;border-bottom:1px solid var(--color-line)}
+.app .id{display:flex;gap:14px;align-items:center}
+.app .av{width:44px;height:44px;border-radius:var(--radius-lg);background:var(--color-action-tint);color:var(--color-ink);display:grid;place-items:center;font-weight:600;flex-shrink:0}
+.app .id .nm{margin:0;font-size:20px;line-height:26px;font-weight:600;display:flex;gap:8px;align-items:center}
+.app .id p{margin:2px 0 0;font-size:var(--text-sm);color:var(--color-ink-2)}
+.app .tabs{display:flex;gap:18px;margin-top:14px;font-size:var(--text-sm);color:var(--color-ink-3);font-weight:500}
+.app .tabs span{padding-bottom:10px;border-bottom:2px solid transparent}
+.app .tabs span:first-child{color:var(--color-ink);border-color:var(--color-ink)}
+.app .body{display:grid;grid-template-columns:1fr 240px;gap:16px;padding:16px}
+.app .sheet,.app .card{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
+.app .grp{padding:0 16px 6px;transition:box-shadow .3s,background .3s}
+.app .grp + .grp{border-top:1px solid var(--color-line)}
+.app .gh{display:flex;align-items:center;gap:10px;height:46px}
+.app .gh .gt{margin:0;font-size:15px;font-weight:600}
+.app .gh .m{font-size:12px;color:var(--color-ink-3)}
+.app .gh .m.warn{color:var(--color-pending);font-weight:500}
+.app .f{display:grid;grid-template-columns:104px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--color-line-2);font-size:13px}
+.app .f .k{color:var(--color-ink-3)}
+.app .f .v{font-weight:500}
+.app .f .t{display:block;font-size:12px;line-height:16px;color:var(--color-ink-3);font-weight:400}
+.app .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--color-action);margin-left:6px;vertical-align:2px}
+.app .mask{letter-spacing:.18em;font-weight:500}
+.app .rv{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;margin-left:8px;border:1px solid var(--color-action-line);border-radius:var(--radius-sm);color:var(--color-action);font-size:12px;font-weight:500;vertical-align:1px}
+.app .diff{display:grid;grid-template-columns:104px 1fr auto;gap:8px;align-items:center;margin:4px -8px 6px;padding:8px;background:var(--color-pending-tint);border:1px solid var(--color-pending-line);border-radius:var(--radius-md);font-size:13px}
+.app .diff .k{color:var(--color-pending);font-weight:600}
+.app .diff s{color:var(--color-ink-3)}
+.app .diff .t{display:block;font-size:12px;color:var(--color-pending)}
+.app .diff .a{display:flex;gap:6px}
+.app .b{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--color-line);border-radius:var(--radius-sm);background:var(--color-surface);font-size:12px;font-weight:500}
+.app .b.pri{background:var(--color-action);border-color:var(--color-action);color:#fff}
+.app .card{padding:14px;font-size:13px}
+.app .card + .card{margin-top:12px}
+.app .card .ct{margin:0 0 10px;font-size:13px;font-weight:500;color:var(--color-ink-3)}
+.app .hist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.app .hist li{padding-left:18px;position:relative}
+.app .hist li::before{content:"";position:absolute;left:0;top:5px;width:8px;height:8px;border-radius:50%;border:2px solid var(--color-action)}
+.app .hist small{display:block;font-size:12px;color:var(--color-ink-3)}
+.app .chip{font-size:12px}
+/* S16 rows */
+.rows{width:100%;border-collapse:collapse;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden;font-size:13px;font-variant-numeric:tabular-nums;text-align:left;color:var(--color-ink)}
+.rows th{font-weight:500;color:var(--color-ink-2);padding:10px 12px;border-bottom:1px solid var(--color-line)}
+.rows td{padding:10px 12px;border-top:1px solid var(--color-line-2);vertical-align:top}
+.rows td small{display:block;color:var(--color-ink-3);font-size:12px}
+.rows td.chg{background:var(--color-action-tint)}
+.rows td.miss{background:var(--color-pending-tint);color:var(--color-pending);font-weight:600}
+.rows s{display:block;color:var(--color-ink-3);font-size:12px}
+.rows b{font-weight:600}
+.rows .tag{display:inline-block;margin-top:4px;padding:2px 6px;border-radius:var(--radius-sm);background:var(--color-surface-muted);color:var(--color-ink-2);font-size:12px;font-weight:500}
+@media (prefers-reduced-motion:reduce){.app .grp{transition:none}}
+@media (max-width:900px){.app .body{grid-template-columns:1fr}}
+@media (max-width:640px){.app{grid-template-columns:1fr}.app .rail,.app .tabs{display:none}.app .f,.app .diff{grid-template-columns:1fr}.app .id p{font-size:12px}.rows th:nth-child(3),.rows td:nth-child(3),.rows th:nth-child(5),.rows td:nth-child(5){display:none}}
+.app .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;font-weight:500;border-radius:var(--radius-sm);padding:3px 8px}
+.app .chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.app .chip.ok{background:var(--color-ok-tint);color:var(--color-ok)}

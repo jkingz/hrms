@@ -28,6 +28,29 @@ test("signing up lands signed in, on a page naming the Company", async ({ page, 
   expect(session).toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax", path: "/" });
 });
 
+test("once signed in, Back and the sign-in pages lead home, not to a form", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-back`;
+  const company = `Backwell ${id}`;
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await fill(page, `back-${id}@e2e.test`, "harbour-lamp-41", company);
+  const home = page.getByRole("heading", { level: 1 });
+  await expect(home).toHaveText(`Set up ${company}`);
+
+  // Back walks over /sign-up, then /sign-in, each of which sends a signed-in User home
+  for (let i = 0; i < 2; i++) {
+    await page.goBack();
+    await expect(page).toHaveURL("/");
+    await expect(home).toHaveText(`Set up ${company}`);
+  }
+  // and a fresh load of either form page is redirected by the server
+  for (const form of ["/sign-up", "/sign-in"]) {
+    await page.goto(form);
+    await expect(page).toHaveURL("/");
+    await expect(page.getByLabel("Work email")).toHaveCount(0);
+  }
+});
+
 test("a short password is refused with a clear message", async ({ page }) => {
   await page.goto("/sign-up");
   await fill(page, "short@e2e.test", "too-short", "Brightwell");
