@@ -574,7 +574,7 @@ pub async fn save_named(
 
 /// Every Company-level Field history row, newest first, in one query (TRD §13).
 // shortcut: no paging, fine while a Company's settings history is short; page it if it grows
-// shortcut: the day is UTC's, as no Company time zone exists yet; use it once one does
+// shortcut: the day is UTC's, as no Company time zone exists yet; use it once #56 adds one
 pub async fn history(c: &mut PgConnection) -> sqlx::Result<Vec<Change>> {
     type Row = (
         String,
