@@ -61,3 +61,34 @@ test("sign up, sign out, then sign back in", async ({ page, context }, info) => 
   await signIn(email, "harbour-lamp-41");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(company);
 });
+
+test.describe("login throttling", () => {
+  // its own address, so these failures don't count against the rest of the suite's
+  test.use({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${1 + Math.floor(Math.random() * 254)}` } });
+
+  test("after 5 wrong passwords, even the right one is refused for a while", async ({ page }, info) => {
+    const id = `${Date.now()}-${info.project.name}-lockout`;
+    const email = `jordan-${id}@e2e.test`;
+    await page.goto("/sign-up");
+    await fill(page, email, "harbour-lamp-41", `Brightwell ${id}`);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+
+    // one attempt at a time: wait for each answer before the next
+    const signIn = async (p: string) => {
+      await page.getByLabel("Work email").fill(email);
+      await page.getByLabel("Password", { exact: true }).fill(p);
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes("/api/sign_in")),
+        page.getByRole("button", { name: "Sign in" }).click(),
+      ]);
+      return answer.ok();
+    };
+    for (let i = 0; i < 5; i++) expect(await signIn("harbour-lamp-42")).toBe(false);
+    // the right password now reads exactly like a wrong one
+    expect(await signIn("harbour-lamp-41")).toBe(false);
+    await expect(page.getByRole("alert")).toHaveText(/don't match/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+    await noViolations(page);
+  });
+});

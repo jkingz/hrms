@@ -65,7 +65,11 @@ async fn main() {
         .await
         .expect("bind site-addr");
     tracing::info!("listening on http://{addr}");
-    axum::serve(listener, app.into_make_service())
-        .await
-        .expect("server");
+    // the peer address feeds login throttling (auth::client_ip)
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("server");
 }
