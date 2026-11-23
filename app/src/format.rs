@@ -17,6 +17,13 @@ pub const NUMBER_FORMATS: [(&str, &str, char); 3] = [
     ("1 234,56", " ", ','),
 ];
 
+/// The `company.currency` values S4 offers: (ISO 4217 code, name).
+pub const CURRENCIES: [(&str, &str); 3] = [
+    ("USD", "US dollar"),
+    ("EUR", "euro"),
+    ("GBP", "pound sterling"),
+];
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];

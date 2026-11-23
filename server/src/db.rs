@@ -474,4 +474,94 @@ pub mod tests {
         back("1 minute 1 second").await;
         assert!(try_sign_in(&pool, "harbour-lamp-41", HOME).await);
     }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn the_company_step_records_each_changed_field_or_a_confirmation(owner: PgPool) {
+        use app::authorize::{Role, actor};
+        use app::settings::save_company;
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let (company, user): (String, String) =
+            sqlx::query_as("select company_id::text, id::text from app_user")
+                .fetch_one(&owner)
+                .await
+                .unwrap();
+        let save = async |new: (&str, &str, &str, &str, i32)| {
+            let new = (
+                new.0.into(),
+                new.1.into(),
+                new.2.into(),
+                new.3.into(),
+                new.4,
+            );
+            in_company(&pool, &company, async |c| {
+                assert_eq!(actor(c, &user).await?.role, Role::HrAdmin);
+                save_company(c, &user, new).await
+            })
+            .await
+            .unwrap()
+        };
+        let history = async || -> Vec<(String, Option<String>, Option<String>, String)> {
+            sqlx::query_as(
+                "select field, old_value, new_value, changed_by_name from field_change
+                 where entity = 'company' and employee_id is null and source = 'manual'
+                   and entity_id = company_id order by id",
+            )
+            .fetch_all(&owner)
+            .await
+            .unwrap()
+        };
+        let row = |f: &str, old: Option<&str>, new: Option<&str>| {
+            (
+                f.into(),
+                old.map(Into::into),
+                new.map(Into::into),
+                "Jordan Lee".into(),
+            )
+        };
+
+        // the defaults, accepted as they are
+        let defaults = ("Brightwell Co.", "USD", "YYYY-MM-DD", "1,234.56", 72);
+        assert_eq!(save(defaults).await, Ok(()));
+        assert_eq!(history().await, [row("confirmed", None, None)]);
+
+        assert_eq!(
+            save((" Brightwell Ltd ", "EUR", "YYYY-MM-DD", "1,234.56", 84)).await,
+            Ok(())
+        );
+        assert_eq!(
+            history().await[1..],
+            [
+                row("name", Some("Brightwell Co."), Some("Brightwell Ltd")),
+                row("currency", Some("USD"), Some("EUR")),
+                row("retention_months", Some("72"), Some("84")),
+            ]
+        );
+
+        // a field that doesn't validate is named, and nothing is written
+        for (bad, field) in [
+            (("  ", "EUR", "YYYY-MM-DD", "1,234.56", 84), "name"),
+            (("B", "XYZ", "YYYY-MM-DD", "1,234.56", 84), "currency"),
+            (("B", "EUR", "DD.MM.YYYY", "1,234.56", 84), "date_format"),
+            (("B", "EUR", "YYYY-MM-DD", "1234", 84), "number_format"),
+            (
+                ("B", "EUR", "YYYY-MM-DD", "1,234.56", 601),
+                "retention_months",
+            ),
+            (
+                ("B", "EUR", "YYYY-MM-DD", "1,234.56", -1),
+                "retention_months",
+            ),
+        ] {
+            assert_eq!(save(bad).await, Err(field));
+        }
+        assert_eq!(history().await.len(), 4);
+        let name: String = sqlx::query_scalar("select name from company")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        assert_eq!(name, "Brightwell Ltd");
+    }
 }
