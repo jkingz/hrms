@@ -5,6 +5,8 @@ pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
 pub mod format;
+#[cfg(feature = "ssr")]
+pub mod settings;
 
 use leptos::form::ActionForm;
 use leptos::prelude::*;
@@ -44,6 +46,7 @@ pub fn App() -> impl IntoView {
                 <Route path=StaticSegment("") view=HomePage/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
+                <Route path=StaticSegment("setup") view=SetupPage/>
             </Routes>
         </Router>
     }
@@ -55,6 +58,8 @@ const TAKEN: &str =
 #[cfg(feature = "ssr")]
 const NO_MATCH: &str =
     "That email and password don't match. Try again, or ask your HR admin for a reset link.";
+#[cfg(feature = "ssr")]
+const DENIED: &str = "Only HR admins can change company settings.";
 const INTERNAL: &str = "Something went wrong on our side. Try again in a minute.";
 
 /// Logs a server-side failure and returns the message people see, which names nothing.
@@ -149,6 +154,61 @@ pub async fn sign_out() -> Result<(), ServerFnError> {
     set_cookie(&cookie);
     leptos_axum::redirect("/sign-in");
     Ok(())
+}
+
+/// The Company's name, currency, date and number format and retention in months, for an
+/// HR admin (`ManageSettings`).
+#[server]
+pub async fn company_settings()
+-> Result<Option<(String, String, String, String, i32)>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ManageSettings, &Target::Company) {
+            Ok(()) => settings::company(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("company settings", e))?;
+    match r {
+        Some(None) => Err(ServerFnError::new(DENIED)),
+        r => Ok(r.flatten()),
+    }
+}
+
+/// S4 step 1. A field that doesn't validate comes back as its name, for the form to mark.
+#[server]
+pub async fn save_company(
+    name: String,
+    currency: String,
+    date_format: String,
+    number_format: String,
+    retention_months: String,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let Ok(retention) = retention_months.parse() else {
+        return Err(ServerFnError::new("retention_months"));
+    };
+    let new = (name, currency, date_format, number_format, retention);
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
+            return Ok(Err(DENIED));
+        }
+        settings::save_company(c, &user, new).await
+    })
+    .await
+    .map_err(|e| internal("save company", e))?;
+    match r {
+        Some(Ok(())) => {
+            // shortcut: goes to the inbox until #37 adds the Leave policy step
+            leptos_axum::redirect("/");
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(DENIED)),
+    }
 }
 
 /// A rail destination: its label, path and 24px icon (from `designs/nav.js` and the E1 tab bar).
@@ -394,5 +454,175 @@ fn SignInPage() -> impl IntoView {
                 <Submit pending=action.pending().into() idle="Sign in" busy="Signing in"/>
             </ActionForm>
         </AuthCard>
+    }
+}
+
+/// S4's frame: the setup steps open in the signed-in shell. The S3 checklist beside it
+/// comes with #36.
+#[component]
+fn SetupPage() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let company = Resource::new(|| (), |_| company_settings());
+    view! {
+        <Title text="Set up — HRMS"/>
+        <Suspense fallback=|| ()>
+            {move || Suspend::new(async move {
+                match (me.await, company.await) {
+                    (Ok(Some((_, hr, manager))), company) => {
+                        let rail = destinations(hr, manager);
+                        view! {
+                            <Shell rail crumb=rail[0].0>
+                                {match company {
+                                    Ok(Some(c)) => view! { <CompanyStep company=c/> }.into_any(),
+                                    r => {
+                                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                                    }
+                                }}
+                            </Shell>
+                        }.into_any()
+                    }
+                    _ => view! {
+                        <main class="grid gap-2 p-6">
+                            <a class="link" href="/sign-in">"Sign in to set up your company"</a>
+                        </main>
+                    }.into_any(),
+                }
+            })}
+        </Suspense>
+    }
+}
+
+const FIX_ONE: &str = "1 thing to fix before you continue. Nothing else was lost.";
+const SELECT: &str = "h-(--size-input) rounded-sm border border-line-input bg-surface px-2.5 text-md \
+    text-ink focus:border-action focus:outline-2 focus:outline-action aria-invalid:border-danger";
+const OPTION: &str = "flex min-h-9 cursor-pointer items-center gap-2 rounded-sm border \
+    border-line-input px-3 font-medium text-ink has-checked:border-action has-checked:bg-action-tint \
+    has-checked:shadow-[inset_0_0_0_1px_var(--color-action)] has-focus-visible:outline-2 \
+    has-focus-visible:outline-offset-2 has-focus-visible:outline-action";
+const LABEL: &str = "flex flex-col gap-1.5 text-sm font-medium text-ink-2";
+
+/// One row of radio options, each labelled with how a sample value looks in it.
+#[component]
+fn Options(
+    legend: &'static str,
+    name: &'static str,
+    options: Vec<(&'static str, String)>,
+    current: String,
+) -> impl IntoView {
+    view! {
+        <fieldset>
+            <legend class="mb-2 text-sm font-medium text-ink-2">{legend}</legend>
+            <div class="flex flex-wrap gap-2">
+                {options.into_iter().map(|(value, shown)| view! {
+                    <label class=OPTION>
+                        <input type="radio" name=name value=value checked=value == current
+                            class="accent-action"/>
+                        {shown}
+                    </label>
+                }).collect_view()}
+            </div>
+        </fieldset>
+    }
+}
+
+/// S4 step 1, Company and formats (#41). Each format option shows a sample in that format,
+/// through the same helpers every screen uses.
+#[component]
+fn CompanyStep(company: (String, String, String, String, i32)) -> impl IntoView {
+    let (name, currency, date_format, number_format, retention) = company;
+    let action = ServerAction::<SaveCompany>::new();
+    let problem = Signal::derive(move || failure(action.value().get()));
+    let bad = move |field: &'static str| move || problem.get().as_deref() == Some(field);
+    let alert = Signal::derive(move || {
+        problem.get().map(|m| match m.as_str() {
+            "name" | "currency" | "date_format" | "number_format" | "retention_months" => {
+                FIX_ONE.to_owned()
+            }
+            _ => m,
+        })
+    });
+    let mut periods: Vec<(i32, String)> = [
+        (84, "7 years"),
+        (72, "6 years"),
+        (60, "5 years"),
+        (36, "3 years"),
+    ]
+    .map(|(m, s)| (m, s.to_owned()))
+    .into();
+    if !periods.iter().any(|(m, _)| *m == retention) {
+        periods.push((retention, format!("{retention} months")));
+    }
+    let dates = format::DATE_FORMATS
+        .map(|(f, _)| (f, format::date("2025-11-22", f)))
+        .into();
+    let numbers = format::NUMBER_FORMATS
+        .map(|(f, ..)| (f, format::number("4850.00", f)))
+        .into();
+    view! {
+        <ActionForm action attr:class="max-w-190 rounded-lg border border-line bg-surface" attr:novalidate=true>
+            <div class="border-b border-line px-6 py-5">
+                <div class="text-sm text-ink-3">"Step 1 of 5 · about 2 minutes"</div>
+                <h1 class="mt-0.5 text-xl font-semibold text-ink">"Company and formats"</h1>
+                <p class="mt-1 text-ink-2">
+                    "These defaults suit most companies. You can change them later in Settings."
+                </p>
+            </div>
+            <div class="grid gap-5 px-6 pt-5 pb-6">
+                <Alert message=alert/>
+                <div class="grid gap-x-10 gap-y-5 min-[1100px]:grid-cols-2">
+                    <label class=LABEL>
+                        "Company name"
+                        <input class=INPUT name="name" value=name autocomplete="organization" required
+                            aria-invalid=move || bad("name")().then_some("true")
+                            aria-describedby=move || bad("name")().then_some("name-error")/>
+                        {move || bad("name")().then(|| view! {
+                            <span id="name-error" class="text-xs font-medium text-danger">"Enter your company's name"</span>
+                        })}
+                    </label>
+                    <label class=LABEL>
+                        "Currency"
+                        <select class=SELECT name="currency" aria-describedby="currency-hint">
+                            {format::CURRENCIES.map(|(code, label)| view! {
+                                <option value=code selected=code == currency>{format!("{code}, {label}")}</option>
+                            }).collect_view()}
+                        </select>
+                        <span id="currency-hint" class="text-xs font-regular text-ink-3">"Used for pay and the payroll export"</span>
+                    </label>
+                </div>
+                <Options legend="Dates" name="date_format" options=dates current=date_format/>
+                <Options legend="Numbers" name="number_format" options=numbers current=number_format/>
+                <label class=LABEL>
+                    "Keep records of people who leave for"
+                    <select class=SELECT.to_owned() + " max-w-60" name="retention_months"
+                        aria-invalid=move || bad("retention_months")().then_some("true")
+                        aria-describedby="retention-hint">
+                        {periods.into_iter().map(|(m, label)| view! {
+                            <option value=m selected=m == retention>{label}</option>
+                        }).collect_view()}
+                    </select>
+                    <span id="retention-hint" class=move || if bad("retention_months")() {
+                        "text-xs font-medium text-danger"
+                    } else {
+                        "text-xs font-regular text-ink-3"
+                    }>
+                        {move || if bad("retention_months")() {
+                            "Choose how long to keep records. You can change it later in Settings"
+                        } else {
+                            "Then the record is deleted. You get a reminder in your inbox 30 days before"
+                        }}
+                    </span>
+                </label>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+                <span class="mr-auto text-sm text-ink-2">"Saved as you go. Stop any time"</span>
+                // shortcut: skip goes to the inbox until #37 adds the next step
+                <a class="btn" href="/">"Skip for now"</a>
+                <button type="submit" class="btn pri" disabled=move || action.pending().get()
+                    aria-busy=move || action.pending().get().to_string()>
+                    {move || if action.pending().get() { "Saving" } else { "Save & continue" }}
+                </button>
+            </div>
+        </ActionForm>
     }
 }

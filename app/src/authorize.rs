@@ -56,6 +56,22 @@ pub enum Action {
 #[derive(PartialEq, Eq, Debug)]
 pub struct Denied;
 
+/// The signed-in User as an Actor, read inside their Company's transaction.
+pub async fn actor(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Actor> {
+    let (hr, employee_id): (bool, String) = sqlx::query_as(
+        "select role = 'hr_admin', employee_id::text from app_user where id = $1::uuid",
+    )
+    .bind(user)
+    .fetch_one(c)
+    .await?;
+    Ok(Actor {
+        role: if hr { Role::HrAdmin } else { Role::Employee },
+        employee_id: employee_id
+            .parse()
+            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+    })
+}
+
 pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), Denied> {
     use Action::*;
     let hr = actor.role == Role::HrAdmin;
