@@ -1008,43 +1008,39 @@ fn CompanyPage(settings: bool) -> impl IntoView {
     );
     let key = if settings { "section" } else { "step" };
     let step = move || query.read().get(key);
+    let pending = RwSignal::new(false);
     view! {
         <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
-        <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+        // Transition, not Suspense: the page stays up while `company` refetches on a move or a save
+        <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> } set_pending=pending>
             {move || Suspend::new(async move {
-                match me.await {
-                    Ok(Some((_, hr, manager))) => {
+                match (me.await, company.await) {
+                    (Ok(Some((_, hr, manager))), company) => {
                         let rail = destinations(hr, manager);
-                        // its own boundary, so a refetch of `company` swaps only the form for a
-                        // skeleton and the shell and section list stay put
+                        // untracked: a move changes `company`'s key, which reruns this block, so
+                        // tracking the step too would build (and fetch) the section twice
+                        let forms = move || match (company.clone(), query.read_untracked().get(key).as_deref()) {
+                                    (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
+                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
+                                    (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
+                                    (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
+                                        view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
+                                    }
+                                    // shortcut: Import people and Invite your team say so until M4 builds them
+                                    (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
+                                        <p class="text-ink-2">"This step isn't ready yet. "
+                                            <a class="link" href="/">"Back to setup"</a></p>
+                                    }.into_any(),
+                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c.0 zones=c.1 settings/> }.into_any(),
+                                    (r, _) => {
+                                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                                    }
+                                };
+                        // the stale form hides while the new one loads, so nothing is typed into a form about to go
                         let forms = view! {
-                            <Suspense fallback=|| view! { <Skeleton/> }>
-                                {move || Suspend::new(async move {
-                                    let company = company.await;
-                                    // a closure, so each refetch builds the form afresh: a patched input keeps
-                                    // what was typed, not what was stored. It reads the step untracked: a move
-                                    // changes `company`'s key, which reruns this block, so tracking the step
-                                    // too would build (and fetch) the section twice
-                                    move || match (company.clone(), query.read_untracked().get(key).as_deref()) {
-                                        (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
-                                        (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
-                                        (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
-                                        (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
-                                            view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
-                                        }
-                                        // shortcut: Import people and Invite your team say so until M4 builds them
-                                        (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
-                                            <p class="text-ink-2">"This step isn't ready yet. "
-                                                <a class="link" href="/">"Back to setup"</a></p>
-                                        }.into_any(),
-                                        (Ok(Some(c)), _) => view! { <CompanyStep company=c.0 zones=c.1 settings/> }.into_any(),
-                                        (r, _) => {
-                                            let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                                            view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
-                                        }
-                                    }.into_any()
-                                })}
-                            </Suspense>
+                            <div class:hidden=move || pending.get()>{forms}</div>
+                            <Show when=move || pending.get()><Skeleton/></Show>
                         };
                         let current = move || step().unwrap_or_else(|| "company".into());
                         let page = if settings && hr {
@@ -1072,7 +1068,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                     }.into_any(),
                 }
             })}
-        </Suspense>
+        </Transition>
     }
 }
 
