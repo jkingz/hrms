@@ -1,6 +1,6 @@
-//! P1 Homepage (#47): what a signed-out visitor sees at `/`. Styles in `style/home.css`.
-//! Complete without JavaScript; once hydrated, Reveal and "View as" work on the sample data
-//! only, never the database. Brightwell is fictional.
+//! The public pages: P1 Homepage at `/` (#47), P2 Privacy and P3 Terms (#48). Styles in
+//! `style/home.css`. All complete without JavaScript; once hydrated, P1's Reveal and "View as"
+//! work on the sample data only, never the database. Brightwell is fictional.
 
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -36,14 +36,7 @@ pub fn Homepage() -> impl IntoView {
     view! {
         <Title text="HRMS — your people’s records in one place"/>
         <div class="home">
-        <a class="skip" href="#main">"Skip to content"</a>
-        <div class="ink"><div class="wrap">
-            <header class="site">
-                <a class="word" href="/">"HRMS"</a>
-                <a class="sign" href="/sign-in">"Sign in"</a>
-                <a class="quiet" href="/sign-up">"Create account"</a>
-            </header>
-        </div></div>
+        {header()}
         <main id="main">
         <div class="ink"><div class="wrap">
             <div class="hero">
@@ -180,14 +173,121 @@ pub fn Homepage() -> impl IntoView {
             <p class="inv">"Invited by your company? Use the link in your invite. You don’t need an account of your own."</p>
         </div></div>
         </main>
+        {footer("")}
+        </div>
+    }
+}
+
+fn header() -> impl IntoView {
+    view! {
+        <a class="skip" href="#main">"Skip to content"</a>
+        <div class="ink"><div class="wrap">
+            <header class="site">
+                <a class="word" href="/">"HRMS"</a>
+                <a class="sign" href="/sign-in">"Sign in"</a>
+                <a class="quiet" href="/sign-up">"Create account"</a>
+            </header>
+        </div></div>
+    }
+}
+
+/// `current` is the path of the page showing it, marked for screen readers.
+fn footer(current: &'static str) -> impl IntoView {
+    let here = move |path: &str| (path == current).then_some("page");
+    view! {
         <footer><div class="wrap">
             <strong>"HRMS"</strong>
-            // shortcut: Privacy and Terms are 404s until #48 builds P2 and P3
-            <a href="/privacy">"Privacy (draft)"</a>
-            <a href="/terms">"Terms (draft)"</a>
+            <a href="/privacy" aria-current=here("/privacy")>"Privacy (draft)"</a>
+            <a href="/terms" aria-current=here("/terms")>"Terms (draft)"</a>
             <a href="/sign-in">"Sign in"</a>
             <span>"No analytics and no tracking cookies on this site."</span>
         </div></footer>
+    }
+}
+
+/// The frame P2 and P3 share: draft banner, back links, public header and footer.
+fn draft(title: &'static str, path: &'static str, body: impl IntoView) -> impl IntoView {
+    let back = || view! { <a class="back" href="/"><span aria-hidden="true">"←"</span>"Back to homepage"</a> };
+    view! {
+        <Title text=format!("{title} — HRMS (draft)")/>
+        <div class="home legal">
+        {header()}
+        <main id="main">
+            {back()}
+            <h1>{title}</h1>
+            <p class="meta">"Draft of 24 Nov 2026"</p>
+            <div class="draft" role="note"><strong>"Draft, not legal advice."</strong>"This text hasn’t been reviewed by a lawyer yet. Parts still to be confirmed are marked "<span class="tbd">"to confirm"</span>"."</div>
+            {body}
+            <p class="again">{back()}</p>
+        </main>
+        {footer(path)}
         </div>
     }
+}
+
+fn tbd() -> impl IntoView {
+    view! { <span class="tbd">"to confirm"</span> }
+}
+
+#[component]
+pub fn Privacy() -> impl IntoView {
+    draft(
+        "Privacy policy",
+        "/privacy",
+        view! {
+            <p>"HRMS keeps employee records for small companies. Your company decides what goes in; we store it and keep it safe. This page says what is stored, who can see it, how long it stays, and what we don’t do."</p>
+            <h2>"What’s stored"</h2>
+            <ul>
+                <li><strong>"Your account:"</strong>" name, work email, password (stored hashed, never in plain text), and when you signed in."</li>
+                <li><strong>"Employee records:"</strong>" job, pay, personal details, emergency contacts, bank and tax ID numbers, documents, leave, and the history of every change."</li>
+                <li><strong>"The access log:"</strong>" who revealed which sensitive field, and when."</li>
+            </ul>
+            <h2>"Who sees it"</h2>
+            <table><tbody>
+                <tr><th scope="row">"HR admins"</th><td>"Every record in their company. Salary, bank and ID numbers stay hidden until they choose Reveal, and every reveal is logged."</td></tr>
+                <tr><th scope="row">"Managers"</th><td>"Job, leave and contact details of the people who report to them. Never pay, bank or ID."</td></tr>
+                <tr><th scope="row">"Employees"</th><td>"Their own record. They can change their details, which HR approves, and download a copy of everything held about them."</td></tr>
+                <tr><th scope="row">"Us"</th><td>"Only to fix a problem you’ve asked us to look at. "{tbd()}</td></tr>
+            </tbody></table>
+            <p>"One company never sees another company’s data."</p>
+            <h2>"How long it stays"</h2>
+            <p>"When someone leaves, their sign-in stops working and their record becomes read-only. It’s kept for the retention period your company sets in its settings, then deleted. Backups are deleted after "{tbd()}"."</p>
+            <p>"If your company closes its account, all its data is deleted after "{tbd()}"."</p>
+            <h2>"What we don’t do"</h2>
+            <ul>
+                <li>"No analytics, tracking or advertising."</li>
+                <li>"No cookies except the one that keeps you signed in."</li>
+                <li>"We don’t sell or share your data."</li>
+            </ul>
+            <h2>"Where it’s kept"</h2>
+            <p>"Hosting provider and region: "{tbd()}". Company responsible for the data, and contact address for privacy questions: "{tbd()}"."</p>
+        },
+    )
+}
+
+#[component]
+pub fn Terms() -> impl IntoView {
+    draft(
+        "Terms",
+        "/terms",
+        view! {
+            <p>"These terms cover your company’s use of HRMS during early access. They’re short on purpose."</p>
+            <h2>"Early access"</h2>
+            <p>"HRMS is free while in early access. We’ll tell you at least "{tbd()}" before that changes, and you can download your data and leave at any time."</p>
+            <h2>"Your data"</h2>
+            <p>"Your company’s records belong to your company. We only use them to run HRMS for you. How we handle them is in the "<a href="/privacy">"privacy policy"</a>"."</p>
+            <h2>"Your responsibilities"</h2>
+            <ul>
+                <li>"Invite only people who work for your company."</li>
+                <li>"Keep sign-in details to yourself."</li>
+                <li>"Check the payroll export before you send it to your payroll provider. HRMS doesn’t calculate pay."</li>
+            </ul>
+            <h2>"What HRMS doesn’t promise"</h2>
+            <p>"We work hard to keep HRMS running and correct, but during early access we can’t promise it will always be available. Liability: "{tbd()}"."</p>
+            <h2>"Ending"</h2>
+            <p>"You can close your company’s account at any time. We may close an account that breaks these terms, after telling you why. Either way, your data is deleted as the privacy policy describes."</p>
+            <h2>"Contact and law"</h2>
+            <p>"Contact address and governing law: "{tbd()}"."</p>
+        },
+    )
 }
