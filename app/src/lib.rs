@@ -1,3 +1,6 @@
+// the homepage view (app/src/home.rs) is deeper than the default 128 allows
+#![recursion_limit = "256"]
+
 #[cfg(feature = "ssr")]
 pub mod auth;
 #[cfg(feature = "ssr")]
@@ -5,6 +8,7 @@ pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
 pub mod format;
+mod home;
 #[cfg(feature = "ssr")]
 pub mod settings;
 
@@ -12,7 +16,7 @@ use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
-    NavigateOptions, StaticSegment,
+    NavigateOptions, SsrMode, StaticSegment,
     components::{A, Redirect, Route, Router, Routes},
 };
 
@@ -43,7 +47,8 @@ pub fn App() -> impl IntoView {
         <Title text="HRMS"/>
         <Router>
             <Routes fallback=|| view! { <main>"Page not found."</main> }>
-                <Route path=StaticSegment("") view=HomePage/>
+                // in order, so P1 arrives complete without JavaScript
+                <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
                 <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
@@ -576,15 +581,7 @@ fn HomePage() -> impl IntoView {
                             </Shell>
                         }.into_any()
                     }
-                    _ => view! {
-                        <main class="grid gap-2 p-6">
-                            <h1 class="text-xl font-semibold text-ink">"HRMS"</h1>
-                            <p class="flex gap-4">
-                                <a class="link" href="/sign-in">"Sign in"</a>
-                                <a class="link" href="/sign-up">"Create an account"</a>
-                            </p>
-                        </main>
-                    }.into_any(),
+                    _ => view! { <home::Homepage/> }.into_any(),
                 }
             })}
         </Suspense>

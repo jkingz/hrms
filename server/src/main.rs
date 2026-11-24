@@ -1,3 +1,6 @@
+// the homepage view (app/src/home.rs) is deeper than the default 128 allows
+#![recursion_limit = "256"]
+
 use app::{App, shell};
 use axum::{Router, routing::get};
 use leptos::prelude::*;
