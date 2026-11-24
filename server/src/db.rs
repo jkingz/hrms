@@ -454,6 +454,29 @@ pub mod tests {
     }
 
     #[sqlx::test(migrations = "../migrations")]
+    async fn guesses_sent_at_once_still_get_only_5_tries(owner: PgPool) {
+        let pool = app_pool(&owner, 10).await;
+        signed_up(&pool).await;
+        let mut guesses = tokio::task::JoinSet::new();
+        for n in 0..30 {
+            let pool = pool.clone();
+            guesses.spawn(async move {
+                let guess = format!("wrong-guess-{n:04}");
+                try_sign_in(&pool, &guess, HOME).await
+            });
+        }
+        while let Some(r) = guesses.join_next().await {
+            assert!(!r.unwrap());
+        }
+        // each guess that reached the password check left a failure row
+        let checked: i64 = sqlx::query_scalar("select count(*) from sign_in_failure")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        assert!(checked <= 5, "{checked} guesses were checked");
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
     async fn the_limit_clears_15_minutes_after_the_last_failure(owner: PgPool) {
         let pool = app_pool(&owner, 2).await;
         signed_up(&pool).await;
