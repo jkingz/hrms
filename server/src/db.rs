@@ -188,6 +188,7 @@ pub mod tests {
             email: email.into(),
             password: password.into(),
             company_name: "Brightwell Co.".into(),
+            time_zone: None,
         }
     }
 
@@ -488,13 +489,14 @@ pub mod tests {
                 .fetch_one(&owner)
                 .await
                 .unwrap();
-        let save = async |new: (&str, &str, &str, &str, i32)| {
+        let save = async |new: (&str, &str, &str, &str, i32, &str)| {
             let new = (
                 new.0.into(),
                 new.1.into(),
                 new.2.into(),
                 new.3.into(),
                 new.4,
+                new.5.into(),
             );
             in_company(&pool, &company, async |c| {
                 assert_eq!(actor(c, &user).await?.role, Role::HrAdmin);
@@ -531,12 +533,20 @@ pub mod tests {
         assert_eq!((s.4, s.5, s.6, s.7), (None, None, false, false));
 
         // the defaults, accepted as they are
-        let defaults = ("Brightwell Co.", "USD", "YYYY-MM-DD", "1,234.56", 72);
+        let defaults = ("Brightwell Co.", "USD", "YYYY-MM-DD", "1,234.56", 72, "UTC");
         assert_eq!(save(defaults).await, Ok(()));
         assert_eq!(history().await, [row("confirmed", None, None)]);
 
         assert_eq!(
-            save((" Brightwell Ltd ", "EUR", "YYYY-MM-DD", "1,234.56", 84)).await,
+            save((
+                " Brightwell Ltd ",
+                "EUR",
+                "YYYY-MM-DD",
+                "1,234.56",
+                84,
+                "Pacific/Auckland"
+            ))
+            .await,
             Ok(())
         );
         assert_eq!(
@@ -545,27 +555,41 @@ pub mod tests {
                 row("name", Some("Brightwell Co."), Some("Brightwell Ltd")),
                 row("currency", Some("USD"), Some("EUR")),
                 row("retention_months", Some("72"), Some("84")),
+                row("time_zone", Some("UTC"), Some("Pacific/Auckland")),
             ]
         );
 
         // a field that doesn't validate is named, and nothing is written
         for (bad, field) in [
-            (("  ", "EUR", "YYYY-MM-DD", "1,234.56", 84), "name"),
-            (("B", "XYZ", "YYYY-MM-DD", "1,234.56", 84), "currency"),
-            (("B", "EUR", "DD.MM.YYYY", "1,234.56", 84), "date_format"),
-            (("B", "EUR", "YYYY-MM-DD", "1234", 84), "number_format"),
+            (("  ", "EUR", "YYYY-MM-DD", "1,234.56", 84, "UTC"), "name"),
             (
-                ("B", "EUR", "YYYY-MM-DD", "1,234.56", 601),
+                ("B", "XYZ", "YYYY-MM-DD", "1,234.56", 84, "UTC"),
+                "currency",
+            ),
+            (
+                ("B", "EUR", "DD.MM.YYYY", "1,234.56", 84, "UTC"),
+                "date_format",
+            ),
+            (
+                ("B", "EUR", "YYYY-MM-DD", "1234", 84, "UTC"),
+                "number_format",
+            ),
+            (
+                ("B", "EUR", "YYYY-MM-DD", "1,234.56", 601, "UTC"),
                 "retention_months",
             ),
             (
-                ("B", "EUR", "YYYY-MM-DD", "1,234.56", -1),
+                ("B", "EUR", "YYYY-MM-DD", "1,234.56", -1, "UTC"),
                 "retention_months",
+            ),
+            (
+                ("B", "EUR", "YYYY-MM-DD", "1,234.56", 84, "Mars/Olympus"),
+                "time_zone",
             ),
         ] {
             assert_eq!(save(bad).await, Err(field));
         }
-        assert_eq!(history().await.len(), 4);
+        assert_eq!(history().await.len(), 5);
         let name: String = sqlx::query_scalar("select name from company")
             .fetch_one(&owner)
             .await
@@ -885,6 +909,64 @@ pub mod tests {
             Ok(()),
             "a form opened after the switch saves"
         );
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn sign_up_keeps_a_known_browser_time_zone_and_falls_back_to_utc(owner: PgPool) {
+        let pool = app_pool(&owner, 1).await;
+        for (email, sent) in [
+            ("a@brightwell.test", Some("Asia/Manila")),
+            ("b@brightwell.test", Some("Mars/Olympus")),
+            ("c@brightwell.test", None),
+        ] {
+            let f = app::auth::SignUp {
+                time_zone: sent.map(Into::into),
+                ..form(email, "harbour-lamp-41")
+            };
+            app::auth::sign_up(&pool, f).await.unwrap();
+        }
+        let zones: Vec<String> = sqlx::query_scalar(
+            "select c.time_zone from company c join app_user u on u.company_id = c.id
+             order by u.email",
+        )
+        .fetch_all(&owner)
+        .await
+        .unwrap();
+        assert_eq!(zones, ["Asia/Manila", "UTC", "UTC"]);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn company_history_days_are_the_company_time_zone_days(owner: PgPool) {
+        let pool = app_pool(&owner, 1).await;
+        app::auth::sign_up(&pool, form("jordan@brightwell.test", "harbour-lamp-41"))
+            .await
+            .unwrap();
+        let company: String = sqlx::query_scalar("select company_id::text from app_user")
+            .fetch_one(&owner)
+            .await
+            .unwrap();
+        sqlx::query(
+            "insert into field_change (company_id, entity, field, new_value, source, changed_at)
+             select id, 'company', 'name', 'Brightwell', 'manual', '2026-11-23 23:30Z'
+             from company",
+        )
+        .execute(&owner)
+        .await
+        .unwrap();
+        let day = async |zone: &str| {
+            sqlx::query("update company set time_zone = $1")
+                .bind(zone)
+                .execute(&owner)
+                .await
+                .unwrap();
+            let got = in_company(&pool, &company, async |c| app::settings::history(c).await)
+                .await
+                .unwrap();
+            got[0].5.clone()
+        };
+        assert_eq!(day("UTC").await, "2026-11-23");
+        assert_eq!(day("Pacific/Auckland").await, "2026-11-24");
+        assert_eq!(day("America/Los_Angeles").await, "2026-11-23");
     }
 
     #[sqlx::test(migrations = "../migrations")]

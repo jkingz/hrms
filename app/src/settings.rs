@@ -3,18 +3,26 @@
 //! Server only.
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
-use crate::{Change, HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened};
+use crate::{
+    Change, Company, HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened,
+};
 use sqlx::PgConnection;
 
-/// Name, currency, date format, number format, retention in months.
-pub type Company = (String, String, String, String, i32);
-
-pub async fn company(c: &mut PgConnection) -> sqlx::Result<Company> {
-    sqlx::query_as(
-        "select name, currency::text, date_format, number_format, retention_months from company",
+/// The Company, and the Time zones to choose from: every region/city name Postgres knows.
+pub async fn company(c: &mut PgConnection) -> sqlx::Result<(Company, Vec<String>)> {
+    let company = sqlx::query_as(
+        "select name, currency::text, date_format, number_format, retention_months, time_zone
+         from company",
     )
-    .fetch_one(c)
-    .await
+    .fetch_one(&mut *c)
+    .await?;
+    let zones = sqlx::query_scalar(
+        "select name from pg_timezone_names
+         where name ~ '^[A-Z][a-z]+/' and name !~ '^(Etc|SystemV)/' order by name",
+    )
+    .fetch_all(c)
+    .await?;
+    Ok((company, zones))
 }
 
 /// Saves the Company step, with one Field history row per changed field in the same
@@ -26,7 +34,12 @@ pub async fn save_company(
     user: &str,
     new: Company,
 ) -> sqlx::Result<Result<(), &'static str>> {
-    let (name, currency, date_format, number_format, retention) = &new;
+    let (name, currency, date_format, number_format, retention, time_zone) = &new;
+    let known_zone: bool =
+        sqlx::query_scalar("select exists (select from pg_timezone_names where name = $1)")
+            .bind(time_zone)
+            .fetch_one(&mut *c)
+            .await?;
     let invalid = if name.trim().is_empty() {
         Some("name")
     } else if !CURRENCIES.iter().any(|(code, _)| code == currency) {
@@ -37,6 +50,8 @@ pub async fn save_company(
         Some("number_format")
     } else if !(0..=600).contains(retention) {
         Some("retention_months")
+    } else if !known_zone {
+        Some("time_zone")
     } else {
         None
     };
@@ -45,7 +60,8 @@ pub async fn save_company(
     }
     // locked, so two saves at once can't both diff against the same old values
     let old: Company = sqlx::query_as(
-        "select name, currency::text, date_format, number_format, retention_months from company for update",
+        "select name, currency::text, date_format, number_format, retention_months, time_zone
+         from company for update",
     )
     .fetch_one(&mut *c)
     .await?;
@@ -60,6 +76,7 @@ pub async fn save_company(
             &old.4.to_string(),
             retention.to_string(),
         ),
+        ("time_zone", &old.5, time_zone.clone()),
     ];
     let (mut fields, mut olds, mut news) = (vec![], vec![], vec![]);
     for (field, was, now) in &pairs {
@@ -76,13 +93,14 @@ pub async fn save_company(
     }
     sqlx::query(
         "update company set name = $1, currency = $2, date_format = $3, number_format = $4,
-                            retention_months = $5",
+                            retention_months = $5, time_zone = $6",
     )
     .bind(name)
     .bind(currency)
     .bind(date_format)
     .bind(number_format)
     .bind(retention)
+    .bind(time_zone)
     .execute(&mut *c)
     .await?;
     record(c, user, "company", None, &fields, &olds, &news).await?;
@@ -139,7 +157,7 @@ pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
         "select c.name, c.currency::text, c.date_format, c.retention_months,
                 (select case when f.changed_by = $1::uuid then 'You' else f.changed_by_name end
                  from field_change f where f.entity = 'company' order by f.id desc limit 1),
-                (select f.changed_at::date::text
+                (select (f.changed_at at time zone c.time_zone)::date::text
                  from field_change f where f.entity = 'company' order by f.id desc limit 1),
                 exists (select from leave_type where archived_at is null),
                 exists (select from holiday
@@ -574,7 +592,6 @@ pub async fn save_named(
 
 /// Every Company-level Field history row, newest first, in one query (TRD §13).
 // shortcut: no paging, fine while a Company's settings history is short; page it if it grows
-// shortcut: the day is UTC's, as no Company time zone exists yet; use it once #56 adds one
 pub async fn history(c: &mut PgConnection) -> sqlx::Result<Vec<Change>> {
     type Row = (
         String,
@@ -589,7 +606,8 @@ pub async fn history(c: &mut PgConnection) -> sqlx::Result<Vec<Change>> {
     );
     let rows: Vec<Row> = sqlx::query_as(
         "select co.date_format, co.number_format, f.entity, coalesce(t.name, d.name, k.name),
-                f.field, f.old_value, f.new_value, f.changed_by_name, f.changed_at::date::text
+                f.field, f.old_value, f.new_value, f.changed_by_name,
+                (f.changed_at at time zone co.time_zone)::date::text
          from field_change f
          join company co on co.id = f.company_id
          left join leave_type t on f.entity = 'leave_type' and t.id = f.entity_id
@@ -640,6 +658,7 @@ fn label(field: &str) -> &str {
         "date_format" => "Date format",
         "number_format" => "Number format",
         "retention_months" => "Records of people who leave kept for",
+        "time_zone" => "Time zone",
         "confirmed" => "Saved with no changes",
         "day" => "Date",
         "paid" => "Paid",
