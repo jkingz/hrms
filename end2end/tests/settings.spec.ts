@@ -84,7 +84,9 @@ test("S19 Settings saves each section on its own and shows it saved", async ({ p
   await expect(page.getByRole("status")).toHaveText("Saved");
   await expect(page.getByRole("alert")).toHaveCount(0);
 
-  // a tab opened before another tab's save can't drop the Holiday that tab added
+  // a tab opened before another tab's save can't drop the Holiday that tab added; reloaded first
+  // so the refetch after the save above can't land after that tab's save and dodge the conflict
+  await page.reload();
   const other = await page.context().newPage();
   await other.goto("/settings?section=holidays");
   await other.getByRole("button", { name: "Add a holiday" }).click();

@@ -1018,18 +1018,14 @@ fn CompanyPage(settings: bool) -> impl IntoView {
     );
     let key = if settings { "section" } else { "step" };
     let step = move || query.read().get(key);
-    let pending = RwSignal::new(false);
     view! {
         <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
-        // Transition, not Suspense: the page stays up while `company` refetches on a move or a save
-        <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> } set_pending=pending>
+        <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 match (me.await, company.await) {
                     (Ok(Some((_, hr, manager))), company) => {
                         let rail = destinations(hr, manager);
-                        // untracked: a move changes `company`'s key, which reruns this block, so
-                        // tracking the step too would build (and fetch) the section twice
-                        let forms = move || match (company.clone(), query.read_untracked().get(key).as_deref()) {
+                        let forms = move || match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
@@ -1047,11 +1043,6 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                                     }
                                 };
-                        // the stale form hides while the new one loads, so nothing is typed into a form about to go
-                        let forms = view! {
-                            <div class:hidden=move || pending.get()>{forms}</div>
-                            <Show when=move || pending.get()><Skeleton/></Show>
-                        };
                         let current = move || step().unwrap_or_else(|| "company".into());
                         let page = if settings && hr {
                             view! {
@@ -1078,7 +1069,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                     }.into_any(),
                 }
             })}
-        </Transition>
+        </Suspense>
     }
 }
 
