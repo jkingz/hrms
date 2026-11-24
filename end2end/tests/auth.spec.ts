@@ -85,6 +85,49 @@ test("sign up, sign out, then sign back in", async ({ page, context }, info) => 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up ${company}`);
 });
 
+test.describe("while a form is sending", () => {
+  // its own address, so its failed sign-in doesn't count against the rest of the suite's
+  test.use({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${1 + Math.floor(Math.random() * 254)}` } });
+
+  for (const [form, idle, busy] of [
+    ["/sign-in", "Sign in", "Signing in"],
+    ["/sign-up", "Create account", "Creating your account"],
+  ]) {
+    test(`${form}: the button shows a loader and extra clicks send nothing`, async ({ page }) => {
+      const api = form === "/sign-in" ? "/api/sign_in" : "/api/sign_up";
+      let sent = 0;
+      let answer = () => {};
+      // hold the answer back, so the form stays sending while we click
+      await page.route(`**${api}*`, async (route) => {
+        sent++;
+        await new Promise<void>((r) => (answer = r));
+        await route.continue();
+      });
+      await page.goto(form);
+      if (form === "/sign-up") {
+        await page.getByLabel("First name").fill("Jordan");
+        await page.getByLabel("Last name").fill("Lee");
+        await page.getByLabel("Company name").fill("Brightwell");
+      }
+      await page.getByLabel("Work email").fill("spam@e2e.test");
+      await page.getByLabel("Password", { exact: true }).fill("too-short");
+      await page.getByRole("button", { name: idle }).click();
+
+      const button = page.getByRole("button", { name: busy });
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveAttribute("aria-busy", "true");
+      await button.click({ force: true });
+      await page.getByLabel("Password", { exact: true }).press("Enter");
+      expect(sent).toBe(1);
+
+      answer();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.getByRole("button", { name: idle })).toBeEnabled();
+      expect(sent).toBe(1);
+    });
+  }
+});
+
 test.describe("login throttling", () => {
   // its own address, so these failures don't count against the rest of the suite's
   test.use({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${1 + Math.floor(Math.random() * 254)}` } });

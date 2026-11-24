@@ -29,8 +29,13 @@ pub fn password_problem(password: &str) -> Option<&'static str> {
     None
 }
 
+/// Each hash takes 19 MiB, so a burst of sign-ins or sign-ups queues here instead of
+/// running out of memory (TRD §3).
+static HASHING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
 /// argon2id with the crate defaults, which are OWASP's: 19 MiB, 2 passes, 1 lane.
 async fn hash_password(password: String) -> Option<String> {
+    let _turn = HASHING.acquire().await.ok()?;
     tokio::task::spawn_blocking(move || {
         Some(
             Argon2::default()
@@ -102,6 +107,9 @@ static NO_USER: LazyLock<String> = LazyLock::new(|| {
 });
 
 async fn password_matches(password: String, hash: Option<String>) -> bool {
+    let Ok(_turn) = HASHING.acquire().await else {
+        return false;
+    };
     tokio::task::spawn_blocking(move || {
         let hash = hash.unwrap_or_else(|| NO_USER.clone());
         PasswordHash::new(&hash).is_ok_and(|h| {
