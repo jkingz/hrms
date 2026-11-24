@@ -280,12 +280,22 @@ pub async fn save_leave_policy(
 }
 
 /// After a save: from S19 Settings (`settings` sent), back to its section in the saved state;
-/// from S4, on to `next`.
+/// from S4, on to `next`. No redirect when the page is already there: a navigation to the URL
+/// already open can land after the user's next click and pull them back (`Saves` refetches instead).
 #[cfg(feature = "ssr")]
 fn saved(settings: Option<String>, section: &str, next: &str) {
-    match settings {
-        Some(_) => leptos_axum::redirect(&format!("/settings?section={section}&state=saved")),
-        None => leptos_axum::redirect(next),
+    let to = match settings {
+        Some(_) => format!("/settings?section={section}&state=saved"),
+        None => next.to_owned(),
+    };
+    // Referrer-Policy is same-origin, so a save from this app sends its full URL
+    let here = use_context::<axum::http::request::Parts>().is_some_and(|p| {
+        let from = p.headers.get(axum::http::header::REFERER);
+        from.and_then(|v| v.to_str().ok())
+            .is_some_and(|f| f.ends_with(&to))
+    });
+    if !here {
+        leptos_axum::redirect(&to);
     }
 }
 
@@ -981,8 +991,8 @@ fn SignInPage() -> impl IntoView {
     }
 }
 
-/// Counts CompanyPage's successful saves. A repeat save redirects to the URL already open, so the
-/// forms refetch on this as well as on the URL.
+/// Counts CompanyPage's successful saves. A repeat save doesn't redirect (it is already on the
+/// saved URL), so the forms refetch on this as well as on the URL.
 #[derive(Clone, Copy)]
 struct Saves(RwSignal<u32>);
 
