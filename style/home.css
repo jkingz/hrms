@@ -194,3 +194,25 @@
 .home .rec .chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .home .rec .chip.ok{background:var(--color-ok-tint);color:var(--color-ok)}
 .home footer strong{color:#fff}
+/* P2 Privacy and P3 Terms (designs/final/p2-privacy.html, p3-terms.html share this CSS). Their .end is .again here: P1 owns .end */
+.legal{background:var(--color-surface)}
+.legal main{max-width:720px;margin:0 auto;padding:56px 48px 96px}
+.legal .back{font-size:15px;font-weight:500;color:var(--color-action);text-decoration:none;display:inline-flex;gap:6px;min-height:44px;align-items:center}
+.legal .back:hover{text-decoration:underline}
+.legal h1{font-size:46px;line-height:52px;letter-spacing:-.025em;font-weight:600;margin:8px 0 12px}
+.legal .meta{font-size:15px;color:var(--color-ink-3);margin:0 0 28px}
+.legal .draft{background:var(--color-pending-tint);border:1px solid var(--color-pending-line);border-radius:10px;padding:16px 20px;margin:0 0 40px;font-size:16px;line-height:25px}
+.legal .draft strong{display:block;margin-bottom:2px}
+.legal h2{font-size:24px;line-height:32px;letter-spacing:-.012em;font-weight:600;margin:44px 0 12px}
+.legal main p,.legal main li{font-size:17px;line-height:28px;color:var(--color-ink-2)}
+.legal main p{margin:0 0 14px}.legal main ul{margin:0 0 14px;padding-left:22px;list-style:disc}.legal main li{margin:0 0 6px}
+.legal main a:not(.back){color:var(--color-action);text-decoration:underline}
+.legal .tbd{background:var(--color-surface-muted);color:var(--color-ink);border-radius:4px;padding:1px 6px;font-size:.92em;white-space:nowrap}
+.legal table{width:100%;border-collapse:collapse;margin:8px 0 16px;font-size:16px;line-height:25px}
+.legal th,.legal td{text-align:left;vertical-align:top;padding:12px 12px 12px 0;border-top:1px solid var(--color-line)}
+.legal th{font-weight:600;color:var(--color-ink);width:28%}.legal td{color:var(--color-ink-2)}
+.legal main .again{border-top:1px solid var(--color-line);margin-top:56px;padding-top:24px}
+.legal footer{padding-top:32px}
+.home footer a[aria-current]{color:#fff;font-weight:600;text-decoration:none}
+@media (max-width:640px){.legal main{padding:32px 20px 96px}.legal h1{font-size:34px;line-height:40px}
+.legal th,.legal td{display:block;width:auto;padding:4px 0}.legal th{padding-top:14px}.legal td{border-top:0;padding-bottom:12px}}

@@ -49,6 +49,8 @@ pub fn App() -> impl IntoView {
             <Routes fallback=|| view! { <main>"Page not found."</main> }>
                 // in order, so P1 arrives complete without JavaScript
                 <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
+                <Route path=StaticSegment("privacy") view=home::Privacy/>
+                <Route path=StaticSegment("terms") view=home::Terms/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
                 <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
