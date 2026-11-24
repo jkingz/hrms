@@ -5,6 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "tests",
   forbidOnly: !!process.env.CI,
+  // the default is half the cores, 1 on a 2-core CI runner; each test signs up its own Company, so they run side by side
+  workers: 4,
   reporter: process.env.CI ? "github" : "list",
   use: {
     baseURL: process.env.BASE_URL ?? "http://127.0.0.1:3000",
