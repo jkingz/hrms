@@ -196,6 +196,34 @@ pub struct LeaveTypeRow {
     pub archived: Option<String>,
 }
 
+/// One S19 History entry as shown: what changed, the field, its old and new value, who changed
+/// it and on which day, all in the Company's formats.
+pub type Change = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    String,
+);
+
+/// S19 History: every Company-level Field history entry, for whoever may see the Company's
+/// (`ViewFieldHistory`, so HR admins only).
+#[server]
+pub async fn company_history() -> Result<Vec<Change>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ViewFieldHistory, &Target::Company) {
+            Ok(()) => settings::history(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("company history", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
+}
+
 /// The Company's active Leave types, for an HR admin (`ManageSettings`).
 #[server]
 pub async fn leave_policy() -> Result<Vec<LeaveType>, ServerFnError> {
@@ -960,6 +988,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                         let forms = move || match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2 settings/> }.into_any(),
+                                    (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
                                     (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
                                         view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
                                     }
@@ -1005,12 +1034,13 @@ fn CompanyPage(settings: bool) -> impl IntoView {
 }
 
 /// S19's section list: the S4 forms, each saving on its own.
-const SECTIONS: [(&str, &str); 5] = [
+const SECTIONS: [(&str, &str); 6] = [
     ("company", "Company and formats"),
     ("leave", "Leave policy"),
     ("holidays", "Holidays"),
     ("departments", "Departments"),
     ("document_kinds", "Document kinds"),
+    ("history", "History"),
 ];
 const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 font-medium text-ink-2 no-underline \
     hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:text-ink \
@@ -1722,5 +1752,52 @@ fn ListForm(list: Vec<Named>, kinds: bool) -> impl IntoView {
                 Signal::derive(move || problem.get().is_some()),
             )}
         </ActionForm>
+    }
+}
+
+/// S19 History (#40): Company-level changes, newest first, as a timeline (design-system.md).
+#[component]
+fn HistoryStep() -> impl IntoView {
+    let changes = Resource::new(|| (), |_| company_history());
+    let entry = |(what, field, old, new, by, when): Change| {
+        let value = match (old, new) {
+            (Some(o), Some(n)) => view! {
+                <s class="font-regular text-ink-3">{o}</s>
+                <span aria-hidden="true">" → "</span><span class="sr-only">" changed to "</span>{n}
+            }
+            .into_any(),
+            (None, Some(n)) => n.into_any(),
+            (Some(o), None) => view! { "Removed: " <s>{o}</s> }.into_any(),
+            (None, None) => ().into_any(),
+        };
+        view! {
+            <li class="relative grid gap-0.5 border-l-2 border-line pb-5 pl-5 last:border-transparent last:pb-0">
+                <span aria-hidden="true" class="absolute top-1.5 -left-[5px] size-2 rounded-full border-2 border-action bg-surface"></span>
+                <span class="text-sm text-ink-2">{what}" · "{field}</span>
+                <span class="font-semibold text-ink">{value}</span>
+                <span class="text-xs text-ink-3">{by}" · "{when}</span>
+            </li>
+        }
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface">
+            {form_head(true, "", "History", "Every change to these settings, newest first.")}
+            <div class="px-6 pt-5 pb-6">
+                <Suspense fallback=|| ()>
+                    {move || Suspend::new(async move {
+                        match changes.await {
+                            Ok(l) if l.is_empty() => view! {
+                                <p class="text-ink-2">"No changes yet. Each save in Settings will appear here: what changed, from what to what, who saved it and when."</p>
+                            }.into_any(),
+                            Ok(l) => view! { <ol class="grid">{l.into_iter().map(entry).collect_view()}</ol> }.into_any(),
+                            r => {
+                                let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                                view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                            }
+                        }
+                    })}
+                </Suspense>
+            </div>
+        </section>
     }
 }
