@@ -247,12 +247,12 @@ pub fn Privacy() -> impl IntoView {
                 <tr><th scope="row">"HR admins"</th><td>"Every record in their company. Salary, bank and ID numbers stay hidden until they choose Reveal, and every reveal is logged."</td></tr>
                 <tr><th scope="row">"Managers"</th><td>"Job, leave and contact details of the people who report to them. Never pay, bank or ID."</td></tr>
                 <tr><th scope="row">"Employees"</th><td>"Their own record. They can change their details, which HR approves, and download a copy of everything held about them."</td></tr>
-                <tr><th scope="row">"Us"</th><td>"Only to fix a problem you’ve asked us to look at. "{tbd()}</td></tr>
+                <tr><th scope="row">"Us"</th><td>"Only the person who runs this HRMS, and only to fix a problem you’ve asked us to look at."</td></tr>
             </tbody></table>
             <p>"One company never sees another company’s data."</p>
             <h2>"How long it stays"</h2>
             <p>"When someone leaves, their sign-in stops working and their record becomes read-only. It’s kept for the retention period your company sets in its settings, then deleted. Backups are deleted after "{tbd()}"."</p>
-            <p>"If your company closes its account, all its data is deleted after "{tbd()}"."</p>
+            <p>"If your company closes its account, all its data is deleted after 30 days."</p>
             <h2>"What we don’t do"</h2>
             <ul>
                 <li>"No analytics, tracking or advertising."</li>

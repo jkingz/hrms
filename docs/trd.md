@@ -140,7 +140,8 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
   - It then deletes their files from storage. A storage failure is retried; it never blocks the database delete.
   - Past `payroll_export.rows` keep what was sent (a payroll record). They're deleted when the export is older than the retention period.
 - **Data download:** any user can download their own data as a zip containing JSON of their record, history, leave and requests, plus their documents. It's generated on request and streamed, never stored. An HR admin can generate the same download for an archived employee who asks for their data after leaving; it's logged in the access log.
-- **Backups:** daily, with point-in-time recovery, kept for 35 days. A purged person disappears from backups when those age out. This **must** be stated in the privacy notice.
+- **Backups:** daily, with point-in-time recovery. The retention period isn't decided yet (§17); 35 days is the working target. A purged person disappears from backups when those age out. The decided period **must** be stated in the privacy notice.
+- **Closing an account:** all of the company's data is deleted 30 days after it closes its account (stated on P2).
 
 ## 10. Scheduled jobs
 
@@ -206,7 +207,11 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 | Decision | Needed by |
 |---|---|
-| Production hosting region (affects GDPR data residency); staging is Singapore (ADR 0005) | Before the first paying client |
+| Production hosting provider and region (affects GDPR data residency), stated on P2; staging is Render, Neon and R2 in Singapore (ADR 0005) | Before the first paying client; soon |
+| Backup retention period (§9), stated in the privacy notice. Check what the chosen production host keeps | Before the draft banner comes off P2 (#49) |
+| Company responsible for the data, and its privacy contact address (P2, P3) | Before the draft banner comes off P2 and P3 (#49) |
+| Notice given before early access ends (P3) | Before the draft banner comes off P3 (#49) |
+| Liability and governing law (P3) | Before the draft banner comes off P3 (#49) |
 | Key-management service for at-rest encryption (§4) | Before the first paying client |
 | Antivirus scanning service (§12) | Before the first paying client |
 | Configurable weekend and leave-year start | When a client outside Saturday/Sunday or calendar-year norms signs up |
