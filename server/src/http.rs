@@ -3,11 +3,18 @@
 use axum::{
     Router,
     body::Body,
+    extract::ConnectInfo,
     http::{HeaderName, HeaderValue, Request, StatusCode, header},
     middleware::{Next, from_fn},
     response::{IntoResponse, Response},
 };
 use leptos::{config::Env, prelude::*};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     set_header::SetResponseHeaderLayer,
@@ -66,6 +73,66 @@ async fn same_origin(req: Request<Body>, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Counts requests per address in fixed windows.
+// shortcut: in memory, so a restart resets it and each instance counts alone; move to Postgres or the proxy when staging runs more than one.
+struct Limit {
+    max: u32,
+    per: Duration,
+    seen: Mutex<(Instant, HashMap<IpAddr, u32>)>,
+}
+
+impl Limit {
+    fn new(max: u32, per: Duration) -> Self {
+        Self {
+            max,
+            per,
+            seen: Mutex::new((Instant::now(), HashMap::new())),
+        }
+    }
+
+    /// True while `ip` is within its limit for the window `now` falls in.
+    fn allows(&self, ip: IpAddr, now: Instant) -> bool {
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        if now.duration_since(seen.0) >= self.per {
+            *seen = (now, HashMap::new()); // a new window forgets every address
+        }
+        let n = seen.1.entry(ip).or_default();
+        *n += 1;
+        *n <= self.max
+    }
+}
+
+/// Rate limits on server functions (TRD §3), per address: sign-in and sign-up 100 an hour each,
+/// anything else 600 a minute (high, as a whole office can share one address).
+async fn rate_limit(req: Request<Body>, next: Next) -> Response {
+    static SIGN_IN: LazyLock<Limit> = LazyLock::new(|| Limit::new(100, Duration::from_secs(3600)));
+    static SIGN_UP: LazyLock<Limit> = LazyLock::new(|| Limit::new(100, Duration::from_secs(3600)));
+    static ANY: LazyLock<Limit> = LazyLock::new(|| Limit::new(600, Duration::from_secs(60)));
+    let path = req.uri().path();
+    if path.starts_with("/api/") {
+        let peer = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map_or(IpAddr::from([0, 0, 0, 0]), |c| c.0.ip());
+        let ip = app::auth::client_ip(req.headers(), peer);
+        let now = Instant::now();
+        // loopback is development and the end-to-end tests, which sign up a Company per test;
+        // behind the proxy the address is never loopback
+        let ok = ip.is_loopback()
+            || ANY.allows(ip, now)
+                && (!path.starts_with("/api/sign_in") || SIGN_IN.allows(ip, now))
+                && (!path.starts_with("/api/sign_up") || SIGN_UP.allows(ip, now));
+        if !ok {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many requests. Try again later.",
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
+
 /// Wraps every route. The request span holds ids only: never the query string, headers or
 /// body, which can carry names, emails or Sensitive values.
 pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
@@ -101,6 +168,7 @@ pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> 
     });
     router
         .layer(from_fn(same_origin))
+        .layer(from_fn(rate_limit))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(STRICT_CSP),
@@ -198,6 +266,51 @@ mod tests {
         assert!(lines[0].contains(r#""path":"/employees""#), "{logs}");
         for secret in ["example.com", "name=", "secret-token"] {
             assert!(!logs.contains(secret), "{secret} leaked: {logs}");
+        }
+    }
+
+    #[test]
+    fn a_limit_counts_per_address_and_resets_each_window() {
+        let limit = Limit::new(2, Duration::from_secs(60));
+        let (a, b): (IpAddr, IpAddr) = (
+            "203.0.113.7".parse().unwrap(),
+            "198.51.100.1".parse().unwrap(),
+        );
+        let t = Instant::now();
+        assert!(limit.allows(a, t) && limit.allows(a, t));
+        assert!(!limit.allows(a, t), "3rd in the window");
+        assert!(limit.allows(b, t), "another address has its own count");
+        assert!(limit.allows(a, t + Duration::from_secs(60)), "a new window");
+    }
+
+    #[tokio::test]
+    async fn sign_in_and_sign_up_allow_100_an_hour_per_address_but_not_from_loopback() {
+        let ok = || async { "ok" };
+        let app = layers(
+            Router::new()
+                .route("/api/sign_in", axum::routing::post(ok))
+                .route("/api/sign_up", axum::routing::post(ok)),
+        );
+        let call = |path: &'static str, from: &'static str| {
+            let req = Request::post(path)
+                .header(header::HOST, "hrms.test")
+                .header(header::ORIGIN, "https://hrms.test")
+                .header("x-forwarded-for", from);
+            app.clone().oneshot(req.body(Body::empty()).unwrap())
+        };
+        for path in ["/api/sign_in", "/api/sign_up"] {
+            for _ in 0..100 {
+                assert_eq!(call(path, "203.0.113.7").await.unwrap().status(), 200);
+            }
+            assert_eq!(
+                call(path, "203.0.113.7").await.unwrap().status(),
+                429,
+                "{path}"
+            );
+            assert_eq!(call(path, "198.51.100.1").await.unwrap().status(), 200);
+            for _ in 0..101 {
+                assert_eq!(call(path, "127.0.0.1").await.unwrap().status(), 200);
+            }
         }
     }
 

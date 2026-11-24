@@ -29,8 +29,13 @@ pub fn password_problem(password: &str) -> Option<&'static str> {
     None
 }
 
+/// Each hash takes 19 MiB, so a burst of sign-ins or sign-ups queues here instead of
+/// running out of memory (TRD §3).
+static HASHING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
 /// argon2id with the crate defaults, which are OWASP's: 19 MiB, 2 passes, 1 lane.
 async fn hash_password(password: String) -> Option<String> {
+    let _turn = HASHING.acquire().await.ok()?;
     tokio::task::spawn_blocking(move || {
         Some(
             Argon2::default()
@@ -102,6 +107,9 @@ static NO_USER: LazyLock<String> = LazyLock::new(|| {
 });
 
 async fn password_matches(password: String, hash: Option<String>) -> bool {
+    let Ok(_turn) = HASHING.acquire().await else {
+        return false;
+    };
     tokio::task::spawn_blocking(move || {
         let hash = hash.unwrap_or_else(|| NO_USER.clone());
         PasswordHash::new(&hash).is_ok_and(|h| {
@@ -123,32 +131,46 @@ pub fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::IpAddr) -> std
         .unwrap_or(peer)
 }
 
-/// Login throttling (TRD §3): true while the email has 5 failures, or the address 20,
-/// in the last 15 minutes. Attempts then wait out the window, even with the right password.
-async fn throttled(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "select (select count(*) from sign_in_failure
-                 where email = $1::citext and at > now() - interval '15 minutes') >= 5
-             or (select count(*) from sign_in_failure
-                 where ip = $2::inet and at > now() - interval '15 minutes') >= 20",
+/// Login throttling (TRD §3): None while the email has 5 failures, or the address 20, in the
+/// last 15 minutes; attempts then wait out the window, even with the right password. Otherwise
+/// records this attempt as a failure before its password is checked, so guesses sent at once
+/// can't all pass the count, and returns that row's id for `release` on success.
+async fn reserve(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<Option<String>> {
+    let mut tx = pool.begin().await?;
+    // email first, then address, in every attempt, so two attempts never wait on each other
+    sqlx::query(
+        "select pg_advisory_xact_lock(1, hashtext(lower($1))), pg_advisory_xact_lock(2, hashtext($2))",
     )
     .bind(email)
     .bind(ip)
-    .fetch_one(pool)
-    .await
+    .execute(&mut *tx)
+    .await?;
+    let row = sqlx::query_scalar(
+        "with old as (delete from sign_in_failure where at <= now() - interval '15 minutes')
+         insert into sign_in_failure (email, ip)
+         select $1::citext, $2::inet
+         where (select count(*) from sign_in_failure
+                where email = $1::citext and at > now() - interval '15 minutes') < 5
+           and (select count(*) from sign_in_failure
+                where ip = $2::inet and at > now() - interval '15 minutes') < 20
+         returning ctid::text",
+    )
+    .bind(email)
+    .bind(ip)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(row)
 }
 
-/// Records a failed sign-in and drops the ones older than the window.
-async fn record_failure(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "with old as (delete from sign_in_failure where at <= now() - interval '15 minutes')
-         insert into sign_in_failure (email, ip) values ($1::citext, $2::inet)",
-    )
-    .bind(email)
-    .bind(ip)
-    .execute(pool)
-    .await
-    .map(drop)
+/// Takes back an attempt `reserve` recorded, once its password matched.
+async fn release(pool: &PgPool, row: &str) -> sqlx::Result<()> {
+    // shortcut: ctid is stable here because these rows are never updated; add an id column if they are
+    sqlx::query("delete from sign_in_failure where ctid = $1::tid")
+        .bind(row)
+        .execute(pool)
+        .await
+        .map(drop)
 }
 
 /// Signs in and returns a new session's `Set-Cookie` value. None for a wrong email or
@@ -162,9 +184,9 @@ pub async fn sign_in(
     ip: std::net::IpAddr,
 ) -> sqlx::Result<Option<String>> {
     let (email, ip) = (email.trim(), ip.to_string());
-    if throttled(pool, email, &ip).await? {
+    let Some(attempt) = reserve(pool, email, &ip).await? else {
         return Ok(None);
-    }
+    };
     let user: Option<(String, String)> = sqlx::query_as(
         "select id::text, password_hash from app_user
          where email = $1::citext and disabled_at is null and password_hash is not null",
@@ -174,12 +196,12 @@ pub async fn sign_in(
     .await?;
     let hash = user.as_ref().map(|(_, h)| h.clone());
     if !password_matches(password, hash).await {
-        record_failure(pool, email, &ip).await?;
         return Ok(None);
     }
     let Some((user_id, _)) = user else {
         return Ok(None);
     };
+    release(pool, &attempt).await?;
     start_session(&mut *pool.acquire().await?, &user_id)
         .await
         .map(Some)
