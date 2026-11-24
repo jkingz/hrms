@@ -8,6 +8,10 @@ One trusted place for a small company's employee records, leave and payroll prep
 The business whose HR data the system holds; every other thing belongs to exactly one Company.
 _Avoid_: Tenant, organisation, account
 
+**Time zone**:
+The Company's time zone (an IANA name, like Europe/London), which decides what day it is for the Company and the day each change is shown on. Filled in from the browser at sign-up.
+_Avoid_: Timezone, local time, server time
+
 **Employee**:
 The HR record of one person who works, has worked, or is about to work at the Company.
 _Avoid_: Staff member, worker, person, profile
