@@ -992,11 +992,11 @@ fn SignInPage() -> impl IntoView {
 }
 
 /// Counts CompanyPage's successful saves. A repeat save doesn't redirect (it is already on the
-/// saved URL), so the forms refetch on this as well as on the URL.
+/// saved URL), so the open form is rebuilt on this as well as on a move.
 #[derive(Clone, Copy)]
 struct Saves(RwSignal<u32>);
 
-/// After a successful save, refetches CompanyPage so the form shows what was stored.
+/// After a successful save, rebuilds CompanyPage's open form so it shows what was stored.
 fn count_save(ok: bool) {
     if ok {
         expect_context::<Saves>().0.update(|n| *n += 1);
@@ -1009,15 +1009,15 @@ fn count_save(ok: bool) {
 fn CompanyPage(settings: bool) -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let query = leptos_router::hooks::use_query_map();
-    // refetched on every move between steps or sections and after each save, so no form starts stale
+    // fetched once, only to tell whether there is a Company: a refetch would blank the whole
+    // page behind this Suspense (shell and section list too). Each form fetches its own data.
+    let company = Resource::new(|| (), |_| company_settings());
     let saves = RwSignal::new(0);
     provide_context(Saves(saves));
-    let company = Resource::new(
-        move || (query.read().to_query_string(), saves.get()),
-        |_| company_settings(),
-    );
     let key = if settings { "section" } else { "step" };
-    let step = move || query.read().get(key);
+    // a Memo, so the `state=saved` a save adds doesn't rebuild the form a second time
+    let step = Memo::new(move |_| query.read().get(key));
+    let step = move || step.get();
     view! {
         <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
@@ -1025,9 +1025,12 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                 match (me.await, company.await) {
                     (Ok(Some((_, hr, manager))), company) => {
                         let rail = destinations(hr, manager);
-                        let forms = move || match (company.clone(), step().as_deref()) {
+                        // a move or a save rebuilds the open form, which refetches what it shows
+                        let forms = move || {
+                            saves.track();
+                            match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
-                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
+                                    (Ok(Some(_)), Some("holidays")) => view! { <HolidaysStep settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
                                     (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
                                         view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
@@ -1037,12 +1040,13 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
                                     }.into_any(),
-                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c.0 zones=c.1 settings/> }.into_any(),
+                                    (Ok(Some(_)), _) => view! { <CompanyStep settings/> }.into_any(),
                                     (r, _) => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                                     }
-                                };
+                            }
+                        };
                         let current = move || step().unwrap_or_else(|| "company".into());
                         let page = if settings && hr {
                             view! {
@@ -1199,10 +1203,29 @@ fn Options(
     }
 }
 
-/// S4 step 1, Company and formats (#41). Each format option shows a sample in that format,
-/// through the same helpers every screen uses.
+/// S4 step 1, Company and formats (#41): the Company as stored, in [`CompanyForm`].
 #[component]
-fn CompanyStep(company: Company, zones: Vec<String>, settings: bool) -> impl IntoView {
+fn CompanyStep(settings: bool) -> impl IntoView {
+    let company = Resource::new(|| (), |_| company_settings());
+    view! {
+        <Suspense fallback=|| view! { <Skeleton/> }>
+            {move || Suspend::new(async move {
+                match company.await {
+                    Ok(Some((c, zones))) => view! { <CompanyForm company=c zones settings/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+/// S4 step 1's form. Each format option shows a sample in that format, through the same
+/// helpers every screen uses.
+#[component]
+fn CompanyForm(company: Company, zones: Vec<String>, settings: bool) -> impl IntoView {
     let (name, currency, date_format, number_format, retention, time_zone) = company;
     let action = ServerAction::<SaveCompany>::new();
     Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
@@ -1513,22 +1536,23 @@ fn LeaveForm(
 
 /// S4 step 3, Holidays (#38). Days show and are typed in the Company's date format.
 #[component]
-fn HolidaysStep(date_format: String, settings: bool) -> impl IntoView {
+fn HolidaysStep(settings: bool) -> impl IntoView {
+    // the Company too, for its date format: a save in Company and formats may have just changed it
+    let company = Resource::new(|| (), |_| company_settings());
     let list = Resource::new(|| (), |_| company_holidays());
     view! {
         <Suspense fallback=|| view! { <Skeleton/> }>
-            {move || {
-                let date_format = date_format.clone();
-                Suspend::new(async move {
-                    match list.await {
-                        Ok(h) => view! { <HolidaysForm holidays=h date_format settings/> }.into_any(),
-                        r => {
-                            let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                            view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
-                        }
+            {move || Suspend::new(async move {
+                match (company.await, list.await) {
+                    (Ok(Some((c, _))), Ok(h)) => {
+                        view! { <HolidaysForm holidays=h date_format=c.2 settings/> }.into_any()
                     }
-                })
-            }}
+                    (c, h) => {
+                        let m = failure(Some(c)).or_else(|| failure(Some(h))).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                }
+            })}
         </Suspense>
     }
 }
