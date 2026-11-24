@@ -36,6 +36,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # full debug info for the public pages' deep view types crashed the linker (signal 7) on the runner
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   LEPTOS_TAILWIND_VERSION: v4.3.5
 
 jobs:
