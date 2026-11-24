@@ -110,6 +110,7 @@ pub async fn sign_up(
     email: String,
     password: String,
     company_name: String,
+    #[server(default)] time_zone: Option<String>,
 ) -> Result<(), ServerFnError> {
     use auth::SignUpError;
     let form = auth::SignUp {
@@ -118,6 +119,7 @@ pub async fn sign_up(
         email,
         password,
         company_name,
+        time_zone,
     };
     match auth::sign_up(&expect_context(), form).await {
         Ok(cookie) => {
@@ -162,11 +164,10 @@ pub async fn sign_out() -> Result<(), ServerFnError> {
     Ok(())
 }
 
-/// The Company's name, currency, date and number format and retention in months, for an
-/// HR admin (`ManageSettings`).
+/// The Company's name, currency, date and number format, retention in months and Time zone,
+/// with the Time zones to choose from, for an HR admin (`ManageSettings`).
 #[server]
-pub async fn company_settings()
--> Result<Option<(String, String, String, String, i32)>, ServerFnError> {
+pub async fn company_settings() -> Result<Option<(Company, Vec<String>)>, ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
@@ -200,6 +201,9 @@ pub struct LeaveTypeRow {
     pub overflow_as_unpaid: String,
     pub archived: Option<String>,
 }
+
+/// Name, currency, date format, number format, retention in months, Time zone.
+pub type Company = (String, String, String, String, i32, String);
 
 /// One S19 History entry as shown: what changed, the field, its old and new value, who changed
 /// it and on which day, all in the Company's formats.
@@ -451,13 +455,21 @@ pub async fn save_company(
     date_format: String,
     number_format: String,
     retention_months: String,
+    time_zone: String,
     #[server(default)] settings: Option<String>,
 ) -> Result<(), ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let Ok(retention) = retention_months.parse() else {
         return Err(ServerFnError::new("retention_months"));
     };
-    let new = (name, currency, date_format, number_format, retention);
+    let new = (
+        name,
+        currency,
+        date_format,
+        number_format,
+        retention,
+        time_zone,
+    );
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
         if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
@@ -914,6 +926,21 @@ fn Submit(pending: Signal<bool>, idle: &'static str, busy: &'static str) -> impl
 #[component]
 fn SignUpPage() -> impl IntoView {
     let action = ServerAction::<SignUp>::new();
+    let time_zone = RwSignal::new(String::new());
+    // effects run only in the browser, the one place that knows its time zone
+    Effect::new(move |_| {
+        #[cfg(feature = "hydrate")]
+        {
+            use leptos::web_sys::js_sys::{Array, Intl::DateTimeFormat, Object, Reflect};
+            let options = DateTimeFormat::new(&Array::new(), &Object::new()).resolved_options();
+            if let Some(tz) = Reflect::get(&options, &"timeZone".into())
+                .ok()
+                .and_then(|v| v.as_string())
+            {
+                time_zone.set(tz);
+            }
+        }
+    });
     let switch =
         view! { "Already have an account? " <a class="link" href="/sign-in">"Sign in"</a> };
     view! {
@@ -927,6 +954,8 @@ fn SignUpPage() -> impl IntoView {
                 <PasswordField autocomplete="new-password" hint="At least 12 characters. A short phrase works well"/>
                 <Field label="Company name" name="company_name" autocomplete="organization"
                     hint="Shown to your team on their invites"/>
+                // empty until hydrated; then sign-up stores UTC, changeable in Settings
+                <input type="hidden" name="time_zone" value=time_zone/>
                 <Submit pending=action.pending().into() idle="Create account" busy="Creating your account"/>
             </ActionForm>
         </AuthCard>
@@ -984,7 +1013,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                         let rail = destinations(hr, manager);
                         let forms = move || match (company.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
-                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.2 settings/> }.into_any(),
+                                    (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
                                     (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
                                         view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
@@ -994,7 +1023,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
                                     }.into_any(),
-                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c settings/> }.into_any(),
+                                    (Ok(Some(c)), _) => view! { <CompanyStep company=c.0 zones=c.1 settings/> }.into_any(),
                                     (r, _) => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
@@ -1139,17 +1168,16 @@ fn Options(
 /// S4 step 1, Company and formats (#41). Each format option shows a sample in that format,
 /// through the same helpers every screen uses.
 #[component]
-fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -> impl IntoView {
-    let (name, currency, date_format, number_format, retention) = company;
+fn CompanyStep(company: Company, zones: Vec<String>, settings: bool) -> impl IntoView {
+    let (name, currency, date_format, number_format, retention, time_zone) = company;
     let action = ServerAction::<SaveCompany>::new();
     Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
     let problem = Signal::derive(move || failure(action.value().get()));
     let bad = move |field: &'static str| move || problem.get().as_deref() == Some(field);
     let alert = Signal::derive(move || {
         problem.get().map(|m| match m.as_str() {
-            "name" | "currency" | "date_format" | "number_format" | "retention_months" => {
-                FIX_ONE.to_owned()
-            }
+            "name" | "currency" | "date_format" | "number_format" | "retention_months"
+            | "time_zone" => FIX_ONE.to_owned(),
             _ => m,
         })
     });
@@ -1163,6 +1191,10 @@ fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -
     .into();
     if !periods.iter().any(|(m, _)| *m == retention) {
         periods.push((retention, format!("{retention} months")));
+    }
+    let mut zones = zones;
+    if !zones.contains(&time_zone) {
+        zones.insert(0, time_zone.clone());
     }
     let dates = format::DATE_FORMATS
         .map(|(f, _)| (f, format::date("2025-11-22", f)))
@@ -1197,6 +1229,27 @@ fn CompanyStep(company: (String, String, String, String, i32), settings: bool) -
                             }).collect_view()}
                         </select>
                         <span id="currency-hint" class="text-xs font-regular text-ink-3">"Used for pay and the payroll export"</span>
+                    </label>
+                    <label class=LABEL>
+                        "Time zone"
+                        <select class=SELECT name="time_zone"
+                            aria-invalid=move || bad("time_zone")().then_some("true")
+                            aria-describedby="time-zone-hint">
+                            {zones.into_iter().map(|z| view! {
+                                <option selected=z == time_zone value=z.clone()>{z.replace('_', " ")}</option>
+                            }).collect_view()}
+                        </select>
+                        <span id="time-zone-hint" class=move || if bad("time_zone")() {
+                            "text-xs font-medium text-danger"
+                        } else {
+                            "text-xs font-regular text-ink-3"
+                        }>
+                            {move || if bad("time_zone")() {
+                                "Choose your company's time zone"
+                            } else {
+                                "Decides what day it is for your company. Set from your browser when you signed up"
+                            }}
+                        </span>
                     </label>
                 </div>
                 <Options legend="Dates" name="date_format" options=dates current=date_format/>

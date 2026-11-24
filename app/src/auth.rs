@@ -232,6 +232,8 @@ pub struct SignUp {
     pub email: String,
     pub password: String,
     pub company_name: String,
+    /// The browser's IANA time zone; anything Postgres doesn't know becomes UTC
+    pub time_zone: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -270,9 +272,13 @@ pub async fn sign_up(pool: &PgPool, f: SignUp) -> Result<String, SignUpError> {
         .ok_or(SignUpError::Internal)?;
     let company = uuid::Uuid::new_v4().to_string();
     in_company(pool, &company, async |c| {
-        sqlx::query("insert into company (id, name) values ($1::uuid, $2)")
+        sqlx::query(
+            "insert into company (id, name, time_zone)
+             values ($1::uuid, $2, coalesce((select name from pg_timezone_names where name = $3), 'UTC'))",
+        )
             .bind(&company)
             .bind(f.company_name.trim())
+            .bind(&f.time_zone)
             .execute(&mut *c)
             .await?;
         let employee: String = sqlx::query_scalar(
