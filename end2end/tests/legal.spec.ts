@@ -27,7 +27,7 @@ test("P2 and P3 are reached from P1's footer, are marked draft, and lead back ho
   await expect(main).toContainText("every reveal is logged");
   await expect(main).toContainText("No analytics, tracking or advertising.");
   // every unknown says "to confirm" rather than inventing it
-  await expect(main.getByText("to confirm", { exact: true })).toHaveCount(6);
+  await expect(main.getByText("to confirm", { exact: true })).toHaveCount(4);
 
   await page.getByRole("contentinfo").getByRole("link", { name: "Terms (draft)" }).click();
   await expect(page).toHaveURL("/terms");

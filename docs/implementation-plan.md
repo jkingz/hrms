@@ -79,7 +79,7 @@ Runs after M2, alongside M3. Numbered M2b so M3–M8 keep their numbers.
 
 - P1 replaces the signed-out page: server-rendered and complete without JavaScript; the Reveal demo and the "View as" switch are added when JavaScript runs. Sample data only, never a real company's.
 - P2 and P3 as drafts, with the draft banner and every unknown marked "to confirm"; shared public header and footer.
-- The "to confirm" items (hosting region, responsible company and contact, backup retention, deletion after closing, liability, governing law) are the owner's to settle. They block removing the draft banner, not shipping the pages.
+- The "to confirm" items (hosting region, responsible company and contact, backup retention, liability, notice before early access ends, governing law) are the owner's to settle. They block removing the draft banner, not shipping the pages.
 
 **Done when:** a signed-out visitor to the staging URL sees P1, can reach P2, P3, sign-in and sign-up from it, and every page works with JavaScript off.
 
