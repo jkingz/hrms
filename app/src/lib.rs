@@ -780,7 +780,8 @@ fn Checklist(
                     </p>
                     <div class="h-1.5 overflow-hidden rounded-md bg-line-2" role="progressbar"
                         aria-label="Setup progress" aria-valuemin="0" aria-valuemax="5" aria-valuenow=count>
-                        <span class="block h-full bg-ok" style=format!("width:{}%", count * 20)></span>
+                        // a class, not a style attribute: the CSP blocks inline styles
+                        <span class=["w-0", "w-1/5", "w-2/5", "w-3/5", "w-4/5", "w-full"][count].to_owned() + " block h-full bg-ok"></span>
                     </div>
                     <div class="mt-2 text-sm text-ink-2">
                         {if count == 5 { "Setup done".to_owned() } else { format!("{count} of 5 done · about {minutes} minutes left") }}
@@ -1005,15 +1006,20 @@ fn CompanyPage(settings: bool) -> impl IntoView {
         move || (query.read().to_query_string(), saves.get()),
         |_| company_settings(),
     );
-    let step = move || query.read().get(if settings { "section" } else { "step" });
+    let key = if settings { "section" } else { "step" };
+    let step = move || query.read().get(key);
+    let pending = RwSignal::new(false);
     view! {
         <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
-        <Suspense fallback=|| ()>
+        // Transition, not Suspense: the page stays up while `company` refetches on a move or a save
+        <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> } set_pending=pending>
             {move || Suspend::new(async move {
                 match (me.await, company.await) {
                     (Ok(Some((_, hr, manager))), company) => {
                         let rail = destinations(hr, manager);
-                        let forms = move || match (company.clone(), step().as_deref()) {
+                        // untracked: a move changes `company`'s key, which reruns this block, so
+                        // tracking the step too would build (and fetch) the section twice
+                        let forms = move || match (company.clone(), query.read_untracked().get(key).as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(c)), Some("holidays")) => view! { <HolidaysStep date_format=c.0.2 settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
@@ -1031,6 +1037,11 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                                     }
                                 };
+                        // the stale form hides while the new one loads, so nothing is typed into a form about to go
+                        let forms = view! {
+                            <div class:hidden=move || pending.get()>{forms}</div>
+                            <Show when=move || pending.get()><Skeleton/></Show>
+                        };
                         let current = move || step().unwrap_or_else(|| "company".into());
                         let page = if settings && hr {
                             view! {
@@ -1057,7 +1068,27 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                     }.into_any(),
                 }
             })}
-        </Suspense>
+        </Transition>
+    }
+}
+
+/// The design system's loading state: skeleton bars where a form's labels and values will be.
+/// `bare` drops the card, for a section that already draws its own.
+#[component]
+fn Skeleton(#[prop(optional)] bare: bool) -> impl IntoView {
+    let bars = view! {
+        <div class="grid gap-4" aria-busy="true" aria-label="Loading">
+            <span class="sk h-4 w-30"></span>
+            <span class="grid gap-2"><span class="sk w-20"></span><span class="sk w-60"></span></span>
+            <span class="grid gap-2"><span class="sk w-18"></span><span class="sk w-45"></span></span>
+            <span class="grid gap-2"><span class="sk w-24"></span><span class="sk w-36"></span></span>
+        </div>
+    };
+    if bare {
+        bars.into_any()
+    } else {
+        view! { <div class="max-w-200 rounded-lg border border-line bg-surface p-6">{bars}</div> }
+            .into_any()
     }
 }
 
@@ -1299,7 +1330,7 @@ fn LeaveStep(settings: bool) -> impl IntoView {
     Effect::new(move |_| count_save(matches!(action.value().get(), Some(Ok(())))));
     let types = Resource::new(|| (), |_| leave_policy());
     view! {
-        <Suspense fallback=|| ()>
+        <Suspense fallback=|| view! { <Skeleton/> }>
             {move || Suspend::new(async move {
                 match types.await {
                     Ok(t) => view! { <LeaveForm types=t action settings/> }.into_any(),
@@ -1484,7 +1515,7 @@ fn LeaveForm(
 fn HolidaysStep(date_format: String, settings: bool) -> impl IntoView {
     let list = Resource::new(|| (), |_| company_holidays());
     view! {
-        <Suspense fallback=|| ()>
+        <Suspense fallback=|| view! { <Skeleton/> }>
             {move || {
                 let date_format = date_format.clone();
                 Suspend::new(async move {
@@ -1637,7 +1668,7 @@ fn HolidaysForm(
 fn ListStep(kinds: bool) -> impl IntoView {
     let list = Resource::new(|| (), move |_| company_list(kinds));
     view! {
-        <Suspense fallback=|| ()>
+        <Suspense fallback=|| view! { <Skeleton/> }>
             {move || Suspend::new(async move {
                 match list.await {
                     Ok(l) => view! { <ListForm list=l kinds/> }.into_any(),
@@ -1835,7 +1866,7 @@ fn HistoryStep() -> impl IntoView {
         <section class="max-w-200 rounded-lg border border-line bg-surface">
             {form_head(true, "", "History", "Every change to these settings, newest first.")}
             <div class="px-6 pt-5 pb-6">
-                <Suspense fallback=|| ()>
+                <Suspense fallback=|| view! { <Skeleton bare=true/> }>
                     {move || Suspend::new(async move {
                         match changes.await {
                             Ok(l) if l.is_empty() => view! {
