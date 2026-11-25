@@ -261,3 +261,24 @@ pub async fn profile(
         },
     ))
 }
+
+/// S8: every Employee in the Company with their Employment status, read from their dates
+/// in the Company's time zone (TRD §9), in one query (§13), ordered by name.
+pub async fn directory(c: &mut PgConnection) -> sqlx::Result<Vec<crate::Person>> {
+    sqlx::query_as(
+        "select e.id::text, e.first_name || ' ' || e.last_name, e.work_email::text, e.job_title,
+                d.name, m.first_name || ' ' || m.last_name,
+                case when e.end_date < t.today then 'archived'
+                     when e.end_date is not null then 'leaving'
+                     when e.start_date > t.today then 'upcoming'
+                     else 'employed' end
+         from employee e
+         join company co on co.id = e.company_id
+         cross join lateral (select (now() at time zone co.time_zone)::date as today) t
+         left join department d on d.id = e.department_id
+         left join employee m on m.id = e.manager_id
+         order by e.first_name, e.last_name",
+    )
+    .fetch_all(c)
+    .await
+}
