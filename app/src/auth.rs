@@ -275,10 +275,7 @@ pub async fn sign_up(pool: &PgPool, f: SignUp) -> Result<String, SignUpError> {
         return Err(SignUpError::Invalid("Enter your first and last name."));
     }
     let email = f.email.trim();
-    let valid_email = email
-        .split_once('@')
-        .is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && email.len() <= 254);
-    if !valid_email {
+    if !valid_email(email) {
         return Err(SignUpError::Invalid(
             "Enter your work email, like name@company.com.",
         ));
@@ -334,6 +331,14 @@ pub async fn sign_up(pool: &PgPool, f: SignUp) -> Result<String, SignUpError> {
             SignUpError::Internal
         }
     })
+}
+
+/// Shaped like an address: something@domain.tld, at most 254 characters. Whether it reaches
+/// anyone only an invite can tell.
+pub fn valid_email(email: &str) -> bool {
+    email
+        .split_once('@')
+        .is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && email.len() <= 254)
 }
 
 #[cfg(test)]

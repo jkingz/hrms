@@ -14,11 +14,14 @@ test("S19 Settings saves each section on its own and shows it saved", async ({ p
   await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
   await page.getByLabel("Company name").fill(`Brightwell ${id}`);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "Main" });
+  await expect(rail).toBeVisible();
+  await rail.evaluate((node) => node.setAttribute("data-original-rail", ""));
 
-  // reached from the rail; opens on Company and formats
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  // The same rail stays mounted as the Settings page opens.
+  await rail.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+  await expect(rail).toHaveAttribute("data-original-rail", "");
   const sections = page.getByRole("navigation", { name: "Settings" });
   await expect(sections.getByRole("link", { name: "Company and formats" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Company and formats");
