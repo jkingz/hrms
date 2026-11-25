@@ -59,8 +59,8 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
                     <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
-                    // shortcut: People, Leave and Payroll show the 404 until their screens are built (M2+).
-                    <Route path=StaticSegment("people") view=NotFound/>
+                    // shortcut: Leave and Payroll show the 404 until their screens are built (M2+).
+                    <Route path=StaticSegment("people") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
@@ -408,6 +408,18 @@ pub type Profile = (
     Option<String>,
 );
 
+/// One S8 row: id, name, work email, job title, Department, Manager and Employment status
+/// (upcoming, employed, leaving or archived).
+pub type Person = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
 #[cfg(feature = "ssr")]
 const NOT_HR: &str = "Only HR admins can add people.";
 #[cfg(feature = "ssr")]
@@ -509,6 +521,24 @@ pub async fn employee_profile(id: String) -> Result<Profile, ServerFnError> {
     .await
     .map_err(|e| internal("employee profile", e))?;
     r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
+/// S8 People directory (#68): everyone in the Company, for an HR admin (`ViewDirectory` of
+/// the whole Company; a Manager's own team is #77).
+#[server]
+pub async fn people() -> Result<Vec<Person>, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        match authorize(&me, Action::ViewDirectory, &Target::Company) {
+            Ok(()) => employees::directory(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("people", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Only HR admins can see everyone in the company."))
 }
 
 /// One row of S19's Departments or Document kinds as the form sends it: an empty `id` is a new
@@ -2147,6 +2177,199 @@ fn signed_in_page(
     }
 }
 
+/// S8's status filters: (Employment status, button label, what an empty filter says).
+/// "All" is everyone not archived, as in the design.
+// shortcut: no Incomplete, Needs attention (#76) or Invited (M4) filters yet, and no Department filter.
+const STATUSES: [(&str, &str, &str); 5] = [
+    ("", "All", "No one here yet"),
+    ("upcoming", "Upcoming", "No one is about to start"),
+    ("employed", "Employed", "No one is employed right now"),
+    ("leaving", "Leaving", "No one is leaving"),
+    ("archived", "Archived", "No one has left yet"),
+];
+
+#[component]
+fn PeoplePage() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let list = Resource::new(|| (), |_| people());
+    let loading = || {
+        view! {
+            <div class="p-6"><div class="grid gap-3 rounded-lg border border-line bg-surface p-4" aria-busy="true" aria-label="Loading">
+                {(0..8).map(|_| view! {
+                    <div class="flex items-center gap-3"><span class="sk size-8"></span><span class="sk w-40"></span><span class="sk w-36"></span></div>
+                }).collect_view()}
+            </div></div>
+        }
+    };
+    view! {
+        <Title text="People — HRMS"/>
+        <Suspense fallback=loading>
+            {move || Suspend::new(async move {
+                let page = match list.await {
+                    Ok(rows) => view! { <Directory rows/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                };
+                signed_in_page(me.await, page)
+            })}
+        </Suspense>
+    }
+}
+
+/// S8's table, filtered in the browser: the page has everyone already (at most 200 current).
+#[component]
+fn Directory(rows: Vec<Person>) -> impl IntoView {
+    let status = RwSignal::new("");
+    let query = RwSignal::new(String::new());
+    let count = |s: &str| {
+        rows.iter()
+            .filter(|p| {
+                if s.is_empty() {
+                    p.6 != "archived"
+                } else {
+                    p.6 == s
+                }
+            })
+            .count()
+    };
+    let counts = STATUSES.map(|(s, ..)| count(s));
+    let current = counts[0];
+    let rows = StoredValue::new(rows);
+    let shown = move || {
+        let (s, q) = (status.get(), query.get().trim().to_lowercase());
+        rows.read_value()
+            .iter()
+            .filter(|p| {
+                if s.is_empty() {
+                    p.6 != "archived"
+                } else {
+                    p.6 == s
+                }
+            })
+            .filter(|p| {
+                q.is_empty()
+                    || [Some(&p.1), Some(&p.2), p.3.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|v| v.to_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let td = "border-t border-line-2 px-4 py-2.5 align-middle";
+    let th = "whitespace-nowrap border-b border-line px-4 py-2.5 text-left text-sm font-regular text-ink-3";
+    let empty = |title: String, text: &'static str, actions: AnyView| {
+        view! {
+            <div class="grid justify-items-center gap-1 px-6 py-14 text-center">
+                <h2 class="text-lg font-semibold text-ink">{title}</h2>
+                <p class="mb-3 max-w-110 text-ink-2">{text}</p>
+                <div class="flex flex-wrap justify-center gap-2">{actions}</div>
+            </div>
+        }
+    };
+    view! {
+        <div class="flex flex-wrap items-center gap-3">
+            <h1 class="text-xl font-semibold text-ink">"People"</h1>
+            <span class="text-lg text-ink-3 tabular-nums">{current}</span>
+            // shortcut: no Import button until CSV import (S5) is built
+            <a class="btn pri ml-auto" href="/people/new">"Add employee"</a>
+        </div>
+        <div class="rounded-lg border border-line bg-surface">
+            <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+                <label class="flex h-(--size-control) w-65 max-w-full items-center gap-2 rounded-sm border border-line-input px-2.5 text-ink-3 focus-within:outline-2 focus-within:outline-action">
+                    <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>
+                    </svg>
+                    <input class="w-full border-0 text-ink outline-0" type="search" placeholder="Name, title or email"
+                        aria-label="Filter people" prop:value=move || query.get()
+                        on:input=move |e| query.set(event_target_value(&e))/>
+                </label>
+                <div class="flex flex-wrap gap-1.5 min-[1100px]:ml-auto" role="group" aria-label="Status">
+                    {STATUSES.into_iter().zip(counts).map(|((s, label, _), n)| view! {
+                        <button type="button" aria-pressed=move || (status.get() == s).to_string()
+                            class="min-h-7 rounded-sm border border-line bg-surface px-2.5 text-sm font-medium text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface"
+                            on:click=move |_| status.set(s)>
+                            {label}" "<span class="tabular-nums">{n}</span>
+                        </button>
+                    }).collect_view()}
+                </div>
+            </div>
+            {move || {
+                let list = shown();
+                let q = query.get();
+                let s = status.get();
+                if list.is_empty() && !q.trim().is_empty() {
+                    let archived = (s != "archived").then(|| view! {
+                        <button type="button" class="btn" on:click=move |_| status.set("archived")>"Search archived"</button>
+                    });
+                    return empty(
+                        format!("No one matches \"{}\"", q.trim()),
+                        "Check the spelling, or look in Archived for people who have left.",
+                        view! {
+                            <button type="button" class="btn" on:click=move |_| query.set(String::new())>"Clear search"</button>
+                            {archived}
+                        }.into_any(),
+                    ).into_any();
+                }
+                if list.is_empty() {
+                    let (_, _, title) = STATUSES.into_iter().find(|(k, ..)| *k == s).unwrap_or(STATUSES[0]);
+                    return empty(
+                        title.to_owned(),
+                        "Add people one by one. Each person gets a record with history from day one.",
+                        view! { <a class="btn pri" href="/people/new">"Add employee"</a> }.into_any(),
+                    ).into_any();
+                }
+                let n = list.len();
+                let of = STATUSES.into_iter().zip(counts).find(|((k, ..), _)| *k == s).map_or(current, |(_, c)| c);
+                view! {
+                    <div class="overflow-x-auto">
+                        <table class="w-full border-collapse">
+                            <thead><tr>
+                                <th class=th>"Name"</th>
+                                <th class=th>"Job title"</th>
+                                <th class=th.to_owned() + " max-[1099px]:hidden">"Department"</th>
+                                <th class=th.to_owned() + " max-[1279px]:hidden">"Manager"</th>
+                                <th class=th>"Status"</th>
+                            </tr></thead>
+                            <tbody>
+                                {list.into_iter().map(|(id, name, email, title, department, manager, status)| {
+                                    let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+                                    let label = STATUSES.iter().find(|(k, ..)| *k == status).map_or("", |(_, l, _)| l);
+                                    let chip = if status == "employed" { "chip ok" } else { "chip" };
+                                    let none = || view! { <span class="text-ink-3">"None"</span> };
+                                    view! {
+                                        <tr class="hover:bg-surface-hover [&:first-child>td]:border-t-0">
+                                            <td class=td>
+                                                <div class="flex items-center gap-2.5">
+                                                    <span class="av" aria-hidden="true">{initials}</span>
+                                                    <span>
+                                                        <a class="font-medium text-ink no-underline hover:text-action" href=format!("/people/{id}")>{name}</a>
+                                                        <small class="block text-xs text-ink-3">{email}</small>
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td class=td>{title}</td>
+                                            <td class=td.to_owned() + " max-[1099px]:hidden">{department}</td>
+                                            <td class=td.to_owned() + " max-[1279px]:hidden">{manager.map_or_else(|| none().into_any(), |m| m.into_any())}</td>
+                                            <td class=td><span class=chip>{label}</span></td>
+                                        </tr>
+                                    }
+                                }).collect_view()}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex justify-between gap-4 border-t border-line px-4 py-3 text-sm text-ink-3">
+                        <span>{format!("Showing {n} of {of}")}</span>
+                        <span>"By name"</span>
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+}
+
 #[component]
 fn AddEmployeePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
@@ -2314,8 +2537,7 @@ fn AddForm(form: NewForm) -> impl IntoView {
                 </section>
             </div>
             <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
-                // shortcut: Cancel goes home until the People directory (#68) exists
-                <a class="btn mr-auto" href="/">"Cancel"</a>
+                <a class="btn mr-auto" href="/people">"Cancel"</a>
                 <button type="submit" class="btn" disabled=move || action.pending().get()
                     aria-busy=move || action.pending().get().to_string()>
                     {move || if action.pending().get() { "Saving" } else { "Save without invite" }}

@@ -1,5 +1,5 @@
 // Adding an Employee (S11, #67): what one save writes, and what it refuses with nothing written.
-use app::employees::{FULL, NewEmployee, add};
+use app::employees::{FULL, NewEmployee, add, directory};
 use sqlx::PgPool;
 
 /// A Company with one Employee, Hana Rao, who is its HR admin; returns her User id.
@@ -135,4 +135,36 @@ async fn a_company_with_200_current_employees_adds_no_more(pool: PgPool) {
         .await
         .unwrap();
     assert!(add(&mut c, &user, ruth()).await.unwrap().is_ok());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_directory_reads_each_employment_status_from_the_dates(pool: PgPool) {
+    hr(&pool).await;
+    // Hana (employed, set up above) manages everyone; dates are relative to today
+    sqlx::query(
+        "insert into employee (company_id, first_name, last_name, work_email, start_date, end_date, manager_id)
+         select company_id, f, 'Lee', f || '@acme.test', current_date + s, current_date + e, id
+         from employee, (values ('Abe', 30, null), ('Bo', -300, 5), ('Cy', -300, -2))
+                        as v (f, s, e)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    let rows: Vec<(String, Option<String>, String)> = directory(&mut c)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, name, .., manager, status)| (name, manager, status))
+        .collect();
+    let hana = || Some("Hana Rao".to_owned());
+    assert_eq!(
+        rows,
+        [
+            ("Abe Lee".to_owned(), hana(), "upcoming".to_owned()),
+            ("Bo Lee".to_owned(), hana(), "leaving".to_owned()),
+            ("Cy Lee".to_owned(), hana(), "archived".to_owned()),
+            ("Hana Rao".to_owned(), None, "employed".to_owned()),
+        ]
+    );
 }
