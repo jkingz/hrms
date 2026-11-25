@@ -48,7 +48,7 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/hrms.css"/>
         <Title text="HRMS"/>
         <Router>
-            <Routes fallback=|| view! { <main>"Page not found."</main> }>
+            <Routes fallback=NotFound>
                 <Route path=StaticSegment("privacy") view=home::Privacy/>
                 <Route path=StaticSegment("terms") view=home::Terms/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
@@ -59,6 +59,10 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
                     <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
+                    // shortcut: People, Leave and Payroll show the 404 until their screens are built (M2+).
+                    <Route path=StaticSegment("people") view=NotFound/>
+                    <Route path=StaticSegment("leave") view=NotFound/>
+                    <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
                 </ParentRoute>
@@ -689,6 +693,7 @@ fn destinations(hr: bool, manager: bool) -> &'static [Destination] {
 fn SignedIn() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let path = leptos_router::hooks::use_location().pathname;
+    let sign_out = ServerAction::<SignOut>::new();
     view! {
         <div class="app [&:not(:has(>nav))]:contents">
             <Suspense fallback=|| ()>
@@ -715,8 +720,15 @@ fn SignedIn() -> impl IntoView {
                                         .unwrap_or(&rail[0])
                                         .0
                                 };
-                                // shortcut: add search and shortcuts when those screens are ready
-                                Some(view! { <header class="top"><span class="crumb"><b>{crumb}</b></span></header> })
+                                // shortcut: add search and shortcuts when those screens are ready; Sign out moves into a person menu then
+                                Some(view! {
+                                    <header class="top">
+                                        <span class="crumb"><b>{crumb}</b></span>
+                                        <ActionForm action=sign_out attr:class="ml-auto">
+                                            <button type="submit" class="btn">"Sign out"</button>
+                                        </ActionForm>
+                                    </header>
+                                })
                             }
                             _ => None,
                         }
@@ -745,11 +757,37 @@ fn Rail(links: &'static [Destination]) -> impl IntoView {
     }
 }
 
+/// The 404: an unknown address, or a rail destination whose screen isn't built yet.
+#[component]
+fn NotFound() -> impl IntoView {
+    #[cfg(feature = "ssr")]
+    if let Some(r) = use_context::<leptos_axum::ResponseOptions>() {
+        r.set_status(axum::http::StatusCode::NOT_FOUND);
+    }
+    view! {
+        <main class="grid min-h-[calc(100vh-var(--size-topbar))] place-items-center p-6">
+            <div class="grid max-w-[400px] justify-items-center gap-4 text-center">
+                <div class="relative mb-2 grid size-24 place-items-center rounded-full bg-action-tint text-action">
+                    <svg class="size-10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5"/>
+                    </svg>
+                    <span class="absolute -right-1 -top-1 rounded-full border border-line bg-surface px-2 text-xs font-semibold text-ink-2 tabular-nums">"404"</span>
+                </div>
+                <h1 class="text-xl font-semibold text-ink">"This page isn't here"</h1>
+                <p class="text-md text-ink-2">
+                    "It may not be built yet, or the address may have changed. Nothing you saved is affected."
+                </p>
+                <a class="btn pri mt-2" href="/">"Back to home"</a>
+            </div>
+        </main>
+    }
+}
+
 #[component]
 fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let setup = Resource::new(|| (), |_| setup_status());
-    let sign_out = ServerAction::<SignOut>::new();
     view! {
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
@@ -762,10 +800,6 @@ fn HomePage() -> impl IntoView {
                         view! {
                             <main class="grid gap-2 p-6">
                                 {page}
-                                // shortcut: signing out lives here until the top bar has a person menu
-                                <ActionForm action=sign_out>
-                                    <button type="submit" class="btn">"Sign out"</button>
-                                </ActionForm>
                             </main>
                         }.into_any()
                     }
