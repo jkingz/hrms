@@ -55,7 +55,7 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 
 | Data / action | HR admin | Manager (anyone with direct reports) | Employee |
 |---|---|---|---|
-| Directory and job details | All in company | Direct reports | Self |
+| Directory and job details | All in company, edit | Direct reports | Self |
 | Personal and emergency details | All, edit | Direct reports, read-only | Self: propose edits |
 | Pay | Reveal (logged), edit | **Never** | Self: reveal (logged), read-only |
 | Bank and ID numbers, sensitive documents | Reveal (logged), edit | **Never** | Self: reveal (logged), propose edits |

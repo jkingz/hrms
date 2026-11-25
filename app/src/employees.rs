@@ -1,10 +1,11 @@
-//! People (M3): adding an Employee (S11, #67) and the profile that opens after (S9).
+//! People (M3): adding an Employee (S11, #67), their profile (S9) and editing it in place (#69).
 //! Server only.
 
 use crate::auth::valid_email;
 use crate::format::{date, parse_amount, parse_date};
-use crate::{EMPLOYMENT, NewForm, Profile};
-use sqlx::PgConnection;
+use crate::{EMPLOYMENT, JOB, NewForm, PERSONAL, Record};
+use sqlx::{PgConnection, Row};
+use std::collections::BTreeMap;
 
 /// The most current Employees a Company has (requirements: companies of up to 200).
 pub const LIMIT: i64 = 200;
@@ -187,56 +188,87 @@ pub async fn add(
             ("pay_rate", rate, "effective_date", pay_from),
         ]);
     }
-    let (entities, ids, fields, values): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) =
-        rows.into_iter()
-            .fold(Default::default(), |mut a, (e, i, f, v)| {
-                a.0.push(e);
-                a.1.push(i);
-                a.2.push(f);
-                a.3.push(v);
-                a
-            });
-    sqlx::query(
-        "insert into field_change (company_id, employee_id, entity, entity_id, field, new_value,
-                                   source, changed_by, changed_by_name)
-         select u.company_id, $2::uuid, f.entity, f.entity_id::uuid, f.field, f.new,
-                'manual', u.id, e.first_name || ' ' || e.last_name
-         from app_user u left join employee e on e.id = u.employee_id,
-              unnest($3::text[], $4::text[], $5::text[], $6::text[]) as f (entity, entity_id, field, new)
-         where u.id = $1::uuid",
-    )
-    .bind(user)
-    .bind(&id)
-    .bind(entities)
-    .bind(ids)
-    .bind(fields)
-    .bind(values)
-    .execute(c)
-    .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(e, i, f, v)| (e, i, f, None, Some(v), false))
+        .collect();
+    history(c, user, &id, rows).await?;
     Ok(Ok(id))
 }
 
-/// A current Employee's basic profile and their Manager's id (for `authorize`), or None when
-/// there is no such Employee in this Company.
-pub async fn profile(
+/// One Field history row: entity, entity id, field, old value, new value, `overwrote_newer`.
+type Change<'a> = (
+    &'a str,
+    String,
+    &'a str,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+/// Writes `rows` to one Employee's Field history as a manual change by `user`.
+async fn history(
     c: &mut PgConnection,
-    id: &str,
-) -> sqlx::Result<Option<(Option<String>, Profile)>> {
-    type Row = (
-        Option<String>,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        String,
-        Option<String>,
-        String,
-    );
-    let row: Option<Row> = sqlx::query_as(
-        "select e.manager_id::text, e.first_name || ' ' || e.last_name, e.work_email::text,
-                e.job_title, d.name, m.first_name || ' ' || m.last_name, e.start_date::text,
-                e.employment_type::text, co.date_format
+    user: &str,
+    employee: &str,
+    rows: Vec<Change<'_>>,
+) -> sqlx::Result<()> {
+    let (mut entities, mut ids, mut fields) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut olds, mut news, mut overwrote) = (Vec::new(), Vec::new(), Vec::new());
+    for (e, i, f, old, new, o) in rows {
+        entities.push(e);
+        ids.push(i);
+        fields.push(f);
+        olds.push(old);
+        news.push(new);
+        overwrote.push(o);
+    }
+    sqlx::query(
+        "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value,
+                                   new_value, overwrote_newer, source, changed_by, changed_by_name)
+         select u.company_id, $2::uuid, f.entity, f.entity_id::uuid, f.field, f.old, f.new, f.o,
+                'manual', u.id, e.first_name || ' ' || e.last_name
+         from app_user u left join employee e on e.id = u.employee_id,
+              unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::bool[])
+                as f (entity, entity_id, field, old, new, o)
+         where u.id = $1::uuid",
+    )
+    .bind(user)
+    .bind(employee)
+    .bind(entities)
+    .bind(ids)
+    .bind(fields)
+    .bind(olds)
+    .bind(news)
+    .bind(overwrote)
+    .execute(c)
+    .await?;
+    Ok(())
+}
+
+/// A current Employee as stored, with every JOB then PERSONAL field as text ("" when unset).
+struct Current {
+    version: i32,
+    date_format: String,
+    manager_id: Option<String>,
+    name: String,
+    work_email: String,
+    department: Option<String>,
+    manager: Option<String>,
+    values: Vec<String>,
+}
+
+async fn current(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<Current>> {
+    // the coalesced columns are JOB then PERSONAL, in their order
+    let row = sqlx::query(
+        "select e.version, co.date_format, e.manager_id::text, e.first_name || ' ' || e.last_name,
+                e.work_email::text, d.name, m.first_name || ' ' || m.last_name,
+                coalesce(e.job_title, ''), coalesce(e.department_id::text, ''),
+                coalesce(e.manager_id::text, ''), coalesce(e.employment_type::text, ''),
+                e.start_date::text,
+                e.first_name, e.last_name, coalesce(e.phone, ''),
+                coalesce(e.date_of_birth::text, ''), coalesce(e.personal_email::text, ''),
+                coalesce(e.address, '')
          from employee e
          join company co on co.id = e.company_id
          left join department d on d.id = e.department_id
@@ -246,20 +278,221 @@ pub async fn profile(
     .bind(id)
     .fetch_optional(c)
     .await?;
-    Ok(row.map(
-        |(manager_id, name, email, title, dept, manager, start, kind, df)| {
-            let kind = kind.map(|k| {
-                EMPLOYMENT
-                    .iter()
-                    .find(|(t, _)| *t == k)
-                    .map_or(k.clone(), |(_, label)| (*label).to_owned())
-            });
-            (
-                manager_id,
-                (name, email, title, dept, manager, date(&start, &df), kind),
-            )
+    let Some(r) = row else { return Ok(None) };
+    Ok(Some(Current {
+        version: r.try_get(0)?,
+        date_format: r.try_get(1)?,
+        manager_id: r.try_get(2)?,
+        name: r.try_get(3)?,
+        work_email: r.try_get(4)?,
+        department: r.try_get(5)?,
+        manager: r.try_get(6)?,
+        values: (7..7 + JOB.len() + PERSONAL.len())
+            .map(|i| r.try_get(i))
+            .collect::<sqlx::Result<_>>()?,
+    }))
+}
+
+fn is_date(field: &str) -> bool {
+    matches!(field, "start_date" | "date_of_birth")
+}
+
+/// A current Employee's S9 record and their Manager's id (for `authorize`), or None when there
+/// is no such Employee in this Company. `edit` is left None for the caller to fill.
+pub async fn profile(
+    c: &mut PgConnection,
+    id: &str,
+) -> sqlx::Result<Option<(Option<String>, Record)>> {
+    let Some(cur) = current(c, id).await? else {
+        return Ok(None);
+    };
+    let fields = JOB
+        .iter()
+        .chain(&PERSONAL)
+        .zip(&cur.values)
+        .map(|((field, _), raw)| {
+            let shown = match *field {
+                _ if raw.is_empty() => None,
+                "department_id" => cur.department.clone(),
+                "manager_id" => cur.manager.clone(),
+                "employment_type" => Some(
+                    EMPLOYMENT
+                        .iter()
+                        .find(|(t, _)| t == raw)
+                        .map_or(raw.clone(), |(_, label)| (*label).to_owned()),
+                ),
+                f if is_date(f) => Some(date(raw, &cur.date_format)),
+                _ => Some(raw.clone()),
+            };
+            ((*field).to_owned(), raw.clone(), shown)
+        })
+        .collect();
+    Ok(Some((
+        cur.manager_id,
+        Record {
+            name: cur.name,
+            work_email: cur.work_email,
+            version: cur.version,
+            date_format: cur.date_format,
+            fields,
+            edit: None,
         },
-    ))
+    )))
+}
+
+/// Saves one S9 section, "job" or "personal", of a current Employee: `values` as typed, and
+/// `opened` as stored when the form opened at `version`. Writes the fields that changed, a
+/// Field history row for each and a bumped `version`, in the caller's transaction; a save that
+/// changes nothing writes nothing. `Err` comes back with nothing written: one field name per
+/// line; or, when someone else changed a field since the form opened and `force` is false,
+/// `conflict <who>` then `<field> <their value>` per field. With `force`, those fields'
+/// history rows are marked `overwrote_newer`.
+#[allow(clippy::too_many_arguments)] // one per part of the form
+pub async fn save(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    section: &str,
+    version: i32,
+    values: &BTreeMap<String, String>,
+    opened: &BTreeMap<String, String>,
+    force: bool,
+) -> sqlx::Result<Result<(), String>> {
+    let (fields, offset): (&[(&str, &str)], usize) = match section {
+        "job" => (&JOB, 0),
+        "personal" => (&PERSONAL, JOB.len()),
+        _ => return Ok(Err("section".to_owned())),
+    };
+    // concurrent saves of one Employee wait, so each compares against what the last one wrote
+    sqlx::query("select from employee where id::text = $1 for update")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    let Some(cur) = current(c, id).await? else {
+        return Ok(Err(crate::NO_ONE.to_owned()));
+    };
+    let mut new = cur.values.clone();
+    let mut problems = Vec::new();
+    for (i, (field, _)) in fields.iter().enumerate() {
+        let typed = values.get(*field).map_or("", |v| v.trim());
+        match (is_date(field) && !typed.is_empty()).then(|| parse_date(typed, &cur.date_format)) {
+            Some(None) => problems.push(*field),
+            Some(Some(iso)) => new[offset + i] = iso,
+            None => new[offset + i] = typed.to_owned(),
+        }
+    }
+    let (known_department, known_manager, fits_start): (bool, bool, bool) = sqlx::query_as(
+        "select $2 = '' or exists (select from department where id::text = $2 and archived_at is null),
+                $3 = '' or $3 <> $1 and exists (select from employee where id::text = $3 and delete_after is null),
+                coalesce((select end_date is null or end_date >= nullif($4, '')::date
+                          from employee where id::text = $1), false)
+                and not exists (select from pay_rate where employee_id::text = $1
+                                and effective_date < nullif($4, '')::date)",
+    )
+    .bind(id)
+    .bind(&new[1])
+    .bind(&new[2])
+    .bind(&new[4])
+    .fetch_one(&mut *c)
+    .await?;
+    let chars = |v: &str| v.chars().count();
+    // shortcut: a Manager chain may loop (A manages B manages A); check for cycles when the org chart needs it
+    for (i, (field, _)) in fields.iter().enumerate() {
+        let v = new[offset + i].as_str();
+        let ok = v == cur.values[offset + i]
+            || match *field {
+                "first_name" | "last_name" => (1..=200).contains(&chars(v)),
+                "job_title" => chars(v) <= 200,
+                "department_id" => known_department,
+                "manager_id" => known_manager,
+                "employment_type" => EMPLOYMENT.iter().any(|(t, _)| *t == v),
+                "start_date" => fits_start,
+                "personal_email" => v.is_empty() || valid_email(v),
+                "phone" => chars(v) <= 50,
+                "address" => chars(v) <= 500,
+                _ => true,
+            };
+        if !ok && !problems.contains(field) {
+            problems.push(field);
+        }
+    }
+    if !problems.is_empty() {
+        return Ok(Err(problems.join("\n")));
+    }
+    // someone else's value, still there, that this save would replace
+    let conflicts: Vec<usize> = (offset..offset + fields.len())
+        .filter(|&i| {
+            let was = opened.get(fields[i - offset].0).map_or("", |v| v.as_str());
+            version != cur.version && cur.values[i] != was && new[i] != cur.values[i]
+        })
+        .collect();
+    if !conflicts.is_empty() && !force {
+        let names: Vec<&str> = conflicts.iter().map(|&i| fields[i - offset].0).collect();
+        let who: Option<Option<String>> = sqlx::query_scalar(
+            "select changed_by_name from field_change
+             where employee_id::text = $1 and entity = 'employee' and field = any($2)
+             order by id desc limit 1",
+        )
+        .bind(id)
+        .bind(&names)
+        .fetch_optional(&mut *c)
+        .await?;
+        let mut lines = vec![format!(
+            "conflict {}",
+            who.flatten().unwrap_or_else(|| "Someone".to_owned())
+        )];
+        lines.extend(
+            conflicts
+                .iter()
+                .map(|&i| format!("{} {}", fields[i - offset].0, cur.values[i])),
+        );
+        return Ok(Err(lines.join("\n")));
+    }
+    let changed: Vec<usize> = (offset..offset + fields.len())
+        .filter(|&i| new[i] != cur.values[i])
+        .collect();
+    if changed.is_empty() {
+        return Ok(Ok(()));
+    }
+    sqlx::query(
+        "update employee set job_title = nullif($2, ''), department_id = nullif($3, '')::uuid,
+                manager_id = nullif($4, '')::uuid,
+                employment_type = nullif($5, '')::employment_type, start_date = $6::date,
+                first_name = $7, last_name = $8, phone = nullif($9, ''),
+                date_of_birth = nullif($10, '')::date, personal_email = nullif($11, '')::citext,
+                address = nullif($12, ''), version = version + 1
+         where id::text = $1",
+    )
+    .bind(id)
+    .bind(&new[0])
+    .bind(&new[1])
+    .bind(&new[2])
+    .bind(&new[3])
+    .bind(&new[4])
+    .bind(&new[5])
+    .bind(&new[6])
+    .bind(&new[7])
+    .bind(&new[8])
+    .bind(&new[9])
+    .bind(&new[10])
+    .execute(&mut *c)
+    .await?;
+    let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    let rows = changed
+        .iter()
+        .map(|&i| {
+            let field = fields[i - offset].0;
+            (
+                "employee",
+                id.to_owned(),
+                field,
+                some(&cur.values[i]),
+                some(&new[i]),
+                conflicts.contains(&i),
+            )
+        })
+        .collect();
+    history(c, user, id, rows).await.map(Ok)
 }
 
 /// S8: every Employee in the Company with their Employment status, read from their dates

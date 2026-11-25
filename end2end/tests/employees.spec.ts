@@ -98,3 +98,70 @@ test("S8 People lists everyone, filters by status and search, and opens Add empl
   await page.getByRole("link", { name: "Cancel" }).click();
   await expect(page).toHaveURL(/\/people$/);
 });
+
+test("S9 edits Job and Personal in place, and warns when someone saved first", async ({ page, context }, info) => {
+  const id = `${Date.now()}-${info.project.name}-edit`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+  const profile = page.url();
+
+  // Job: edit, cancel, then a save
+  const job = page.getByRole("region", { name: "Job" });
+  await job.getByRole("link", { name: "Edit job" }).click();
+  await expect(page.getByRole("form", { name: "Edit job details" })).toBeVisible();
+  await noAxeViolations(page);
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(page.getByRole("form", { name: "Edit job details" })).toHaveCount(0);
+  await job.getByRole("link", { name: "Edit job" }).click();
+  await page.getByLabel("Job title").fill("Payroll lead");
+  await page.getByRole("button", { name: "Save job" }).click();
+  await expect(job.getByRole("status")).toHaveText("Saved");
+  await expect(job).toContainText("Payroll lead");
+
+  // Personal: every problem at once, then a save
+  const personal = page.getByRole("region", { name: "Personal" });
+  await personal.getByRole("link", { name: "Edit personal" }).click();
+  await page.getByLabel("First name").fill("");
+  await page.getByLabel("Personal email").fill("ruth-at-home");
+  await page.getByRole("button", { name: "Save personal" }).click();
+  await expect(page.getByRole("alert")).toHaveText("2 things to fix. Nothing was saved yet.");
+  await noAxeViolations(page);
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Personal email").fill(`ruth.home-${id}@e2e.test`);
+  await page.getByLabel("Mobile phone").fill("+44 7700 900123");
+  await page.getByRole("button", { name: "Save personal" }).click();
+  await expect(personal.getByRole("status")).toHaveText("Saved");
+  await expect(personal).toContainText("+44 7700 900123");
+  await noAxeViolations(page);
+
+  // two tabs open the Job form; the second saves after the first and sees the conflict
+  const other = await context.newPage();
+  await other.goto(`${profile}?edit=job`);
+  await page.goto(`${profile}?edit=job`);
+  await other.getByLabel("Job title").fill("Head of payroll");
+  await other.getByRole("button", { name: "Save job" }).click();
+  await expect(other.getByRole("region", { name: "Job" })).toContainText("Head of payroll");
+  await page.getByLabel("Job title").fill("Payroll manager");
+  await page.getByRole("button", { name: "Save job" }).click();
+  const callout = page.getByRole("alert").filter({ hasText: "changed this while you were editing" });
+  await expect(callout).toContainText("Jordan Lee changed this while you were editing.");
+  await expect(callout).toContainText("Job title: Head of payroll");
+  await noAxeViolations(page);
+  await callout.getByRole("button", { name: "Keep mine" }).click();
+  await expect(job.getByRole("status")).toHaveText("Saved");
+  await expect(job).toContainText("Payroll manager");
+});

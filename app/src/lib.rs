@@ -396,17 +396,39 @@ pub type NewForm = (
     Vec<(String, String)>,
 );
 
-/// S9's basics: name, work email, job title, Department, Manager, start date (in the Company's
-/// date format) and employment type (its label).
-pub type Profile = (
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    String,
-    Option<String>,
-);
+/// S9's sections edited in place (#69): (field, label), in the order they show.
+pub const JOB: [(&str, &str); 5] = [
+    ("job_title", "Job title"),
+    ("department_id", "Department"),
+    ("manager_id", "Manager"),
+    ("employment_type", "Employment"),
+    ("start_date", "Start date"),
+];
+pub const PERSONAL: [(&str, &str); 6] = [
+    ("first_name", "First name"),
+    ("last_name", "Last name"),
+    ("phone", "Mobile phone"),
+    ("date_of_birth", "Date of birth"),
+    ("personal_email", "Personal email"),
+    ("address", "Home address"),
+];
+
+/// S9 for one current Employee, read at `version`. `fields` holds each JOB and PERSONAL field
+/// as (field, stored value or "", as shown or None when unset); Personal is left out for
+/// whoever may not see it. `edit` is what an editor picks from (active Departments, current
+/// Employees, each (id, name)), and None for whoever may not edit.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Record {
+    pub name: String,
+    pub work_email: String,
+    pub version: i32,
+    pub date_format: String,
+    pub fields: Vec<(String, String, Option<String>)>,
+    pub edit: Option<Choices>,
+}
+
+/// What a Job editor picks from: active Departments and current Employees, each (id, name).
+pub type Choices = (Vec<(String, String)>, Vec<(String, String)>);
 
 /// One S8 row: id, name, work email, job title, Department, Manager and Employment status
 /// (upcoming, employed, leaving or archived).
@@ -499,28 +521,103 @@ pub async fn add_employee(
     }
 }
 
-/// S9's basics for one current Employee, for whoever may see them in the directory
-/// (`ViewDirectory`). Someone they may not see reads the same as no one.
+/// S9 for one current Employee, for whoever may see them in the directory (`ViewDirectory`):
+/// Personal only for `ViewPersonal`, and what editing needs only for `EditJob` and
+/// `EditPersonal`. Someone they may not see reads the same as no one.
 #[server]
-pub async fn employee_profile(id: String) -> Result<Profile, ServerFnError> {
-    use authorize::{Action, Target, actor, authorize};
+pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
+    use authorize::{Action, actor, authorize};
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
-        let Some((manager_id, profile)) = employees::profile(c, &id).await? else {
+        let Some((manager_id, mut record)) = employees::profile(c, &id).await? else {
             return Ok(None);
         };
-        let uuid = |s: &str| s.parse().map_err(|e| sqlx::Error::Decode(Box::new(e)));
-        let target = Target::Employee {
-            id: uuid(&id)?,
-            manager_id: manager_id.as_deref().map(uuid).transpose()?,
-        };
-        Ok(authorize(&me, Action::ViewDirectory, &target)
-            .is_ok()
-            .then_some(profile))
+        let target = employee_target(&id, manager_id)?;
+        if authorize(&me, Action::ViewDirectory, &target).is_err() {
+            return Ok(None);
+        }
+        if authorize(&me, Action::ViewPersonal, &target).is_err() {
+            record.fields.truncate(JOB.len());
+        }
+        let edit = authorize(&me, Action::EditJob, &target).and(authorize(
+            &me,
+            Action::EditPersonal,
+            &target,
+        ));
+        if edit.is_ok() {
+            let (.., departments, people) = employees::form(c).await?;
+            record.edit = Some((departments, people));
+        }
+        Ok(Some(record))
     })
     .await
     .map_err(|e| internal("employee profile", e))?;
     r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
+/// An Employee as `authorize` sees them, from their id and their Manager's.
+#[cfg(feature = "ssr")]
+fn employee_target(id: &str, manager_id: Option<String>) -> sqlx::Result<authorize::Target> {
+    let uuid = |s: &str| s.parse().map_err(|e| sqlx::Error::Decode(Box::new(e)));
+    Ok(authorize::Target::Employee {
+        id: uuid(id)?,
+        manager_id: manager_id.as_deref().map(uuid).transpose()?,
+    })
+}
+
+/// Saves one S9 section in place (#69), for `EditJob` or `EditPersonal`, then shows the
+/// profile with the section saved. A refusal comes back as lines the form reads (see
+/// `employees::save`).
+#[server]
+pub async fn save_profile(
+    id: String,
+    section: String,
+    version: i32,
+    #[server(default)] values: std::collections::BTreeMap<String, String>,
+    #[server(default)] opened: std::collections::BTreeMap<String, String>,
+    #[server(default)] force: Option<String>,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let manager_id: Option<Option<String>> = sqlx::query_scalar(
+            "select manager_id::text from employee where id::text = $1 and delete_after is null",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(manager_id) = manager_id else {
+            return Ok(Err(NO_ONE.to_owned()));
+        };
+        let action = match section.as_str() {
+            "job" => Action::EditJob,
+            _ => Action::EditPersonal,
+        };
+        if authorize(&me, action, &employee_target(&id, manager_id)?).is_err() {
+            return Ok(Err("Only HR admins can edit this.".to_owned()));
+        }
+        employees::save(
+            c,
+            &user,
+            &id,
+            &section,
+            version,
+            &values,
+            &opened,
+            force.is_some(),
+        )
+        .await
+    })
+    .await
+    .map_err(|e| internal("save profile", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}?saved={section}"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(NO_ONE)),
+    }
 }
 
 /// S8 People directory (#68): everyone in the Company, for an HR admin (`ViewDirectory` of
@@ -2395,12 +2492,13 @@ fn AddEmployeePage() -> impl IntoView {
 #[component]
 fn Checked(
     label: &'static str,
-    name: &'static str,
+    #[prop(into)] name: String,
     #[prop(default = "text")] kind: &'static str,
     #[prop(default = "off")] autocomplete: &'static str,
     #[prop(optional)] optional: bool,
     #[prop(optional, into)] placeholder: Option<String>,
     #[prop(optional, into)] hint: Option<String>,
+    #[prop(optional, into)] value: Option<String>,
     bad: Signal<bool>,
     #[prop(into)] error: ViewFn,
 ) -> impl IntoView {
@@ -2410,7 +2508,7 @@ fn Checked(
         <label class=LABEL>
             <span>{label}{optional.then(|| view! { <span class="font-regular text-ink-3">" optional"</span> })}</span>
             <input class=INPUT.to_owned() + " aria-invalid:border-danger" type=kind name=name
-                autocomplete=autocomplete placeholder=placeholder
+                autocomplete=autocomplete placeholder=placeholder value=value
                 aria-invalid=move || bad.get().then_some("true")
                 aria-describedby={ let id = id.clone(); move || (bad.get() || has_note).then(|| id.clone()) }/>
             {move || if bad.get() {
@@ -2550,30 +2648,35 @@ fn AddForm(form: NewForm) -> impl IntoView {
     }
 }
 
-/// S9, the basics so far (#67): who the Employee is and their Job, read-only.
+/// S9 (#67, #69): who the Employee is, their Job and Personal sections, each edited in place
+/// for whoever may (`?edit=<section>`, so it works without JavaScript).
+// shortcut: Pay, Bank & ID, Emergency, Documents, History and the side panel come with #70–#76.
 #[component]
 fn ProfilePage() -> impl IntoView {
     let params = leptos_router::hooks::use_params_map();
+    let query = leptos_router::hooks::use_query_map();
     let me = Resource::new(|| (), |_| signed_in());
+    // read again on opening an edit and after a save, so a form opens at the latest version
     let profile = Resource::new(
-        move || params.read().get("id").unwrap_or_default(),
-        employee_profile,
+        move || {
+            let q = query.read();
+            let id = params.read().get("id").unwrap_or_default();
+            (id, q.get("edit"), q.get("saved"))
+        },
+        |(id, ..)| employee_profile(id),
     );
+    let save = ServerAction::<SaveProfile>::new();
     view! {
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
+                let id = params.read_untracked().get("id").unwrap_or_default();
                 let page = match profile.await {
-                    Ok((name, email, title, department, manager, start, kind)) => {
+                    Ok(record) => {
+                        let name = record.name.clone();
                         let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
-                        let meta = [title.clone(), department.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                        let rows = [
-                            ("Work email", Some(email)),
-                            ("Job title", title),
-                            ("Department", department),
-                            ("Manager", manager),
-                            ("Start date", Some(start)),
-                            ("Employment", kind),
-                        ];
+                        let shown = |f: &str| record.fields.iter().find(|(k, ..)| k == f).and_then(|(.., v)| v.clone());
+                        let meta = [shown("job_title"), shown("department_id")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                        let personal = record.fields.len() > JOB.len();
                         view! {
                             <Title text=format!("{name} — HRMS")/>
                             <div class="flex items-center gap-3">
@@ -2583,20 +2686,10 @@ fn ProfilePage() -> impl IntoView {
                                     <p class="text-sm text-ink-2">{meta}</p>
                                 </div>
                             </div>
-                            <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="job-h">
-                                <h2 id="job-h" class="mb-2 text-lg font-semibold text-ink">"Job"</h2>
-                                <dl>
-                                    {rows.map(|(label, value)| view! {
-                                        <div class=ROW>
-                                            <dt class="text-sm text-ink-3">{label}</dt>
-                                            <dd>{match value {
-                                                Some(v) => v.into_any(),
-                                                None => view! { <span class="text-ink-3">"Not set"</span> }.into_any(),
-                                            }}</dd>
-                                        </div>
-                                    }).collect_view()}
-                                </dl>
-                            </section>
+                            <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
+                            {personal.then(|| view! {
+                                <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record save/>
+                            })}
                         }.into_any()
                     }
                     r => {
@@ -2607,5 +2700,242 @@ fn ProfilePage() -> impl IntoView {
                 signed_in_page(me.await, page)
             })}
         </Suspense>
+    }
+}
+
+/// What a S9 field's stored value reads as on screen, for one an editor may pick: the
+/// Department or Employee name, the employment type's label, a date in the Company's format.
+fn shown_value(record: &Record, field: &str, raw: &str) -> String {
+    let named =
+        |list: &[(String, String)]| list.iter().find(|(i, _)| i == raw).map(|(_, n)| n.clone());
+    let (departments, people) = record.edit.clone().unwrap_or_default();
+    match field {
+        _ if raw.is_empty() => Some("Not set".to_owned()),
+        "department_id" => named(&departments),
+        "manager_id" => named(&people),
+        "employment_type" => EMPLOYMENT
+            .iter()
+            .find(|(t, _)| *t == raw)
+            .map(|(_, l)| (*l).to_owned()),
+        "start_date" | "date_of_birth" => Some(format::date(raw, &record.date_format)),
+        _ => None,
+    }
+    .unwrap_or_else(|| raw.to_owned())
+}
+
+/// One S9 section: its fields read-only with an Edit button for whoever may edit, or, at
+/// `?edit=<section>`, the form that saves just this section, with the conflict callout when
+/// someone else saved since it opened (TRD §5).
+#[component]
+fn Section(
+    id: String,
+    section: &'static str,
+    title: &'static str,
+    fields: &'static [(&'static str, &'static str)],
+    record: Record,
+    save: ServerAction<SaveProfile>,
+) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let editing = query.read_untracked().get("edit").as_deref() == Some(section);
+    let saved = move || query.read().get("saved").as_deref() == Some(section);
+    let heading = format!("{section}-h");
+    let lower = title.to_lowercase();
+    let values: Vec<(&'static str, &'static str, String, Option<String>)> = fields
+        .iter()
+        .filter_map(|(f, label)| {
+            let (_, raw, shown) = record.fields.iter().find(|(k, ..)| k == f)?;
+            Some((*f, *label, raw.clone(), shown.clone()))
+        })
+        .collect();
+    let head = view! {
+        <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id=heading.clone() class="text-lg font-semibold text-ink">{title}</h2>
+            <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
+            {(record.edit.is_some() && !editing).then(|| view! {
+                <a class="btn edit ml-auto" href=format!("?edit={section}")>{format!("Edit {lower}")}</a>
+            })}
+        </div>
+    };
+    let body = if editing && record.edit.is_some() {
+        view! { <SectionForm id section lower values record save/> }.into_any()
+    } else {
+        let mut rows: Vec<(&str, Option<String>)> = values
+            .into_iter()
+            .map(|(_, label, _, shown)| (label, shown))
+            .collect();
+        if section == "job" {
+            rows.insert(0, ("Work email", Some(record.work_email.clone())));
+        }
+        view! {
+            <dl>
+                {rows.into_iter().map(|(label, value)| view! {
+                    <div class=ROW>
+                        <dt class="text-sm text-ink-3">{label}</dt>
+                        <dd>{match value {
+                            Some(v) => v.into_any(),
+                            None => view! { <span class="text-ink-3">"Not set"</span> }.into_any(),
+                        }}</dd>
+                    </div>
+                }).collect_view()}
+            </dl>
+        }
+        .into_any()
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby=heading>
+            {head}
+            {body}
+        </section>
+    }
+}
+
+/// The edit form of one S9 section: what it opened with (`version`, `opened[...]`) travels with
+/// the typed `values[...]`, so the server can tell what someone else changed meanwhile.
+#[component]
+fn SectionForm(
+    id: String,
+    section: &'static str,
+    lower: String,
+    values: Vec<(&'static str, &'static str, String, Option<String>)>,
+    record: Record,
+    save: ServerAction<SaveProfile>,
+) -> impl IntoView {
+    let lines = move || -> Vec<String> {
+        failure(save.value().get())
+            .map(|m| m.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let conflict = move || {
+        let lines = lines();
+        let who = lines.first()?.strip_prefix("conflict ")?.to_owned();
+        let theirs: Vec<(String, String)> = lines[1..]
+            .iter()
+            .map(|l| {
+                let (f, v) = l.split_once(' ').unwrap_or((l, ""));
+                (f.to_owned(), v.to_owned())
+            })
+            .collect();
+        Some((who, theirs))
+    };
+    let bad = move |field: &'static str| Signal::derive(move || lines().iter().any(|l| l == field));
+    let alert = Signal::derive(move || {
+        let lines = lines();
+        match lines.len() {
+            _ if conflict().is_some() => None,
+            0 => None,
+            n if lines
+                .iter()
+                .all(|l| JOB.iter().chain(&PERSONAL).any(|(f, _)| f == l)) =>
+            {
+                Some(if n == 1 {
+                    "1 thing to fix. Nothing was saved yet.".to_owned()
+                } else {
+                    format!("{n} things to fix. Nothing was saved yet.")
+                })
+            }
+            _ => Some(lines.join(" ")),
+        }
+    });
+    let (departments, people) = record.edit.clone().unwrap_or_default();
+    let df = record.date_format.clone();
+    let example = format::date("2026-01-05", &df);
+    let labels: Vec<(&'static str, &'static str)> =
+        values.iter().map(|(f, l, ..)| (*f, *l)).collect();
+    let callout_record = record.clone();
+    let here = format!("/people/{id}");
+    let form_label = format!("Edit {lower} details");
+    let inputs = values.into_iter().map(|(field, label, raw, shown)| {
+        let name = format!("values[{field}]");
+        let choose = |list: Vec<(String, String)>, none: &'static str| {
+            let mut list: Vec<_> = list.into_iter().filter(|(i, _)| *i != id).collect();
+            // keep a current choice that's no longer offered (an archived Department)
+            if !raw.is_empty() && !list.iter().any(|(i, _)| *i == raw) {
+                list.insert(0, (raw.clone(), shown.clone().unwrap_or_default()));
+            }
+            view! {
+                <label class=LABEL>
+                    {label}
+                    <select class=SELECT name=name.clone() aria-invalid=move || bad(field).get().then_some("true")>
+                        <option value="">{none}</option>
+                        {list.into_iter().map(|(i, n)| view! { <option value=i.clone() selected=i == raw>{n}</option> }).collect_view()}
+                    </select>
+                </label>
+            }.into_any()
+        };
+        match field {
+            "department_id" => choose(departments.clone(), "No department"),
+            "manager_id" => choose(people.clone(), "No manager"),
+            "employment_type" => view! {
+                <div class="min-[1280px]:col-span-2">
+                    <Options legend="Employment" name="values[employment_type]"
+                        options=EMPLOYMENT.map(|(v, l)| (v, l.to_owned())).into() current=raw/>
+                </div>
+            }.into_any(),
+            _ => {
+                let date = field == "start_date" || field == "date_of_birth";
+                let value = if date && !raw.is_empty() { format::date(&raw, &df) } else { raw.clone() };
+                let kind = match field { "personal_email" => "email", "phone" => "tel", _ => "text" };
+                let error = match field {
+                    "first_name" => "Enter a first name".to_owned(),
+                    "last_name" => "Enter a last name".to_owned(),
+                    "job_title" => "Keep the job title to 200 characters".to_owned(),
+                    "start_date" => format!("Enter a date like {example}, on or before their first pay and last day"),
+                    "date_of_birth" => format!("Enter a date like {example}"),
+                    "personal_email" => "Enter an email, like name@example.com".to_owned(),
+                    "phone" => "Keep the phone number to 50 characters".to_owned(),
+                    _ => "Keep the address to 500 characters".to_owned(),
+                };
+                let wide = field == "address";
+                view! {
+                    <div class=if wide { "min-[1280px]:col-span-2" } else { "" }>
+                        <Checked label name kind value bad=bad(field) error=move || error.clone()
+                            optional=!matches!(field, "first_name" | "last_name" | "start_date")
+                            placeholder=if date { format!("e.g. {example}") } else { String::new() }/>
+                    </div>
+                }
+                .into_any()
+            }
+        }
+        .into_any()
+    }).collect_view();
+    view! {
+        <ActionForm action=save attr:novalidate=true attr:aria-label=form_label>
+            <input type="hidden" name="id" value=id.clone()/>
+            <input type="hidden" name="section" value=section/>
+            <input type="hidden" name="version" value=record.version/>
+            {labels.iter().map(|(f, _)| {
+                let raw = record.fields.iter().find(|(k, ..)| k == f).map(|(_, r, _)| r.clone()).unwrap_or_default();
+                view! { <input type="hidden" name=format!("opened[{f}]") value=raw/> }
+            }).collect_view()}
+            <div class="grid gap-4">
+                <Alert message=alert/>
+                {move || conflict().map(|(who, theirs)| {
+                    let list = theirs.into_iter().map(|(f, v)| {
+                        let label = labels.iter().find(|(k, _)| *k == f).map_or(f.clone(), |(_, l)| (*l).to_owned());
+                        view! { <li>{format!("{label}: {}", shown_value(&callout_record, &f, &v))}</li> }
+                    }).collect_view();
+                    view! {
+                        <div role="alert" class="rounded-md border border-danger-line bg-danger-tint px-4 py-3 text-sm text-danger">
+                            <p class="font-semibold text-ink">{format!("{who} changed this while you were editing.")}</p>
+                            <p>"Their version:"</p>
+                            <ul class="list-disc pl-5">{list}</ul>
+                            <p>"If you save, yours replaces it, and both stay in the history."</p>
+                            <div class="mt-2.5 flex gap-2">
+                                <a class="btn" href=here.clone()>"Use their version"</a>
+                                <button class="btn" type="submit" name="force" value="on">"Keep mine"</button>
+                            </div>
+                        </div>
+                    }
+                })}
+                <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">{inputs}</div>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
+                <button type="submit" class="btn pri" disabled=move || save.pending().get()
+                    aria-busy=move || save.pending().get().to_string()>
+                    {move || if save.pending().get() { "Saving".to_owned() } else { format!("Save {lower}") }}
+                </button>
+            </div>
+        </ActionForm>
     }
 }
