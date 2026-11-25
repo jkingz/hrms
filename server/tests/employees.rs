@@ -1,6 +1,8 @@
-// Adding an Employee (S11, #67): what one save writes, and what it refuses with nothing written.
-use app::employees::{FULL, NewEmployee, add, directory};
+// Adding an Employee (S11, #67) and editing S9 in place (#69): what one save writes, and what
+// it refuses with nothing written.
+use app::employees::{FULL, NewEmployee, add, directory, profile, save};
 use sqlx::PgPool;
+use std::collections::BTreeMap;
 
 /// A Company with one Employee, Hana Rao, who is its HR admin; returns her User id.
 async fn hr(pool: &PgPool) -> String {
@@ -167,4 +169,239 @@ async fn the_directory_reads_each_employment_status_from_the_dates(pool: PgPool)
             ("Hana Rao".to_owned(), None, "employed".to_owned()),
         ]
     );
+}
+
+/// A form's fields, from (field, value) pairs.
+fn form(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(f, v)| ((*f).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+/// Ruth's Personal section as it opens, at version 1, and her id.
+async fn ruth_added(pool: &PgPool, user: &str) -> (String, BTreeMap<String, String>) {
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, user, ruth()).await.unwrap().unwrap();
+    let opened = form(&[
+        ("first_name", "Ruth"),
+        ("last_name", "Alvarez"),
+        ("phone", ""),
+        ("date_of_birth", ""),
+        ("personal_email", ""),
+        ("address", ""),
+    ]);
+    (id, opened)
+}
+
+/// Ruth's version, and her Field history since the add: (field, old, new, overwrote_newer).
+async fn edits(pool: &PgPool) -> (i32, Vec<(String, Option<String>, Option<String>, bool)>) {
+    let version = sqlx::query_scalar("select version from employee where first_name <> 'Hana'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let rows = sqlx::query_as(
+        // the add wrote 8 rows: 5 Employee fields and 3 Pay rate ones
+        "select field, old_value, new_value, overwrote_newer from field_change order by id offset 8",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    (version, rows)
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_section_save_writes_what_changed_with_its_history_and_bumps_the_version(pool: PgPool) {
+    let user = hr(&pool).await;
+    let (id, opened) = ruth_added(&pool, &user).await;
+    let mut c = pool.acquire().await.unwrap();
+    let typed = form(&[
+        ("first_name", "Ruth"),
+        ("last_name", " Alvarez-Diaz "),
+        ("phone", "+1 415 555 0182"),
+        ("date_of_birth", "1994-08-09"),
+        ("personal_email", "ruth@fastmail.test"),
+        ("address", "2140 Larkin Street"),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 1, &typed, &opened, false)
+            .await
+            .unwrap(),
+        Ok(())
+    );
+    let (_, record) = profile(&mut c, &id).await.unwrap().unwrap();
+    let stored: Vec<&str> = record.fields[5..]
+        .iter()
+        .map(|(_, raw, _)| raw.as_str())
+        .collect();
+    assert_eq!(
+        stored,
+        [
+            "Ruth",
+            "Alvarez-Diaz",
+            "+1 415 555 0182",
+            "1994-08-09",
+            "ruth@fastmail.test",
+            "2140 Larkin Street"
+        ]
+    );
+    let (version, rows) = edits(&pool).await;
+    assert_eq!(version, 2);
+    let some = |v: &str| Some(v.to_owned());
+    assert_eq!(
+        rows,
+        [
+            (
+                "last_name".to_owned(),
+                some("Alvarez"),
+                some("Alvarez-Diaz"),
+                false
+            ),
+            ("phone".to_owned(), None, some("+1 415 555 0182"), false),
+            ("date_of_birth".to_owned(), None, some("1994-08-09"), false),
+            (
+                "personal_email".to_owned(),
+                None,
+                some("ruth@fastmail.test"),
+                false
+            ),
+            (
+                "address".to_owned(),
+                None,
+                some("2140 Larkin Street"),
+                false
+            ),
+        ]
+    );
+    // saving the same values again changes nothing, so writes nothing
+    let reopened = form(&[
+        ("first_name", "Ruth"),
+        ("last_name", "Alvarez-Diaz"),
+        ("phone", "+1 415 555 0182"),
+        ("date_of_birth", "1994-08-09"),
+        ("personal_email", "ruth@fastmail.test"),
+        ("address", "2140 Larkin Street"),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 2, &typed, &reopened, false)
+            .await
+            .unwrap(),
+        Ok(())
+    );
+    assert_eq!(edits(&pool).await.0, 2);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_stale_save_warns_with_their_value_and_saving_anyway_marks_the_overwrite(pool: PgPool) {
+    let user = hr(&pool).await;
+    let (id, opened) = ruth_added(&pool, &user).await;
+    let mut c = pool.acquire().await.unwrap();
+    // someone else saves her phone and address while this form is open at version 1
+    let theirs = form(&[
+        ("phone", "0182"),
+        ("address", "Apt 4"),
+        ("first_name", "Ruth"),
+        ("last_name", "Alvarez"),
+    ]);
+    save(&mut c, &user, &id, "personal", 1, &theirs, &opened, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let mine = form(&[
+        ("first_name", "Ruth"),
+        ("last_name", "Alvarez"),
+        ("phone", "0247"),
+        ("address", ""),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 1, &mine, &opened, false)
+            .await
+            .unwrap(),
+        Err("conflict Hana Rao\nphone 0182\naddress Apt 4".to_owned())
+    );
+    assert_eq!(edits(&pool).await.0, 2);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 1, &mine, &opened, true)
+            .await
+            .unwrap(),
+        Ok(())
+    );
+    let (version, rows) = edits(&pool).await;
+    assert_eq!(version, 3);
+    let last: Vec<_> = rows[2..]
+        .iter()
+        .map(|(f, .., o)| (f.as_str(), *o))
+        .collect();
+    assert_eq!(last, [("phone", true), ("address", true)]);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_stale_save_of_fields_no_one_else_changed_just_saves(pool: PgPool) {
+    let user = hr(&pool).await;
+    let (id, opened) = ruth_added(&pool, &user).await;
+    let mut c = pool.acquire().await.unwrap();
+    // another section was saved since this form opened: version 2, but Personal is as it opened
+    let job = form(&[
+        ("job_title", "Coordinator"),
+        ("employment_type", "full_time"),
+        ("start_date", "2026-01-05"),
+    ]);
+    let job_opened = form(&[
+        ("employment_type", "full_time"),
+        ("start_date", "2026-01-05"),
+    ]);
+    save(&mut c, &user, &id, "job", 1, &job, &job_opened, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let mine = form(&[
+        ("first_name", "Ruth"),
+        ("last_name", "Alvarez"),
+        ("phone", "0247"),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 1, &mine, &opened, false)
+            .await
+            .unwrap(),
+        Ok(())
+    );
+    let (version, rows) = edits(&pool).await;
+    assert_eq!(version, 3);
+    assert!(rows.iter().all(|(.., o)| !o));
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_section_save_refuses_every_problem_at_once_and_writes_nothing(pool: PgPool) {
+    let user = hr(&pool).await;
+    let (id, opened) = ruth_added(&pool, &user).await;
+    let mut c = pool.acquire().await.unwrap();
+    let personal = form(&[
+        ("first_name", " "),
+        ("last_name", "Alvarez"),
+        ("date_of_birth", "9 Aug"),
+        ("personal_email", "ruth@"),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "personal", 1, &personal, &opened, false)
+            .await
+            .unwrap(),
+        Err("date_of_birth\nfirst_name\npersonal_email".to_owned())
+    );
+    // her own Manager; pay that would start before the job; a type S9 doesn't offer
+    let job = form(&[
+        ("manager_id", &id),
+        ("employment_type", "intern"),
+        ("start_date", "2026-02-01"),
+    ]);
+    let job_opened = form(&[
+        ("employment_type", "full_time"),
+        ("start_date", "2026-01-05"),
+    ]);
+    assert_eq!(
+        save(&mut c, &user, &id, "job", 1, &job, &job_opened, false)
+            .await
+            .unwrap(),
+        Err("manager_id\nemployment_type\nstart_date".to_owned())
+    );
+    assert_eq!(edits(&pool).await, (1, vec![]));
 }

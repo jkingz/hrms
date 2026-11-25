@@ -26,6 +26,8 @@ pub enum Target {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     ViewDirectory,
+    /// Job details: title, Department, Manager, employment type, start date
+    EditJob,
     ViewPersonal,
     EditPersonal,
     ProposePersonalEdit,
@@ -90,8 +92,8 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         RevealPay | RevealSensitive | ViewSensitiveFieldHistory => hr || own,
         ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
         | DownloadOwnData => own,
-        EditPersonal | EditPay | EditSensitive | RecordLeave | OverrideLeave | EditLeaveDates
-        | ManageSettings | Import | PayrollExport | Invite | Offboard => hr,
+        EditJob | EditPersonal | EditPay | EditSensitive | RecordLeave | OverrideLeave
+        | EditLeaveDates | ManageSettings | Import | PayrollExport | Invite | Offboard => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -145,8 +147,9 @@ mod tests {
 
     /// TRD §3, row by row. Y = allowed, . = denied, in COLUMNS order.
     const TABLE: &[(Action, &str)] = &[
-        // Directory and job details: all / direct reports / self
+        // Directory and job details: all, edit / direct reports / self
         (ViewDirectory, "YYY YY. Y."),
+        (EditJob, "YYY ... .."),
         // Personal and emergency details: all, edit / reports, read-only / self: propose edits
         (ViewPersonal, "YYY YY. Y."),
         (EditPersonal, "YYY ... .."),
