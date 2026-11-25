@@ -7,6 +7,8 @@ pub mod auth;
 pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
+#[cfg(feature = "ssr")]
+pub mod employees;
 pub mod format;
 mod home;
 #[cfg(feature = "ssr")]
@@ -16,8 +18,8 @@ use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
-    NavigateOptions, SsrMode, StaticSegment,
-    components::{A, Redirect, Route, Router, Routes},
+    NavigateOptions, ParamSegment, SsrMode, StaticSegment,
+    components::{A, Outlet, ParentRoute, Redirect, Route, Router, Routes},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -47,14 +49,19 @@ pub fn App() -> impl IntoView {
         <Title text="HRMS"/>
         <Router>
             <Routes fallback=|| view! { <main>"Page not found."</main> }>
-                // in order, so P1 arrives complete without JavaScript
-                <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
                 <Route path=StaticSegment("privacy") view=home::Privacy/>
                 <Route path=StaticSegment("terms") view=home::Terms/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
-                <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
-                <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
+                // one Shell for every signed-in page, so moving between them redraws only <main>
+                <ParentRoute path=StaticSegment("") view=SignedIn>
+                    // in order, so P1 arrives complete without JavaScript
+                    <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
+                    <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
+                    <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
+                    <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
+                    <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
+                </ParentRoute>
             </Routes>
         </Router>
     }
@@ -367,6 +374,139 @@ pub async fn save_company_holidays(
 /// An active Department or Document kind: id, name, sensitive (never, for a Department).
 pub type Named = (String, String, bool);
 
+/// The employment types S11 offers (value, label); `temporary` and `intern` wait for a design
+/// that shows them.
+pub const EMPLOYMENT: [(&str, &str); 3] = [
+    ("full_time", "Full-time"),
+    ("part_time", "Part-time"),
+    ("contractor", "Contractor"),
+];
+
+/// What S11 offers: the Company's date format, number format and currency, its active
+/// Departments and its current Employees, each (id, name).
+pub type NewForm = (
+    String,
+    String,
+    String,
+    Vec<(String, String)>,
+    Vec<(String, String)>,
+);
+
+/// S9's basics: name, work email, job title, Department, Manager, start date (in the Company's
+/// date format) and employment type (its label).
+pub type Profile = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+);
+
+#[cfg(feature = "ssr")]
+const NOT_HR: &str = "Only HR admins can add people.";
+#[cfg(feature = "ssr")]
+const NO_ONE: &str = "We couldn't find this person. They may have been archived.";
+
+/// S11's choices, for whoever may add people: `EditPersonal` and `EditPay`, so HR admins.
+#[server]
+pub async fn new_employee_form() -> Result<NewForm, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let hr = authorize(&me, Action::EditPersonal, &Target::Company).and(authorize(
+            &me,
+            Action::EditPay,
+            &Target::Company,
+        ));
+        match hr {
+            Ok(()) => employees::form(c).await.map(Some),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| internal("new employee form", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(NOT_HR))
+}
+
+/// S11 Add employee (#67): saves, then opens the new profile. A refusal comes back as lines
+/// the form reads (see `employees::add`).
+#[server]
+#[allow(clippy::too_many_arguments)] // one per S11 field, as the form posts them
+pub async fn add_employee(
+    first_name: String,
+    last_name: String,
+    work_email: String,
+    #[server(default)] job_title: String,
+    #[server(default)] department_id: String,
+    #[server(default)] manager_id: String,
+    #[server(default)] start_date: String,
+    #[server(default)] employment_type: String,
+    #[server(default)] pay: String,
+    #[server(default)] pay_from: String,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let new = employees::NewEmployee {
+        first_name,
+        last_name,
+        work_email,
+        job_title,
+        department_id,
+        manager_id,
+        start_date,
+        employment_type,
+        pay,
+        pay_from,
+    };
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let hr = authorize(&me, Action::EditPersonal, &Target::Company).and(authorize(
+            &me,
+            Action::EditPay,
+            &Target::Company,
+        ));
+        if hr.is_err() {
+            return Ok(Err(NOT_HR.to_owned()));
+        }
+        employees::add(c, &user, new).await
+    })
+    .await
+    .map_err(|e| internal("add employee", e))?;
+    match r {
+        Some(Ok(id)) => {
+            leptos_axum::redirect(&format!("/people/{id}"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(NOT_HR)),
+    }
+}
+
+/// S9's basics for one current Employee, for whoever may see them in the directory
+/// (`ViewDirectory`). Someone they may not see reads the same as no one.
+#[server]
+pub async fn employee_profile(id: String) -> Result<Profile, ServerFnError> {
+    use authorize::{Action, Target, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let Some((manager_id, profile)) = employees::profile(c, &id).await? else {
+            return Ok(None);
+        };
+        let uuid = |s: &str| s.parse().map_err(|e| sqlx::Error::Decode(Box::new(e)));
+        let target = Target::Employee {
+            id: uuid(&id)?,
+            manager_id: manager_id.as_deref().map(uuid).transpose()?,
+        };
+        Ok(authorize(&me, Action::ViewDirectory, &target)
+            .is_ok()
+            .then_some(profile))
+    })
+    .await
+    .map_err(|e| internal("employee profile", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
 /// One row of S19's Departments or Document kinds as the form sends it: an empty `id` is a new
 /// one; `sensitive` (Document kinds) and `archived` are `Some` when set.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -544,27 +684,64 @@ fn destinations(hr: bool, manager: bool) -> &'static [Destination] {
     }
 }
 
-/// The signed-in frame: the rail, the top bar with the breadcrumb, and the page in `<main>`.
-// shortcut: the top bar's person search and "?" shortcuts button are left out until they work.
+/// The signed-in frame stays mounted as its child route changes.
 #[component]
-fn Shell(rail: &'static [Destination], crumb: &'static str, children: Children) -> impl IntoView {
+fn SignedIn() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let path = leptos_router::hooks::use_location().pathname;
     view! {
-        <div class="app">
-            <nav class="nav" aria-label="Main">
-                <div class="logo" aria-hidden="true">"H"</div>
-                {rail.iter().map(|&(label, href, icon)| view! {
-                    <A href=href exact=true>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-                            aria-hidden="true" inner_html=icon></svg>
-                        {label}
-                    </A>
-                }).collect_view()}
-            </nav>
+        <div class="app [&:not(:has(>nav))]:contents">
+            <Suspense fallback=|| ()>
+                {move || Suspend::new(async move {
+                    match me.await {
+                        Ok(Some((_, hr, manager))) => Some(view! { <Rail links=destinations(hr, manager)/> }),
+                        _ => None,
+                    }
+                })}
+            </Suspense>
             <div>
-                <header class="top"><span class="crumb"><b>{crumb}</b></span></header>
-                <main class="grid gap-2 p-6">{children()}</main>
+                <Suspense fallback=|| ()>
+                    {move || Suspend::new(async move {
+                        match me.await {
+                            Ok(Some((_, hr, manager))) => {
+                                let rail = destinations(hr, manager);
+                                let crumb = move || {
+                                    let path = path.get();
+                                    rail.iter()
+                                        .skip(1)
+                                        .find(|(_, href, _)| {
+                                            path.strip_prefix(href).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                                        })
+                                        .unwrap_or(&rail[0])
+                                        .0
+                                };
+                                // shortcut: add search and shortcuts when those screens are ready
+                                Some(view! { <header class="top"><span class="crumb"><b>{crumb}</b></span></header> })
+                            }
+                            _ => None,
+                        }
+                    })}
+                </Suspense>
+                // Child forms hydrate independently of the session-dependent chrome.
+                <Outlet/>
             </div>
         </div>
+    }
+}
+
+#[component]
+fn Rail(links: &'static [Destination]) -> impl IntoView {
+    view! {
+        <nav class="nav" aria-label="Main">
+            <div class="logo" aria-hidden="true">"H"</div>
+            {links.iter().map(|&(label, href, icon)| view! {
+                <A href=href exact=true>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                        aria-hidden="true" inner_html=icon></svg>
+                    {label}
+                </A>
+            }).collect_view()}
+        </nav>
     }
 }
 
@@ -577,20 +754,19 @@ fn HomePage() -> impl IntoView {
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
                 match me.await {
-                    Ok(Some((name, hr, manager))) => {
-                        let rail = destinations(hr, manager);
+                    Ok(Some((name, ..))) => {
                         let page = match setup.await {
                             Ok(Some(s)) => view! { <Checklist setup=s/> }.into_any(),
                             _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
                         };
                         view! {
-                            <Shell rail crumb=rail[0].0>
+                            <main class="grid gap-2 p-6">
                                 {page}
                                 // shortcut: signing out lives here until the top bar has a person menu
                                 <ActionForm action=sign_out>
                                     <button type="submit" class="btn">"Sign out"</button>
                                 </ActionForm>
-                            </Shell>
+                            </main>
                         }.into_any()
                     }
                     _ => view! { <home::Homepage/> }.into_any(),
@@ -1023,8 +1199,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 match (me.await, company.await) {
-                    (Ok(Some((_, hr, manager))), company) => {
-                        let rail = destinations(hr, manager);
+                    (Ok(Some((_, hr, _))), company) => {
                         // a move or a save rebuilds the open form, which refetches what it shows
                         let forms = move || {
                             saves.track();
@@ -1064,7 +1239,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                         } else {
                             forms.into_any()
                         };
-                        view! { <Shell rail crumb=if settings { "Settings" } else { rail[0].0 }>{page}</Shell> }.into_any()
+                        view! { <main class="grid gap-2 p-6">{page}</main> }.into_any()
                     }
                     _ => view! {
                         <main class="grid gap-2 p-6">
@@ -1907,5 +2082,274 @@ fn HistoryStep() -> impl IntoView {
                 </Suspense>
             </div>
         </section>
+    }
+}
+
+/// S11's fields, in the order its errors are listed.
+const NEW_FIELDS: [&str; 10] = [
+    "first_name",
+    "last_name",
+    "work_email",
+    "job_title",
+    "department_id",
+    "manager_id",
+    "start_date",
+    "employment_type",
+    "pay",
+    "pay_from",
+];
+
+/// The main content of a People page, or its sign-in link.
+fn signed_in_page(
+    me: Result<Option<(String, bool, bool)>, ServerFnError>,
+    page: AnyView,
+) -> AnyView {
+    match me {
+        Ok(Some(_)) => view! { <main class="grid gap-2 p-6">{page}</main> }.into_any(),
+        _ => view! {
+            <main class="grid gap-2 p-6"><a class="link" href="/sign-in">"Sign in to see your people"</a></main>
+        }
+        .into_any(),
+    }
+}
+
+#[component]
+fn AddEmployeePage() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let form = Resource::new(|| (), |_| new_employee_form());
+    view! {
+        <Title text="Add employee — HRMS"/>
+        <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+            {move || Suspend::new(async move {
+                let page = match form.await {
+                    Ok(f) => view! { <AddForm form=f/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                };
+                signed_in_page(me.await, page)
+            })}
+        </Suspense>
+    }
+}
+
+/// One S11 input with its hint, or its error once a save found a problem with it.
+#[component]
+fn Checked(
+    label: &'static str,
+    name: &'static str,
+    #[prop(default = "text")] kind: &'static str,
+    #[prop(default = "off")] autocomplete: &'static str,
+    #[prop(optional)] optional: bool,
+    #[prop(optional, into)] placeholder: Option<String>,
+    #[prop(optional, into)] hint: Option<String>,
+    bad: Signal<bool>,
+    #[prop(into)] error: ViewFn,
+) -> impl IntoView {
+    let id = format!("{name}-note");
+    let has_note = hint.is_some();
+    view! {
+        <label class=LABEL>
+            <span>{label}{optional.then(|| view! { <span class="font-regular text-ink-3">" optional"</span> })}</span>
+            <input class=INPUT.to_owned() + " aria-invalid:border-danger" type=kind name=name
+                autocomplete=autocomplete placeholder=placeholder
+                aria-invalid=move || bad.get().then_some("true")
+                aria-describedby={ let id = id.clone(); move || (bad.get() || has_note).then(|| id.clone()) }/>
+            {move || if bad.get() {
+                view! { <span id=id.clone() class="text-xs font-medium text-danger">{error.run()}</span> }.into_any()
+            } else {
+                hint.clone().map(|h| view! { <span id=id.clone() class="text-xs font-regular text-ink-3">{h}</span> }).into_any()
+            }}
+        </label>
+    }
+}
+
+/// S11 Add employee (#67): the HR-owned fields and the first salary. Personal, bank and ID
+/// details are the Employee's to add once invited.
+// shortcut: no "When you save" panel and no live header; their content (invite, payroll) arrives with M4 and M6.
+#[component]
+fn AddForm(form: NewForm) -> impl IntoView {
+    let (date_format, number_format, currency, departments, people) = form;
+    let action = ServerAction::<AddEmployee>::new();
+    let lines = move || -> Vec<String> {
+        failure(action.value().get())
+            .map(|m| m.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let taken = move || {
+        lines().into_iter().find_map(|l| {
+            let rest = l.strip_prefix("taken ")?.to_owned();
+            let (id, who) = rest.split_once(' ').unwrap_or((&rest, ""));
+            Some((id.to_owned(), who.to_owned()))
+        })
+    };
+    let is_problem = |l: &str| NEW_FIELDS.contains(&l) || l.starts_with("taken ");
+    let bad = move |field: &'static str| {
+        Signal::derive(move || {
+            lines()
+                .iter()
+                .any(|l| l == field || field == "work_email" && l.starts_with("taken "))
+        })
+    };
+    let alert = Signal::derive(move || {
+        let lines = lines();
+        match lines.len() {
+            0 => None,
+            1 if is_problem(&lines[0]) => Some("1 thing to fix. Nothing was saved yet.".to_owned()),
+            n if lines.iter().all(|l| is_problem(l)) => {
+                Some(format!("{n} things to fix. Nothing was saved yet."))
+            }
+            _ => Some(lines.join(" ")),
+        }
+    });
+    let example = format::date("2026-01-05", &date_format);
+    let amount = format::number("3900.00", &number_format);
+    let options = EMPLOYMENT.map(|(v, l)| (v, l.to_owned())).into();
+    view! {
+        <h1 class="text-xl font-semibold text-ink">"Add employee"</h1>
+        <ActionForm action attr:class="max-w-250 rounded-lg border border-line bg-surface" attr:novalidate=true>
+            <div class="grid gap-6 px-6 pt-5 pb-6">
+                <Alert message=alert/>
+                <section class="grid gap-4" aria-labelledby="person-h">
+                    <h2 id="person-h" class="text-lg font-semibold text-ink">"Person"</h2>
+                    <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                        <Checked label="First name" name="first_name" bad=bad("first_name") error=|| "Enter a first name"/>
+                        <Checked label="Last name" name="last_name" bad=bad("last_name") error=|| "Enter a last name"/>
+                        <div class="min-[1280px]:col-span-2">
+                            <Checked label="Work email" name="work_email" kind="email" bad=bad("work_email")
+                                hint="They sign in with this" error=move || match taken() {
+                                    Some((id, who)) => {
+                                        let person = who.split(" in ").next().unwrap_or_default().to_owned();
+                                        view! {
+                                            {format!("{who} already uses this email. Use a different one, or ")}
+                                            <a class="link" href=format!("/people/{id}")>{format!("open {person}'s profile")}</a>
+                                        }.into_any()
+                                    }
+                                    None => "Enter a work email, like name@company.com".into_any(),
+                                }/>
+                        </div>
+                    </div>
+                </section>
+                <section class="grid gap-4 border-t border-line-2 pt-5" aria-labelledby="job-h">
+                    <h2 id="job-h" class="text-lg font-semibold text-ink">"Job"</h2>
+                    <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                        <Checked label="Job title" name="job_title" optional=true bad=bad("job_title")
+                            error=|| "Keep the job title to 200 characters"/>
+                        <label class=LABEL>
+                            "Department"
+                            <select class=SELECT name="department_id"
+                                aria-invalid=move || bad("department_id").get().then_some("true")>
+                                <option value="">"No department"</option>
+                                {departments.into_iter().map(|(id, name)| view! { <option value=id>{name}</option> }).collect_view()}
+                            </select>
+                        </label>
+                        <label class=LABEL>
+                            "Manager"
+                            <select class=SELECT name="manager_id" aria-describedby="manager_id-hint"
+                                aria-invalid=move || bad("manager_id").get().then_some("true")>
+                                <option value="">"No manager"</option>
+                                {people.into_iter().map(|(id, name)| view! { <option value=id>{name}</option> }).collect_view()}
+                            </select>
+                            <span id="manager_id-hint" class="text-xs font-regular text-ink-3">"Approves their leave"</span>
+                        </label>
+                        <Checked label="Start date" name="start_date" placeholder=format!("e.g. {example}")
+                            bad=bad("start_date") error=|| "Add a start date. It sets when their leave and pay begin"/>
+                        <div class="min-[1280px]:col-span-2">
+                            <Options legend="Employment" name="employment_type" options current="full_time".to_owned()/>
+                        </div>
+                    </div>
+                </section>
+                <section class="grid gap-4 border-t border-line-2 pt-5" aria-labelledby="pay-h">
+                    <div>
+                        <h2 id="pay-h" class="text-lg font-semibold text-ink">"Pay"</h2>
+                        <p class="text-sm text-ink-3">"Hidden from managers. Every change is logged"</p>
+                    </div>
+                    <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                        <Checked label="Salary, per month" name="pay" optional=true placeholder=amount.clone()
+                            hint=currency.clone() bad=bad("pay")
+                            error=move || format!("Enter the salary as a number, like {amount}")/>
+                        <Checked label="Pay starts" name="pay_from" placeholder=format!("e.g. {example}")
+                            hint="Same as the start date unless you change it" bad=bad("pay_from")
+                            error=move || format!("Enter a date on or after the start date, like {example}")/>
+                    </div>
+                </section>
+                <section class="border-t border-line-2 pt-5" aria-labelledby="personal-h">
+                    <h2 id="personal-h" class="text-lg font-semibold text-ink">"Personal, bank and ID"</h2>
+                    <p class="text-sm text-ink-3">"They add these themselves after you invite them"</p>
+                </section>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 border-t border-line px-6 py-4">
+                // shortcut: Cancel goes home until the People directory (#68) exists
+                <a class="btn mr-auto" href="/">"Cancel"</a>
+                <button type="submit" class="btn" disabled=move || action.pending().get()
+                    aria-busy=move || action.pending().get().to_string()>
+                    {move || if action.pending().get() { "Saving" } else { "Save without invite" }}
+                </button>
+                // shortcut: inviting arrives with M4; until then the button says so and does nothing
+                <button type="button" class="btn pri" disabled aria-describedby="invite-later">"Save & invite"</button>
+                <span id="invite-later" class="w-full text-right text-xs text-ink-3">"Inviting isn't ready yet"</span>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// S9, the basics so far (#67): who the Employee is and their Job, read-only.
+#[component]
+fn ProfilePage() -> impl IntoView {
+    let params = leptos_router::hooks::use_params_map();
+    let me = Resource::new(|| (), |_| signed_in());
+    let profile = Resource::new(
+        move || params.read().get("id").unwrap_or_default(),
+        employee_profile,
+    );
+    view! {
+        <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+            {move || Suspend::new(async move {
+                let page = match profile.await {
+                    Ok((name, email, title, department, manager, start, kind)) => {
+                        let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+                        let meta = [title.clone(), department.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                        let rows = [
+                            ("Work email", Some(email)),
+                            ("Job title", title),
+                            ("Department", department),
+                            ("Manager", manager),
+                            ("Start date", Some(start)),
+                            ("Employment", kind),
+                        ];
+                        view! {
+                            <Title text=format!("{name} — HRMS")/>
+                            <div class="flex items-center gap-3">
+                                <span class="av" aria-hidden="true">{initials}</span>
+                                <div>
+                                    <h1 class="text-xl font-semibold text-ink">{name}</h1>
+                                    <p class="text-sm text-ink-2">{meta}</p>
+                                </div>
+                            </div>
+                            <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="job-h">
+                                <h2 id="job-h" class="mb-2 text-lg font-semibold text-ink">"Job"</h2>
+                                <dl>
+                                    {rows.map(|(label, value)| view! {
+                                        <div class=ROW>
+                                            <dt class="text-sm text-ink-3">{label}</dt>
+                                            <dd>{match value {
+                                                Some(v) => v.into_any(),
+                                                None => view! { <span class="text-ink-3">"Not set"</span> }.into_any(),
+                                            }}</dd>
+                                        </div>
+                                    }).collect_view()}
+                                </dl>
+                            </section>
+                        }.into_any()
+                    }
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                };
+                signed_in_page(me.await, page)
+            })}
+        </Suspense>
     }
 }

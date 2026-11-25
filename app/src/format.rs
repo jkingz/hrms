@@ -118,6 +118,32 @@ pub fn money(amount: &str, currency: &str, number_format: &str) -> String {
     }
 }
 
+/// A typed amount in `number_format` (`3,900.00`, `3900`) as a plain decimal (`3900.00`), or None
+/// when it isn't one: groups of three after the first, at most 12 whole digits (what
+/// `numeric(14, 2)` holds) and at most the currency's decimals, capped at 2.
+pub fn parse_amount(typed: &str, currency: &str, number_format: &str) -> Option<String> {
+    let (_, thousands, mark) = NUMBER_FORMATS
+        .iter()
+        .find(|(f, ..)| *f == number_format)
+        .unwrap_or(&NUMBER_FORMATS[0]);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let t = typed.trim();
+    let (int, frac) = match t.split_once(*mark) {
+        Some((i, f)) if digits(f) && f.len() <= minor_digits(currency).min(2) as usize => (i, f),
+        Some(_) => return None,
+        None => (t, ""),
+    };
+    let groups: Vec<&str> = int.split(thousands).collect();
+    let grouped = digits(groups[0])
+        && (groups.len() == 1 || groups[0].len() <= 3)
+        && groups[1..].iter().all(|g| g.len() == 3 && digits(g));
+    let whole = groups.concat();
+    (grouped && whole.len() <= 12).then(|| match frac {
+        "" => whole,
+        f => format!("{whole}.{f}"),
+    })
+}
+
 /// Digits after the decimal mark, from the ISO 4217 list (2 for every currency not named).
 fn minor_digits(currency: &str) -> u32 {
     match currency {
@@ -269,5 +295,34 @@ mod tests {
             assert_eq!(number(bad, "1,234.56"), bad);
             assert_eq!(money(bad, "USD", "1,234.56"), bad);
         }
+    }
+
+    #[test]
+    fn typed_amounts_read_in_the_company_format() {
+        let p = |t, c, f| parse_amount(t, c, f);
+        assert_eq!(p("3,900.00", "USD", "1,234.56").as_deref(), Some("3900.00"));
+        assert_eq!(p(" 3900 ", "USD", "1,234.56").as_deref(), Some("3900"));
+        assert_eq!(p("3.900,5", "EUR", "1.234,56").as_deref(), Some("3900.5"));
+        assert_eq!(
+            p("1 234 567,89", "EUR", "1 234,56").as_deref(),
+            Some("1234567.89")
+        );
+        assert_eq!(p("0", "USD", "1,234.56").as_deref(), Some("0"));
+        for bad in [
+            "",
+            "abc",
+            "-5",
+            "3,90",
+            "39,00.00",
+            "3900.",
+            ".5",
+            "3900.001",
+            "1e5",
+            "3.900,00",
+            "1234567890123",
+        ] {
+            assert_eq!(p(bad, "USD", "1,234.56"), None, "{bad}");
+        }
+        assert_eq!(p("4850.5", "JPY", "1,234.56"), None);
     }
 }
