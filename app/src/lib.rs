@@ -693,6 +693,7 @@ fn destinations(hr: bool, manager: bool) -> &'static [Destination] {
 fn SignedIn() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let path = leptos_router::hooks::use_location().pathname;
+    let sign_out = ServerAction::<SignOut>::new();
     view! {
         <div class="app [&:not(:has(>nav))]:contents">
             <Suspense fallback=|| ()>
@@ -719,8 +720,15 @@ fn SignedIn() -> impl IntoView {
                                         .unwrap_or(&rail[0])
                                         .0
                                 };
-                                // shortcut: add search and shortcuts when those screens are ready
-                                Some(view! { <header class="top"><span class="crumb"><b>{crumb}</b></span></header> })
+                                // shortcut: add search and shortcuts when those screens are ready; Sign out moves into a person menu then
+                                Some(view! {
+                                    <header class="top">
+                                        <span class="crumb"><b>{crumb}</b></span>
+                                        <ActionForm action=sign_out attr:class="ml-auto">
+                                            <button type="submit" class="btn">"Sign out"</button>
+                                        </ActionForm>
+                                    </header>
+                                })
                             }
                             _ => None,
                         }
@@ -780,7 +788,6 @@ fn NotFound() -> impl IntoView {
 fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let setup = Resource::new(|| (), |_| setup_status());
-    let sign_out = ServerAction::<SignOut>::new();
     view! {
         <Suspense fallback=|| ()>
             {move || Suspend::new(async move {
@@ -793,10 +800,6 @@ fn HomePage() -> impl IntoView {
                         view! {
                             <main class="grid gap-2 p-6">
                                 {page}
-                                // shortcut: signing out lives here until the top bar has a person menu
-                                <ActionForm action=sign_out>
-                                    <button type="submit" class="btn">"Sign out"</button>
-                                </ActionForm>
                             </main>
                         }.into_any()
                     }
