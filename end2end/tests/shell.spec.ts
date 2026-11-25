@@ -64,3 +64,31 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Home" })).toBeFocused();
 });
+
+test("Leave and Payroll show the 404 inside the shell until they're built", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-404`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  const rail = page.getByRole("navigation", { name: "Main" });
+  await expect(rail).toBeVisible();
+
+  for (const name of ["Leave", "Payroll"]) {
+    const res = await page.goto(`/${name.toLowerCase()}`);
+    expect(res?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
+    await expect(rail.locator('[aria-current="page"]')).toHaveText(name);
+    await expect(page.locator(".crumb")).toHaveText(name);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
+
+  // the rail link works client-side too, and Back to home leaves the 404
+  await rail.getByRole("link", { name: "Leave" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
+  await page.getByRole("link", { name: "Back to home" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("This page isn't here");
+});
