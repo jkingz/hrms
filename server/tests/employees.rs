@@ -1,6 +1,6 @@
-// Adding an Employee (S11, #67) and editing S9 in place (#69): what one save writes, and what
+// Adding an Employee (S11, #67), editing S9 in place (#69) and revealing pay (#70): what one save writes, and what
 // it refuses with nothing written.
-use app::employees::{FULL, NewEmployee, add, directory, profile, save};
+use app::employees::{FULL, NewEmployee, add, directory, pay, profile, reveal_pay, save};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
@@ -404,4 +404,59 @@ async fn a_section_save_refuses_every_problem_at_once_and_writes_nothing(pool: P
         Err("manager_id\nemployment_type\nstart_date".to_owned())
     );
     assert_eq!(edits(&pool).await, (1, vec![]));
+}
+
+/// Who viewed what, per sensitive_view row.
+async fn views(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as("select field, viewed_by_name from sensitive_view order by id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_reveal_logs_the_viewer_and_returns_the_pay_in_force(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    // a raise still to come doesn't replace the rate in force
+    sqlx::query(
+        "insert into pay_rate (company_id, employee_id, amount, frequency, effective_date)
+         select company_id, id, 4200, 'monthly', current_date + 400 from employee where id::text = $1",
+    )
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let shown = reveal_pay(&mut c, &user, &id).await.unwrap().unwrap();
+    assert!(shown.contains("3,900.00 a month, from "), "{shown}");
+    assert_eq!(
+        views(&pool).await,
+        [("pay".to_owned(), "Hana Rao".to_owned())]
+    );
+
+    // with no log row written, nothing comes back
+    let nobody = "00000000-0000-0000-0000-000000000000";
+    assert!(reveal_pay(&mut c, nobody, &id).await.is_err());
+    assert_eq!(views(&pool).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn no_pay_on_record_reveals_nothing_and_logs_nothing(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(
+        &mut c,
+        &user,
+        NewEmployee {
+            pay: String::new(),
+            ..ruth()
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(pay(&mut c, &id).await.unwrap(), None);
+    assert_eq!(reveal_pay(&mut c, &user, &id).await.unwrap(), None);
+    assert!(views(&pool).await.is_empty());
 }

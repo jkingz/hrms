@@ -165,3 +165,43 @@ test("S9 edits Job and Personal in place, and warns when someone saved first", a
   await expect(job.getByRole("status")).toHaveText("Saved");
   await expect(job).toContainText("Payroll manager");
 });
+
+test("S9 Pay stays masked until revealed, and is masked again after leaving", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-pay`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  const rail = page.getByRole("navigation", { name: "Main" });
+  await expect(rail).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,987.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  // the first render and its hydration data carry no amount
+  const html = await (await page.request.get(page.url())).text();
+  expect(html).toContain("Ruth Alvarez");
+  expect(html).not.toMatch(/3,?987/);
+
+  const pay = page.getByRole("region", { name: "Pay" });
+  await expect(pay.getByRole("img", { name: "Hidden" })).toBeVisible();
+  await expect(pay).not.toContainText("3,987");
+  await noAxeViolations(page);
+  await pay.getByRole("button", { name: "Reveal pay. Your name is logged" }).click();
+  await expect(pay).toContainText("3,987.00 a month");
+  await noAxeViolations(page);
+
+  await rail.getByRole("link", { name: "People" }).click();
+  await page.getByRole("link", { name: "Ruth Alvarez" }).click();
+  await expect(pay.getByRole("img", { name: "Hidden" })).toBeVisible();
+  await expect(pay).not.toContainText("3,987");
+});
