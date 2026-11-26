@@ -425,6 +425,9 @@ pub struct Record {
     pub date_format: String,
     pub fields: Vec<(String, String, Option<String>)>,
     pub edit: Option<Choices>,
+    /// Whether they have pay on record, for whoever may reveal it (`RevealPay`); the amount
+    /// itself only comes from `reveal_pay` (TRD §4).
+    pub pay: Option<bool>,
 }
 
 /// What a Job editor picks from: active Departments and current Employees, each (id, name).
@@ -539,6 +542,9 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         if authorize(&me, Action::ViewPersonal, &target).is_err() {
             record.fields.truncate(JOB.len());
         }
+        if authorize(&me, Action::RevealPay, &target).is_ok() {
+            record.pay = Some(employees::pay(c, &id).await?.is_some());
+        }
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
             &me,
             Action::EditPersonal,
@@ -552,6 +558,32 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
     })
     .await
     .map_err(|e| internal("employee profile", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
+/// Reveal (TRD §4): an Employee's current pay as shown, for `RevealPay`. The view is logged
+/// and committed before the value is returned; if the log write fails, nothing is.
+#[server]
+pub async fn reveal_pay(id: String) -> Result<String, ServerFnError> {
+    use authorize::{Action, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let manager_id: Option<Option<String>> = sqlx::query_scalar(
+            "select manager_id::text from employee where id::text = $1 and delete_after is null",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(manager_id) = manager_id else {
+            return Ok(None);
+        };
+        if authorize(&me, Action::RevealPay, &employee_target(&id, manager_id)?).is_err() {
+            return Ok(None);
+        }
+        employees::reveal_pay(c, &user, &id).await
+    })
+    .await
+    .map_err(|e| internal("reveal pay", e))?;
     r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
 }
 
@@ -2687,6 +2719,7 @@ fn ProfilePage() -> impl IntoView {
                                 </div>
                             </div>
                             <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
+                            {record.pay.map(|has| view! { <PaySection id=id.clone() has/> })}
                             {personal.then(|| view! {
                                 <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record save/>
                             })}
@@ -2700,6 +2733,43 @@ fn ProfilePage() -> impl IntoView {
                 signed_in_page(me.await, page)
             })}
         </Suspense>
+    }
+}
+
+/// S9's Pay (#70): masked until revealed. The revealed value lives only in this component, so
+/// it's gone once the page is left (TRD §4).
+#[component]
+fn PaySection(id: String, has: bool) -> impl IntoView {
+    let reveal = ServerAction::<RevealPay>::new();
+    let shown = move || reveal.value().get().and_then(Result::ok);
+    let error = Signal::derive(move || failure(reveal.value().get()));
+    let value = move || match shown() {
+        Some(pay) => pay.into_any(),
+        None => view! {
+            <span class="mask" role="img" aria-label="Hidden">"••••"</span>
+            <button type="button" class="btn ml-2" aria-label="Reveal pay. Your name is logged"
+                disabled=move || reveal.pending().get()
+                on:click={
+                    let id = id.clone();
+                    move |_| { reveal.dispatch(RevealPay { id: id.clone() }); }
+                }>"Reveal"</button>
+        }
+        .into_any(),
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="pay-h">
+            <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="pay-h" class="text-lg font-semibold text-ink">"Pay"</h2>
+                {has.then(|| view! { <span class="text-sm text-ink-3">"Hidden until revealed. Each reveal is logged"</span> })}
+            </div>
+            <Alert message=error/>
+            <dl>
+                <div class=ROW>
+                    <dt class="text-sm text-ink-3">"Salary"</dt>
+                    <dd>{if has { value.into_any() } else { view! { <span class="text-ink-3">"Not set"</span> }.into_any() }}</dd>
+                </div>
+            </dl>
+        </section>
     }
 }
 

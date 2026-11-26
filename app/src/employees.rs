@@ -2,7 +2,7 @@
 //! Server only.
 
 use crate::auth::valid_email;
-use crate::format::{date, parse_amount, parse_date};
+use crate::format::{date, money, parse_amount, parse_date};
 use crate::{EMPLOYMENT, JOB, NewForm, PERSONAL, Record};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
@@ -336,8 +336,76 @@ pub async fn profile(
             date_format: cur.date_format,
             fields,
             edit: None,
+            pay: None,
         },
     )))
+}
+
+/// A current Employee's pay as shown: the rate in force today in the Company's time zone, or
+/// else the next one to come, with its frequency and the day it takes effect. None when no
+/// rate is on record. Sensitive (TRD §4): only `reveal_pay` returns it to a browser.
+pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<String>> {
+    let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
+        "select p.amount::text, p.frequency::text, p.effective_date::text,
+                co.currency::text, co.number_format, co.date_format
+         from pay_rate p
+         join employee e on e.id = p.employee_id and e.delete_after is null
+         join company co on co.id = p.company_id
+         cross join lateral (select (now() at time zone co.time_zone)::date as today) t
+         where p.employee_id::text = $1
+         order by p.effective_date <= t.today desc,
+                  case when p.effective_date <= t.today then p.effective_date end desc,
+                  p.effective_date
+         limit 1",
+    )
+    .bind(id)
+    .fetch_optional(c)
+    .await?;
+    Ok(row.map(
+        |(amount, frequency, from, currency, number_format, date_format)| {
+            let per = match frequency.as_str() {
+                "hourly" => "an hour",
+                "weekly" => "a week",
+                "fortnightly" => "a fortnight",
+                "yearly" => "a year",
+                _ => "a month",
+            };
+            format!(
+                "{} {per}, from {}",
+                money(&amount, &currency, &number_format),
+                date(&from, &date_format)
+            )
+        },
+    ))
+}
+
+/// Reveal (TRD §4): logs that `user` viewed `id`'s pay, in the caller's transaction, then
+/// returns it. The caller returns it only once that transaction commits.
+pub async fn reveal_pay(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+) -> sqlx::Result<Option<String>> {
+    let Some(pay) = pay(c, id).await? else {
+        return Ok(None);
+    };
+    let logged = sqlx::query(
+        "insert into sensitive_view (company_id, employee_id, field, viewed_by, viewed_by_name)
+         select u.company_id, $2::uuid, 'pay', u.id,
+                coalesce(e.first_name || ' ' || e.last_name, u.email::text)
+         from app_user u left join employee e on e.id = u.employee_id
+         where u.id = $1::uuid",
+    )
+    .bind(user)
+    .bind(id)
+    .execute(c)
+    .await?
+    .rows_affected();
+    // no log row, no value
+    if logged != 1 {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    Ok(Some(pay))
 }
 
 /// Saves one S9 section, "job" or "personal", of a current Employee: `values` as typed, and
