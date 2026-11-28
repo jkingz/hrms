@@ -205,3 +205,56 @@ test("S9 Pay stays masked until revealed, and is masked again after leaving", as
   await expect(pay.getByRole("img", { name: "Hidden" })).toBeVisible();
   await expect(pay).not.toContainText("3,987");
 });
+
+test("S9 HR adds a pay rate, and the series shows which one is in force", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-rate`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,987.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  const pay = page.getByRole("region", { name: "Pay" });
+  await pay.getByRole("link", { name: "Edit pay" }).click();
+  await expect(page.getByRole("form", { name: "Add a pay rate" })).toBeVisible();
+  // the form starts empty: no amount in the page or its hydration data
+  const html = await (await page.request.get(page.url())).text();
+  expect(html).toContain("Add a pay rate");
+  expect(html).not.toMatch(/3,?987/);
+  await noAxeViolations(page);
+
+  // a date before they started is refused, with nothing saved
+  await page.getByRole("textbox", { name: /^New amount/ }).fill("4,250.00");
+  await page.getByRole("textbox", { name: /^Starts/ }).fill("2025-12-01");
+  await page.getByRole("button", { name: "Add rate" }).click();
+  await expect(page.getByRole("alert")).toContainText("1 thing to fix. Nothing was saved yet.");
+  await expect(page.getByRole("textbox", { name: /^Starts/ })).toHaveAttribute("aria-invalid", "true");
+  await noAxeViolations(page);
+
+  await page.getByRole("textbox", { name: /^Starts/ }).fill("2099-03-01");
+  await page.getByRole("button", { name: "Add rate" }).click();
+  await expect(pay.getByRole("status")).toHaveText("Saved");
+  await expect(pay.getByRole("img", { name: "Hidden" })).toBeVisible();
+  await expect(pay).not.toContainText("4,250");
+
+  await pay.getByRole("button", { name: "Reveal pay. Your name is logged" }).click();
+  const rates = pay.getByRole("listitem");
+  await expect(rates).toHaveCount(2);
+  await expect(rates.nth(0)).toContainText("4,250.00 a month");
+  await expect(rates.nth(0)).toContainText("Starts 2099-03-01");
+  await expect(rates.nth(1)).toContainText("3,987.00 a month");
+  await expect(rates.nth(1)).toContainText("In force, from 2026-01-05");
+  await noAxeViolations(page);
+});
