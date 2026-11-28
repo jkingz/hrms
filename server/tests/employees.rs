@@ -1,6 +1,8 @@
-// Adding an Employee (S11, #67), editing S9 in place (#69) and revealing pay (#70): what one save writes, and what
+// Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70) and Rehires (#78): what one save writes, and what
 // it refuses with nothing written.
-use app::employees::{FULL, NewEmployee, add, directory, pay, profile, reveal_pay, save};
+use app::employees::{
+    FULL, NewEmployee, add, directory, pay, previously, profile, reveal_pay, save,
+};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
@@ -459,4 +461,63 @@ async fn no_pay_on_record_reveals_nothing_and_logs_nothing(pool: PgPool) {
     assert_eq!(pay(&mut c, &id).await.unwrap(), None);
     assert_eq!(reveal_pay(&mut c, &user, &id).await.unwrap(), None);
     assert!(views(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_rehire_reuses_the_archived_email_and_links_until_the_old_record_is_purged(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let old = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    // seeded archive: archiving arrives in M7
+    sqlx::query(
+        "update employee set end_date = '2025-06-30', start_date = '2024-01-02',
+                delete_after = '2031-06-30' where id::text = $1",
+    )
+    .bind(&old)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let new = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let link: Option<String> =
+        sqlx::query_scalar("select previous_employee_id::text from employee where id::text = $1")
+            .bind(&new)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(link.as_deref(), Some(old.as_str()));
+    let logged: Vec<String> = sqlx::query_scalar(
+        "select new_value from field_change
+         where entity_id::text = $1 and field = 'previous_employee_id'",
+    )
+    .bind(&new)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(logged, [old.as_str()]);
+    assert_eq!(
+        previously(&mut c, &new).await.unwrap().as_deref(),
+        Some("2025-06-30")
+    );
+
+    // a Purge (the scheduled job's path) clears the link
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("set local app.purge = 'on'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("delete from employee where id::text = $1")
+        .bind(&old)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(previously(&mut c, &new).await.unwrap(), None);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_new_employee_has_no_previous_link(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    assert_eq!(previously(&mut c, &id).await.unwrap(), None);
 }

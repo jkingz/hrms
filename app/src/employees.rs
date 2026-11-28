@@ -134,13 +134,17 @@ pub async fn add(
         return Ok(Err(FULL.to_owned()));
     }
     let start = start.expect("validated");
-    let id: String = sqlx::query_scalar(
+    let (id, previous): (String, Option<String>) = sqlx::query_as(
         "insert into employee (company_id, first_name, last_name, work_email, job_title,
-                               department_id, manager_id, start_date, employment_type)
+                               department_id, manager_id, start_date, employment_type,
+                               previous_employee_id)
          select company_id, $2, $3, $4, nullif($5, ''), nullif($6, '')::uuid,
-                nullif($7, '')::uuid, $8::date, $9::employment_type
+                nullif($7, '')::uuid, $8::date, $9::employment_type,
+                -- a Rehire (ADR 0004): their latest archived Employee
+                (select p.id from employee p where p.work_email = $4::citext
+                 and p.delete_after is not null order by p.end_date desc nulls last limit 1)
          from app_user where id = $1::uuid
-         returning id::text",
+         returning id::text, previous_employee_id::text",
     )
     .bind(user)
     .bind(first)
@@ -167,6 +171,8 @@ pub async fn add(
     .filter(|(_, v)| !v.is_empty())
     .map(|(f, v)| ("employee", id.clone(), f, v.to_owned()))
     .collect();
+    // shortcut: a Field history view must hide this row from all but HR (ADR 0004), when one exists
+    rows.extend(previous.map(|p| ("employee", id.clone(), "previous_employee_id", p)));
     if let Some(Some(amount)) = amount {
         let pay_from = pay_from.expect("validated");
         let rate: String = sqlx::query_scalar(
@@ -337,8 +343,25 @@ pub async fn profile(
             fields,
             edit: None,
             pay: None,
+            previously: None,
         },
     )))
+}
+
+/// A Rehire's archived Employee's end date, as shown; None once that record is Purged (the
+/// foreign key clears the link).
+// shortcut: plain text, not a link, until archived profiles open read-only in M7
+pub async fn previously(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<String>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "select p.end_date::text, co.date_format from employee e
+         join employee p on p.id = e.previous_employee_id
+         join company co on co.id = e.company_id
+         where e.id::text = $1",
+    )
+    .bind(id)
+    .fetch_optional(c)
+    .await?;
+    Ok(row.map(|(end, f)| date(&end, &f)))
 }
 
 /// A current Employee's pay as shown: the rate in force today in the Company's time zone, or
