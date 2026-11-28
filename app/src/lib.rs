@@ -428,6 +428,8 @@ pub struct Record {
     /// Whether they have pay on record, for whoever may reveal it (`RevealPay`); the amount
     /// itself only comes from `reveal_pay` (TRD §4).
     pub pay: Option<bool>,
+    /// For HR (`ViewRehireLink`): the end date of the archived Employee this one is a Rehire of.
+    pub previously: Option<String>,
 }
 
 /// What a Job editor picks from: active Departments and current Employees, each (id, name).
@@ -541,6 +543,9 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         }
         if authorize(&me, Action::ViewPersonal, &target).is_err() {
             record.fields.truncate(JOB.len());
+        }
+        if authorize(&me, Action::ViewRehireLink, &target).is_ok() {
+            record.previously = employees::previously(c, &id).await?;
         }
         if authorize(&me, Action::RevealPay, &target).is_ok() {
             record.pay = Some(employees::pay(c, &id).await?.is_some());
@@ -2716,6 +2721,9 @@ fn ProfilePage() -> impl IntoView {
                                 <div>
                                     <h1 class="text-xl font-semibold text-ink">{name}</h1>
                                     <p class="text-sm text-ink-2">{meta}</p>
+                                    {record.previously.clone().map(|end| view! {
+                                        <p class="text-sm text-ink-3">{format!("Previously employed until {end}")}</p>
+                                    })}
                                 </div>
                             </div>
                             <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
