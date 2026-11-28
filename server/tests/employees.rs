@@ -1,7 +1,8 @@
-// Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70) and Rehires (#78): what one save writes, and what
+// Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70), Rehires (#78) and
+// adding a pay rate (#71): what one save writes, and what
 // it refuses with nothing written.
 use app::employees::{
-    FULL, NewEmployee, add, directory, pay, previously, profile, reveal_pay, save,
+    FULL, NewEmployee, add, add_rate, directory, pay, previously, profile, reveal_pay, save,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -431,7 +432,10 @@ async fn a_reveal_logs_the_viewer_and_returns_the_pay_in_force(pool: PgPool) {
     .await
     .unwrap();
     let shown = reveal_pay(&mut c, &user, &id).await.unwrap().unwrap();
-    assert!(shown.contains("3,900.00 a month, from "), "{shown}");
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].0.contains("4,200.00 a month") && shown[0].1.starts_with("Starts "));
+    assert!(shown[1].0.contains("3,900.00 a month"), "{shown:?}");
+    assert_eq!(shown[1].1, "In force, from 2026-01-05");
     assert_eq!(
         views(&pool).await,
         [("pay".to_owned(), "Hana Rao".to_owned())]
@@ -458,7 +462,7 @@ async fn no_pay_on_record_reveals_nothing_and_logs_nothing(pool: PgPool) {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(pay(&mut c, &id).await.unwrap(), None);
+    assert!(pay(&mut c, &id).await.unwrap().is_empty());
     assert_eq!(reveal_pay(&mut c, &user, &id).await.unwrap(), None);
     assert!(views(&pool).await.is_empty());
 }
@@ -520,4 +524,108 @@ async fn a_new_employee_has_no_previous_link(pool: PgPool) {
     let mut c = pool.acquire().await.unwrap();
     let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
     assert_eq!(previously(&mut c, &id).await.unwrap(), None);
+}
+
+/// The Company's today, `days` from now, as ISO (its date format in these tests).
+async fn day(pool: &PgPool, days: i32) -> String {
+    sqlx::query_scalar("select ((now() at time zone time_zone)::date + $1)::text from company")
+        .bind(days)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn notes(rates: Vec<(String, String)>) -> Vec<String> {
+    rates
+        .into_iter()
+        .map(|(_, n)| {
+            n.split(',')
+                .next()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_rate_in_force_is_the_latest_started_by_today(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(
+        &mut c,
+        &user,
+        NewEmployee {
+            pay: String::new(),
+            ..ruth()
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (today, later) = (day(&pool, 0).await, day(&pool, 10).await);
+
+    // only a rate still to come: none in force
+    add_rate(&mut c, &user, &id, "4,000", "yearly", &later)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(notes(pay(&mut c, &id).await.unwrap()), ["Starts"]);
+    // a rate starting today is in force
+    add_rate(&mut c, &user, &id, "3,900.00", "monthly", &today)
+        .await
+        .unwrap()
+        .unwrap();
+    add_rate(&mut c, &user, &id, "20.5", "hourly", "2026-01-05")
+        .await
+        .unwrap()
+        .unwrap();
+    let rates = pay(&mut c, &id).await.unwrap();
+    assert!(rates[0].0.contains("4,000.00 a year"), "{rates:?}");
+    assert!(rates[2].0.contains("20.50 an hour"), "{rates:?}");
+    assert_eq!(notes(rates), ["Starts", "In", "Earlier"]);
+
+    // each rate wrote its amount, frequency and date to Field history
+    let logged: Vec<(String, String)> = sqlx::query_as(
+        "select field, new_value from field_change where entity = 'pay_rate' order by id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(logged.len(), 9);
+    assert_eq!(logged[0], ("amount".to_owned(), "4000".to_owned()));
+    assert_eq!(logged[1], ("frequency".to_owned(), "yearly".to_owned()));
+    assert_eq!(logged[2], ("effective_date".to_owned(), later));
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_rate_with_problems_or_a_taken_date_writes_nothing(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let written = async || -> i64 {
+        sqlx::query_scalar("select count(*) from pay_rate")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    // before their start date, not a number, not a frequency
+    let refused = add_rate(&mut c, &user, &id, "lots", "daily", "2026-01-04")
+        .await
+        .unwrap();
+    assert_eq!(refused, Err("amount\nfrequency\neffective_date".to_owned()));
+    // a rate already starts on their start date
+    let refused = add_rate(&mut c, &user, &id, "4,000", "monthly", "2026-01-05")
+        .await
+        .unwrap();
+    assert_eq!(refused, Err("taken".to_owned()));
+    assert_eq!(written().await, 1);
+    let history: i64 =
+        sqlx::query_scalar("select count(*) from field_change where entity = 'pay_rate'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(history, 3);
 }

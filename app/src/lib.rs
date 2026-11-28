@@ -386,6 +386,18 @@ pub const EMPLOYMENT: [(&str, &str); 3] = [
     ("contractor", "Contractor"),
 ];
 
+/// `pay_frequency` values and how S9 labels them.
+pub const FREQUENCY: [(&str, &str); 5] = [
+    ("hourly", "Hourly"),
+    ("weekly", "Weekly"),
+    ("fortnightly", "Fortnightly"),
+    ("monthly", "Monthly"),
+    ("yearly", "Yearly"),
+];
+
+/// One rate of a pay series as shown: the amount per period, and when it applies.
+pub type Rate = (String, String);
+
 /// What S11 offers: the Company's date format, number format and currency, its active
 /// Departments and its current Employees, each (id, name).
 pub type NewForm = (
@@ -430,6 +442,8 @@ pub struct Record {
     pub pay: Option<bool>,
     /// For HR (`ViewRehireLink`): the end date of the archived Employee this one is a Rehire of.
     pub previously: Option<String>,
+    /// For HR (`EditPay`): the Company's currency and number format, for adding a rate.
+    pub pay_form: Option<(String, String)>,
 }
 
 /// What a Job editor picks from: active Departments and current Employees, each (id, name).
@@ -548,7 +562,14 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             record.previously = employees::previously(c, &id).await?;
         }
         if authorize(&me, Action::RevealPay, &target).is_ok() {
-            record.pay = Some(employees::pay(c, &id).await?.is_some());
+            record.pay = Some(employees::has_pay(c, &id).await?);
+        }
+        if authorize(&me, Action::EditPay, &target).is_ok() {
+            record.pay_form = Some(
+                sqlx::query_as("select currency::text, number_format from company")
+                    .fetch_one(&mut *c)
+                    .await?,
+            );
         }
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
             &me,
@@ -566,10 +587,10 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
     r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
 }
 
-/// Reveal (TRD §4): an Employee's current pay as shown, for `RevealPay`. The view is logged
+/// Reveal (TRD §4): an Employee's pay series as shown, for `RevealPay`. The view is logged
 /// and committed before the value is returned; if the log write fails, nothing is.
 #[server]
-pub async fn reveal_pay(id: String) -> Result<String, ServerFnError> {
+pub async fn reveal_pay(id: String) -> Result<Vec<Rate>, ServerFnError> {
     use authorize::{Action, actor, authorize};
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
@@ -590,6 +611,45 @@ pub async fn reveal_pay(id: String) -> Result<String, ServerFnError> {
     .await
     .map_err(|e| internal("reveal pay", e))?;
     r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
+/// S9 Edit pay (#71): adds a rate to an Employee's pay series, for `EditPay`, then shows the
+/// profile with Pay saved and masked. A refusal comes back as lines the form reads (see
+/// `employees::add_rate`).
+#[server]
+pub async fn add_pay_rate(
+    id: String,
+    amount: String,
+    frequency: String,
+    effective_date: String,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let manager_id: Option<Option<String>> = sqlx::query_scalar(
+            "select manager_id::text from employee where id::text = $1 and delete_after is null",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(manager_id) = manager_id else {
+            return Ok(Err(NO_ONE.to_owned()));
+        };
+        if authorize(&me, Action::EditPay, &employee_target(&id, manager_id)?).is_err() {
+            return Ok(Err("Only HR admins can change pay.".to_owned()));
+        }
+        employees::add_rate(c, &user, &id, &amount, &frequency, &effective_date).await
+    })
+    .await
+    .map_err(|e| internal("add pay rate", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}?saved=pay"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(NO_ONE)),
+    }
 }
 
 /// An Employee as `authorize` sees them, from their id and their Manager's.
@@ -2727,7 +2787,9 @@ fn ProfilePage() -> impl IntoView {
                                 </div>
                             </div>
                             <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
-                            {record.pay.map(|has| view! { <PaySection id=id.clone() has/> })}
+                            {record.pay.map(|has| view! {
+                                <PaySection id=id.clone() has form=record.pay_form.clone() date_format=record.date_format.clone()/>
+                            })}
                             {personal.then(|| view! {
                                 <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record save/>
                             })}
@@ -2744,23 +2806,55 @@ fn ProfilePage() -> impl IntoView {
     }
 }
 
-/// S9's Pay (#70): masked until revealed. The revealed value lives only in this component, so
-/// it's gone once the page is left (TRD §4).
+/// S9's Pay (#70, #71): the dated series, masked until revealed. The revealed series lives
+/// only in this component, so it's gone once the page is left (TRD §4). For HR (`form`), Edit
+/// pay at `?edit=pay` adds a rate; the form starts empty, so no amount reaches the page.
 #[component]
-fn PaySection(id: String, has: bool) -> impl IntoView {
+fn PaySection(
+    id: String,
+    has: bool,
+    form: Option<(String, String)>,
+    date_format: String,
+) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let editing = form.is_some() && query.read_untracked().get("edit").as_deref() == Some("pay");
+    let saved = move || query.read().get("saved").as_deref() == Some("pay");
     let reveal = ServerAction::<RevealPay>::new();
-    let shown = move || reveal.value().get().and_then(Result::ok);
     let error = Signal::derive(move || failure(reveal.value().get()));
-    let value = move || match shown() {
-        Some(pay) => pay.into_any(),
+    let reveal_id = id.clone();
+    let value = move || match reveal.value().get().and_then(Result::ok) {
+        Some(rates) => view! {
+            <ul class="grid gap-2">
+                {rates.into_iter().map(|(pay, note)| view! {
+                    <li>{pay}<span class="block text-sm text-ink-3">{note}</span></li>
+                }).collect_view()}
+            </ul>
+        }
+        .into_any(),
         None => view! {
             <span class="mask" role="img" aria-label="Hidden">"••••"</span>
             <button type="button" class="btn ml-2" aria-label="Reveal pay. Your name is logged"
                 disabled=move || reveal.pending().get()
                 on:click={
-                    let id = id.clone();
+                    let id = reveal_id.clone();
                     move |_| { reveal.dispatch(RevealPay { id: id.clone() }); }
                 }>"Reveal"</button>
+        }
+        .into_any(),
+    };
+    let body = match form.clone().filter(|_| editing) {
+        Some((currency, number_format)) => view! {
+            <PayForm id=id.clone() currency example=format::number("3900.00", &number_format) date_format/>
+        }
+        .into_any(),
+        None => view! {
+            <Alert message=error/>
+            <dl>
+                <div class=ROW>
+                    <dt class="text-sm text-ink-3">"Salary"</dt>
+                    <dd>{if has { value.into_any() } else { view! { <span class="text-ink-3">"Not set"</span> }.into_any() }}</dd>
+                </div>
+            </dl>
         }
         .into_any(),
     };
@@ -2769,15 +2863,77 @@ fn PaySection(id: String, has: bool) -> impl IntoView {
             <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h2 id="pay-h" class="text-lg font-semibold text-ink">"Pay"</h2>
                 {has.then(|| view! { <span class="text-sm text-ink-3">"Hidden until revealed. Each reveal is logged"</span> })}
+                <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
+                {(form.is_some() && !editing).then(|| view! {
+                    <a class="btn edit ml-auto" href="?edit=pay">"Edit pay"</a>
+                })}
             </div>
-            <Alert message=error/>
-            <dl>
-                <div class=ROW>
-                    <dt class="text-sm text-ink-3">"Salary"</dt>
-                    <dd>{if has { value.into_any() } else { view! { <span class="text-ink-3">"Not set"</span> }.into_any() }}</dd>
-                </div>
-            </dl>
+            {body}
         </section>
+    }
+}
+
+/// S9's add-a-rate form (#71). It starts empty: no amount is ever put in the page.
+#[component]
+fn PayForm(id: String, currency: String, example: String, date_format: String) -> impl IntoView {
+    let add = ServerAction::<AddPayRate>::new();
+    let lines = move || -> Vec<String> {
+        failure(add.value().get())
+            .map(|m| m.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let has = move |l: &'static str| lines().iter().any(|x| x == l);
+    let bad = move |field: &'static str| {
+        Signal::derive(move || has(field) || field == "effective_date" && has("taken"))
+    };
+    let alert = Signal::derive(move || {
+        let lines = lines();
+        let fields = ["amount", "frequency", "effective_date", "taken"];
+        match lines.len() {
+            0 => None,
+            1 if lines[0] == "frequency" => {
+                Some("Choose how often they're paid. Nothing was saved yet.".to_owned())
+            }
+            1 if fields.contains(&lines[0].as_str()) => {
+                Some("1 thing to fix. Nothing was saved yet.".to_owned())
+            }
+            n if lines.iter().all(|l| fields.contains(&l.as_str())) => {
+                Some(format!("{n} things to fix. Nothing was saved yet."))
+            }
+            _ => Some(lines.join(" ")),
+        }
+    });
+    let day = format::date("2026-01-05", &date_format);
+    let amount = example.clone();
+    view! {
+        <ActionForm action=add attr:novalidate=true attr:aria-label="Add a pay rate">
+            <input type="hidden" name="id" value=id.clone()/>
+            <div class="grid gap-4">
+                <Alert message=alert/>
+                <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                    <Checked label="New amount" name="amount" placeholder=example hint=currency bad=bad("amount")
+                        error=move || format!("Enter the amount as a number, like {amount}")/>
+                    <Checked label="Starts" name="effective_date" placeholder=format!("e.g. {day}")
+                        hint="The day the new rate applies from" bad=bad("effective_date")
+                        error=move || if has("taken") {
+                            "A rate already starts on that date. Choose another day".to_owned()
+                        } else {
+                            format!("Enter a date on or after their start date, like {day}")
+                        }/>
+                    <div class="min-[1280px]:col-span-2">
+                        <Options legend="Paid" name="frequency"
+                            options=FREQUENCY.map(|(v, l)| (v, l.to_owned())).into() current="monthly".to_owned()/>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
+                <button type="submit" class="btn pri" disabled=move || add.pending().get()
+                    aria-busy=move || add.pending().get().to_string()>
+                    {move || if add.pending().get() { "Saving" } else { "Add rate" }}
+                </button>
+            </div>
+        </ActionForm>
     }
 }
 

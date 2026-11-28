@@ -1,9 +1,10 @@
-//! People (M3): adding an Employee (S11, #67), their profile (S9) and editing it in place (#69).
+//! People (M3): adding an Employee (S11, #67), their profile (S9), editing it in place (#69) and
+//! their pay series (#70, #71).
 //! Server only.
 
 use crate::auth::valid_email;
 use crate::format::{date, money, parse_amount, parse_date};
-use crate::{EMPLOYMENT, JOB, NewForm, PERSONAL, Record};
+use crate::{EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 
@@ -157,7 +158,7 @@ pub async fn add(
     .bind(&n.employment_type)
     .fetch_one(&mut *c)
     .await?;
-    let mut rows: Vec<(&str, String, &str, String)> = [
+    let mut rows: Vec<Change> = [
         ("first_name", first),
         ("last_name", last),
         ("work_email", email),
@@ -169,37 +170,116 @@ pub async fn add(
     ]
     .into_iter()
     .filter(|(_, v)| !v.is_empty())
-    .map(|(f, v)| ("employee", id.clone(), f, v.to_owned()))
+    .map(|(f, v)| ("employee", id.clone(), f, None, Some(v.to_owned()), false))
     .collect();
     // shortcut: a Field history view must hide this row from all but HR (ADR 0004), when one exists
-    rows.extend(previous.map(|p| ("employee", id.clone(), "previous_employee_id", p)));
-    if let Some(Some(amount)) = amount {
-        let pay_from = pay_from.expect("validated");
-        let rate: String = sqlx::query_scalar(
-            "insert into pay_rate (company_id, employee_id, amount, frequency, effective_date, created_by)
-             select company_id, $2::uuid, $3::numeric, 'monthly', $4::date, id
-             from app_user where id = $1::uuid
-             returning id::text",
+    rows.extend(previous.map(|p| {
+        (
+            "employee",
+            id.clone(),
+            "previous_employee_id",
+            None,
+            Some(p),
+            false,
         )
-        .bind(user)
-        .bind(&id)
-        .bind(&amount)
-        .bind(&pay_from)
-        .fetch_one(&mut *c)
+    }));
+    if let Some(Some(amount)) = amount {
+        // shortcut: S11 adds a monthly salary only ("per month"); other frequencies are set on S9
+        let rate = insert_rate(
+            c,
+            user,
+            &id,
+            amount,
+            "monthly",
+            pay_from.expect("validated"),
+        )
         .await?;
-        // shortcut: every salary is monthly (S11 says "per month"); a frequency choice comes with #71
-        rows.extend([
-            ("pay_rate", rate.clone(), "amount", amount),
-            ("pay_rate", rate.clone(), "frequency", "monthly".to_owned()),
-            ("pay_rate", rate, "effective_date", pay_from),
-        ]);
+        rows.extend(rate.expect("a new Employee has no rates"));
     }
-    let rows = rows
-        .into_iter()
-        .map(|(e, i, f, v)| (e, i, f, None, Some(v), false))
-        .collect();
     history(c, user, &id, rows).await?;
     Ok(Ok(id))
+}
+
+/// Adds one rate to `employee`'s pay series, by `user`, and returns its Field history rows, or
+/// None, writing nothing, when a rate already starts on `from`.
+async fn insert_rate(
+    c: &mut PgConnection,
+    user: &str,
+    employee: &str,
+    amount: String,
+    frequency: &str,
+    from: String,
+) -> sqlx::Result<Option<Vec<Change<'static>>>> {
+    let rate: Option<String> = sqlx::query_scalar(
+        "insert into pay_rate (company_id, employee_id, amount, frequency, effective_date, created_by)
+         select company_id, $2::uuid, $3::numeric, $4::pay_frequency, $5::date, id
+         from app_user where id = $1::uuid
+         on conflict (employee_id, effective_date) do nothing
+         returning id::text",
+    )
+    .bind(user)
+    .bind(employee)
+    .bind(&amount)
+    .bind(frequency)
+    .bind(&from)
+    .fetch_optional(&mut *c)
+    .await?;
+    Ok(rate.map(|r| {
+        vec![
+            ("pay_rate", r.clone(), "amount", None, Some(amount), false),
+            (
+                "pay_rate",
+                r.clone(),
+                "frequency",
+                None,
+                Some(frequency.to_owned()),
+                false,
+            ),
+            ("pay_rate", r, "effective_date", None, Some(from), false),
+        ]
+    }))
+}
+
+/// S9 Edit pay (#71): adds a rate, as typed, to a current Employee's pay series, with its Field
+/// history, in the caller's transaction. `Err` holds one line per problem, naming the field
+/// (`amount`, `frequency`, `effective_date`) and never the typed value, or `taken` when a rate
+/// already starts on that date; nothing is written then.
+pub async fn add_rate(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    amount: &str,
+    frequency: &str,
+    from: &str,
+) -> sqlx::Result<Result<(), String>> {
+    let (date_format, number_format, currency, start): (String, String, String, String) =
+        sqlx::query_as(
+            "select co.date_format, co.number_format, co.currency::text, e.start_date::text
+             from employee e join company co on co.id = e.company_id
+             where e.id::text = $1 and e.delete_after is null",
+        )
+        .bind(id)
+        .fetch_one(&mut *c)
+        .await?;
+    let amount = parse_amount(amount, &currency, &number_format);
+    // pay can't start before the job does (ISO dates compare as text)
+    let from = parse_date(from, &date_format).filter(|d| *d >= start);
+    let problems: Vec<&str> = [
+        ("amount", amount.is_some()),
+        ("frequency", FREQUENCY.iter().any(|(f, _)| *f == frequency)),
+        ("effective_date", from.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(f, ok)| (!ok).then_some(f))
+    .collect();
+    let (Some(amount), Some(from), true) = (amount, from, problems.is_empty()) else {
+        return Ok(Err(problems.join("\n")));
+    };
+    let Some(rows) = insert_rate(c, user, id, amount, frequency, from).await? else {
+        return Ok(Err("taken".to_owned()));
+    };
+    history(c, user, id, rows).await?;
+    Ok(Ok(()))
 }
 
 /// One Field history row: entity, entity id, field, old value, new value, `overwrote_newer`.
@@ -344,6 +424,7 @@ pub async fn profile(
             edit: None,
             pay: None,
             previously: None,
+            pay_form: None,
         },
     )))
 }
@@ -364,42 +445,59 @@ pub async fn previously(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<S
     Ok(row.map(|(end, f)| date(&end, &f)))
 }
 
-/// A current Employee's pay as shown: the rate in force today in the Company's time zone, or
-/// else the next one to come, with its frequency and the day it takes effect. None when no
-/// rate is on record. Sensitive (TRD §4): only `reveal_pay` returns it to a browser.
-pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<String>> {
-    let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
+/// A current Employee's pay series as shown, newest first: each rate in the Company's money
+/// format and a note saying whether it's in force (the latest one started on or before today
+/// in the Company's time zone), still to start, or earlier.
+pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Rate>> {
+    let rows: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(
         "select p.amount::text, p.frequency::text, p.effective_date::text,
+                case when p.effective_date > t.today then 'later'
+                     when p.effective_date = max(p.effective_date)
+                          filter (where p.effective_date <= t.today) over () then 'now'
+                     else 'before' end,
                 co.currency::text, co.number_format, co.date_format
          from pay_rate p
          join employee e on e.id = p.employee_id and e.delete_after is null
          join company co on co.id = p.company_id
          cross join lateral (select (now() at time zone co.time_zone)::date as today) t
          where p.employee_id::text = $1
-         order by p.effective_date <= t.today desc,
-                  case when p.effective_date <= t.today then p.effective_date end desc,
-                  p.effective_date
-         limit 1",
+         order by p.effective_date desc",
     )
     .bind(id)
-    .fetch_optional(c)
+    .fetch_all(c)
     .await?;
-    Ok(row.map(
-        |(amount, frequency, from, currency, number_format, date_format)| {
-            let per = match frequency.as_str() {
-                "hourly" => "an hour",
-                "weekly" => "a week",
-                "fortnightly" => "a fortnight",
-                "yearly" => "a year",
-                _ => "a month",
-            };
-            format!(
-                "{} {per}, from {}",
-                money(&amount, &currency, &number_format),
-                date(&from, &date_format)
-            )
-        },
-    ))
+    Ok(rows
+        .into_iter()
+        .map(
+            |(amount, frequency, from, when, currency, number_format, date_format)| {
+                let per = match frequency.as_str() {
+                    "hourly" => "an hour",
+                    "weekly" => "a week",
+                    "fortnightly" => "a fortnight",
+                    "yearly" => "a year",
+                    _ => "a month",
+                };
+                let from = date(&from, &date_format);
+                let note = match when.as_str() {
+                    "now" => format!("In force, from {from}"),
+                    "later" => format!("Starts {from}"),
+                    _ => format!("Earlier, from {from}"),
+                };
+                (
+                    format!("{} {per}", money(&amount, &currency, &number_format)),
+                    note,
+                )
+            },
+        )
+        .collect())
+}
+
+/// Whether a current Employee has any pay on record, without reading it.
+pub async fn has_pay(c: &mut PgConnection, id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("select exists (select from pay_rate where employee_id::text = $1)")
+        .bind(id)
+        .fetch_one(c)
+        .await
 }
 
 /// Reveal (TRD §4): logs that `user` viewed `id`'s pay, in the caller's transaction, then
@@ -408,10 +506,11 @@ pub async fn reveal_pay(
     c: &mut PgConnection,
     user: &str,
     id: &str,
-) -> sqlx::Result<Option<String>> {
-    let Some(pay) = pay(c, id).await? else {
+) -> sqlx::Result<Option<Vec<Rate>>> {
+    let pay = pay(c, id).await?;
+    if pay.is_empty() {
         return Ok(None);
-    };
+    }
     let logged = sqlx::query(
         "insert into sensitive_view (company_id, employee_id, field, viewed_by, viewed_by_name)
          select u.company_id, $2::uuid, 'pay', u.id,
