@@ -283,7 +283,7 @@ pub async fn add_rate(
 }
 
 /// One Field history row: entity, entity id, field, old value, new value, `overwrote_newer`.
-type Change<'a> = (
+pub(crate) type Change<'a> = (
     &'a str,
     String,
     &'a str,
@@ -293,7 +293,7 @@ type Change<'a> = (
 );
 
 /// Writes `rows` to one Employee's Field history as a manual change by `user`.
-async fn history(
+pub(crate) async fn history(
     c: &mut PgConnection,
     user: &str,
     employee: &str,
@@ -428,6 +428,8 @@ pub async fn profile(
             sensitive: None,
             edit_sensitive: false,
             contacts: None,
+            documents: None,
+            upload: None,
         },
     )))
 }
@@ -519,7 +521,12 @@ pub async fn reveal_pay(
 }
 
 /// Logs that `user` viewed `id`'s `field` (TRD §4); no log row, no value.
-async fn log_view(c: &mut PgConnection, user: &str, id: &str, field: &str) -> sqlx::Result<()> {
+pub(crate) async fn log_view(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    field: &str,
+) -> sqlx::Result<()> {
     let logged = sqlx::query(
         "insert into sensitive_view (company_id, employee_id, field, viewed_by, viewed_by_name)
          select u.company_id, $2::uuid, $3, u.id,

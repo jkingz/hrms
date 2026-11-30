@@ -9,11 +9,6 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct Files(Arc<dyn ObjectStore>);
 
-// shortcut: no caller until Documents (M3); the methods are exercised by the tests below.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Documents (M3) are the first caller")
-)]
 impl Files {
     /// Settings come from the environment only (TRD §15): the object store when `AWS_BUCKET`
     /// is set (with the other `AWS_*` settings), otherwise the folder `FILES_DIR`.
@@ -26,7 +21,7 @@ impl Files {
         Self::local(&dir)
     }
 
-    fn local(dir: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub(crate) fn local(dir: &str) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(dir)?;
         Ok(Self(Arc::new(LocalFileSystem::new_with_prefix(dir)?)))
     }
@@ -42,6 +37,28 @@ impl Files {
 
     pub async fn get(&self, key: &Path) -> object_store::Result<Vec<u8>> {
         Ok(self.0.get(key).await?.bytes().await?.to_vec())
+    }
+
+    /// The keys under a Company that were last written more than `age` ago.
+    pub async fn older_than(
+        &self,
+        company_id: &str,
+        age: std::time::Duration,
+    ) -> object_store::Result<Vec<Path>> {
+        let listed = self
+            .0
+            .list_with_delimiter(Some(&Path::from(company_id)))
+            .await?;
+        Ok(listed
+            .objects
+            .into_iter()
+            .filter(|o| {
+                std::time::SystemTime::from(o.last_modified)
+                    .elapsed()
+                    .is_ok_and(|e| e > age)
+            })
+            .map(|o| o.location)
+            .collect())
     }
 
     /// Deleting a missing key succeeds, so the Purge can retry a deletion that half-finished.

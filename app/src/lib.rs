@@ -8,6 +8,8 @@ pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
 #[cfg(feature = "ssr")]
+pub mod documents;
+#[cfg(feature = "ssr")]
 pub mod employees;
 pub mod format;
 mod home;
@@ -460,6 +462,22 @@ pub struct Record {
     pub edit_sensitive: bool,
     /// For whoever may see Personal details (`ViewPersonal`): their Emergency contacts, in order.
     pub contacts: Option<Vec<Contact>>,
+    /// For whoever may see them (`ViewDocuments`): their Documents, newest first.
+    pub documents: Option<Vec<Doc>>,
+    /// For HR (`UploadDocument`): the active Document kinds to upload as, each (id, name).
+    pub upload: Option<Vec<(String, String)>>,
+}
+
+/// One S9 Document as listed; its file only comes through `/documents/{id}`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Doc {
+    pub id: String,
+    pub kind: String,
+    pub sensitive: bool,
+    pub filename: String,
+    /// The expiry date in the Company's format.
+    pub expires: Option<String>,
+    pub uploaded: String,
 }
 
 /// One Emergency contact: id, name, relationship ("" when unset), phone.
@@ -596,6 +614,8 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             record.sensitive = Some(employees::sensitive(c, &id).await?);
         }
         record.edit_sensitive = authorize(&me, Action::EditSensitive, &target).is_ok();
+        record.documents = documents::list(c, &user, &id).await?;
+        record.upload = documents::kinds(c, &user, &id).await?;
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
             &me,
             Action::EditPersonal,
@@ -2921,7 +2941,7 @@ fn AddForm(form: NewForm) -> impl IntoView {
 
 /// S9 (#67, #69): who the Employee is, their Job and Personal sections, each edited in place
 /// for whoever may (`?edit=<section>`, so it works without JavaScript).
-// shortcut: Documents, History and the side panel come with #73–#76.
+// shortcut: History and the side panel come with #74–#76.
 #[component]
 fn ProfilePage() -> impl IntoView {
     let params = leptos_router::hooks::use_params_map();
@@ -2974,6 +2994,10 @@ fn ProfilePage() -> impl IntoView {
                             })}
                             {record.contacts.clone().map(|contacts| view! {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
+                            })}
+                            {record.documents.clone().map(|docs| view! {
+                                <DocumentsSection id=id.clone() docs kinds=record.upload.clone()
+                                    date_format=record.date_format.clone()/>
                             })}
                         }.into_any()
                     }
@@ -3289,6 +3313,105 @@ fn ContactsSection(
                 })}
             </div>
             <Alert message=error/>
+            {body}
+        </section>
+    }
+}
+
+/// S9's Documents (#73): each with its kind, expiry and who uploaded it, downloaded through
+/// the app. For HR (`kinds`), Upload document at `?edit=documents` is a plain multipart form
+/// posted to `/api/documents/{id}`, which comes back with `?problem=` when it refuses.
+#[component]
+fn DocumentsSection(
+    id: String,
+    docs: Vec<Doc>,
+    kinds: Option<Vec<(String, String)>>,
+    date_format: String,
+) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let editing =
+        kinds.is_some() && query.read_untracked().get("edit").as_deref() == Some("documents");
+    let saved = move || query.read().get("saved").as_deref() == Some("documents");
+    let problem = query
+        .read_untracked()
+        .get("problem")
+        .map(|p| match p.as_str() {
+            "type" => "Upload a PDF, JPEG, PNG, WebP or HEIC file.".to_owned(),
+            "size" => "Upload a file of up to 10 MB.".to_owned(),
+            "kind" => "Pick a document kind.".to_owned(),
+            "date" => format!(
+                "Enter the expiry date as {}, or leave it blank.",
+                date_format
+            ),
+            _ => "Choose a file to upload.".to_owned(),
+        });
+    let body = match (editing, kinds.clone()) {
+        (true, Some(kinds)) if kinds.is_empty() => view! {
+            <p class="text-sm text-ink-2">"No document kinds yet. "
+                <a href="/settings?section=document_kinds">"Add them in Settings"</a>
+                " first."</p>
+        }.into_any(),
+        (true, Some(kinds)) => view! {
+            <form method="post" action=format!("/api/documents/{id}") enctype="multipart/form-data"
+                novalidate aria-label="Upload document">
+                <div class="grid gap-4">
+                    <Alert message=Signal::stored(problem)/>
+                    <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                        <label class=LABEL>
+                            "Document kind"
+                            <select class=SELECT name="kind">
+                                {kinds.into_iter().map(|(k, name)| view! { <option value=k>{name}</option> }).collect_view()}
+                            </select>
+                        </label>
+                        <Checked label="Expires" name="expires_on" optional=true
+                            hint=format!("As {}", date_format) bad=Signal::stored(false) error=|| ""/>
+                        <label class=LABEL>
+                            "File"
+                            <input class="text-md text-ink" type="file" name="file" aria-describedby="file-note"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/jpeg,image/png,image/webp,image/heic"/>
+                            <span id="file-note" class="text-xs font-regular text-ink-3">"PDF, JPEG, PNG, WebP or HEIC, up to 10 MB"</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+                    <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
+                    <button type="submit" class="btn pri">"Upload"</button>
+                </div>
+            </form>
+        }.into_any(),
+        _ if docs.is_empty() => view! { <p class="text-sm text-ink-3">"No documents yet."</p> }.into_any(),
+        _ => view! {
+            <dl>
+                {docs.into_iter().map(|d| {
+                    let expires = d.expires.map(|e| format!("Expires {e}"));
+                    let logged = d.sensitive.then_some(". Your name is logged");
+                    view! {
+                        <div class=ROW>
+                            <dt class="text-sm text-ink-3">{d.kind}</dt>
+                            <dd class="min-w-0">
+                                // a file, not a page: `rel=external` keeps the router out of it
+                                <a href=format!("/documents/{}", d.id) download rel="external" class="break-all"
+                                    aria-label=format!("Download {}{}", d.filename, logged.unwrap_or_default())>
+                                    {format!("Download {}", d.filename)}
+                                </a>
+                                <p class="text-sm text-ink-2">{expires}</p>
+                                <p class="text-sm text-ink-3">{d.uploaded}</p>
+                            </dd>
+                        </div>
+                    }
+                }).collect_view()}
+            </dl>
+        }.into_any(),
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="documents-h">
+            <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="documents-h" class="text-lg font-semibold text-ink">"Documents"</h2>
+                <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
+                {(kinds.is_some() && !editing).then(|| view! {
+                    <a class="btn edit ml-auto" href="?edit=documents">"Upload document"</a>
+                })}
+            </div>
             {body}
         </section>
     }

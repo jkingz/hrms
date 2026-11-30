@@ -2,11 +2,16 @@
 #![recursion_limit = "256"]
 
 use app::{App, shell};
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+};
 use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
 mod db;
+mod documents;
 mod files;
 mod http;
 mod jobs;
@@ -28,9 +33,12 @@ async fn main() {
     let pool = db::connect_app(&required_env("APP_DATABASE_URL"))
         .await
         .expect("connect to the database");
-    // built at start so bad storage settings fail fast; handed to Documents in M3
-    let _files = files::Files::from_env().expect("file storage");
-    jobs::spawn(pool.clone());
+    // built at start so bad storage settings fail fast
+    let docs = documents::Docs {
+        pool: pool.clone(),
+        files: files::Files::from_env().expect("file storage"),
+    };
+    jobs::spawn(pool.clone(), docs.files.clone());
 
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;
@@ -49,6 +57,19 @@ async fn main() {
                 let pool = pool.clone();
                 move || db::healthz(pool.clone())
             }),
+        )
+        .route(
+            "/api/documents/{id}",
+            post({
+                let d = docs.clone();
+                move |id, headers, form| documents::upload(d.clone(), id, headers, form)
+            })
+            // room for the largest file and the form around it; `documents::read` holds the line
+            .layer(DefaultBodyLimit::max(app::documents::MAX + 64 * 1024)),
+        )
+        .route(
+            "/documents/{id}",
+            get(move |id, headers| documents::download(docs.clone(), id, headers)),
         )
         // pages and server functions get the pool from context
         .leptos_routes_with_context(

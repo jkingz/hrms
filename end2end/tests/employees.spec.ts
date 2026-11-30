@@ -365,3 +365,92 @@ test("S9 HR adds, reorders, edits and removes Emergency contacts", async ({ page
   await expect(sos).not.toContainText("Lucía Ortega");
   await noAxeViolations(page);
 });
+
+test("S9 HR uploads a document, a text file named .pdf is refused, and a download is an attachment", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-docs`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+  const profile = page.url();
+
+  // no Document kinds yet: the form points to Settings instead
+  const docs = page.getByRole("region", { name: "Documents" });
+  await expect(docs).toContainText("No documents yet.");
+  await docs.getByRole("link", { name: "Upload document" }).click();
+  await expect(docs.getByRole("link", { name: "Add them in Settings" })).toBeVisible();
+
+  await page.goto("/settings?section=document_kinds");
+  await page.getByRole("button", { name: "Add a document kind" }).click();
+  await page.getByRole("textbox", { name: "Document kind name" }).fill("Passport");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved");
+
+  await page.goto(`${profile}?edit=documents`);
+  const form = page.getByRole("form", { name: "Upload document" });
+  await expect(form).toBeVisible();
+  const passportId = await form.getByLabel("Document kind").inputValue();
+  await noAxeViolations(page);
+
+  // the type comes from the bytes, not the name
+  await form.getByLabel("File").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("just text") });
+  await form.getByRole("button", { name: "Upload" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Upload a PDF, JPEG, PNG, WebP or HEIC file.");
+  await noAxeViolations(page);
+
+  // up to 10 MB exactly: one byte more is refused with a message, not a bare 413
+  const pdf = (size: number) => Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(size - 9)]);
+  await form.getByLabel("File").setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: pdf(10 * 1024 * 1024 + 1) });
+  await form.getByRole("button", { name: "Upload" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Upload a file of up to 10 MB.");
+  await form.getByLabel("File").setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: pdf(10 * 1024 * 1024) });
+  await form.getByRole("button", { name: "Upload" }).click();
+  await expect(docs.getByRole("status")).toHaveText("Saved");
+  await expect(docs.getByRole("link", { name: /^Download scan\.pdf/ })).toBeVisible();
+
+  await page.goto(`${profile}?edit=documents`);
+  await form.getByLabel("File").setInputFiles({ name: "ruth passport.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n%%EOF\n") });
+  await form.getByRole("textbox", { name: /^Expires/ }).fill("2031-05-01");
+  await form.getByRole("button", { name: "Upload" }).click();
+  await expect(docs.getByRole("status")).toHaveText("Saved");
+  await expect(docs).toContainText("Passport");
+  await expect(docs).toContainText("Expires 2031-05-01");
+  await expect(docs).toContainText("Uploaded by Jordan Lee");
+  const link = docs.getByRole("link", { name: "Download ruth passport.pdf. Your name is logged" });
+  await expect(link).toBeVisible();
+  await noAxeViolations(page);
+
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  expect(download.suggestedFilename()).toBe("ruth passport.pdf");
+  const res = await page.request.get((await link.getAttribute("href"))!);
+  expect(res.headers()["content-disposition"]).toBe('attachment; filename="ruth passport.pdf"');
+  expect(res.headers()["content-type"]).toBe("application/pdf");
+  expect(res.headers()["cache-control"]).toBe("no-store");
+  expect((await res.body()).toString()).toBe("%PDF-1.7\n%%EOF\n");
+
+  // the form is plain HTML: what a browser without JavaScript posts is accepted, and a refusal
+  // redirects back with its reason (the app itself still needs JavaScript to render)
+  const origin = new URL(profile).origin;
+  const post = (name: string, buffer: Buffer) =>
+    page.request.post(`/api/documents/${new URL(profile).pathname.split("/").pop()}`, {
+      headers: { origin },
+      maxRedirects: 0,
+      multipart: { kind: passportId, expires_on: "", file: { name, mimeType: "application/pdf", buffer } },
+    });
+  const refused = await post("text.pdf", Buffer.from("just text"));
+  expect([refused.status(), refused.headers()["location"]]).toEqual([303, `${new URL(profile).pathname}?edit=documents&problem=type`]);
+  const accepted = await post("plain.pdf", Buffer.from("%PDF-1.7\n%%EOF\n"));
+  expect([accepted.status(), accepted.headers()["location"]]).toEqual([303, `${new URL(profile).pathname}?saved=documents`]);
+});

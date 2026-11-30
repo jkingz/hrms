@@ -59,6 +59,7 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 | Personal and emergency details | All, edit | Direct reports, read-only | Self: propose edits |
 | Pay | Reveal (logged), edit | **Never** | Self: reveal (logged), read-only |
 | Bank and ID numbers, sensitive documents | Reveal (logged), edit | **Never** | Self: reveal (logged), propose edits |
+| Documents (any kind; a sensitive kind's download is a logged reveal) | All, upload | **Never** | Self, read-only |
 | Leave requests | All: record, override, edit dates | Direct reports: approve, decline | Self: request, cancel |
 | Field history | All | Direct reports, without pay or sensitive fields | Self |
 | A Rehire's "previously employed" link (ADR 0004) | Yes | No | No |
