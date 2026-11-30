@@ -1,10 +1,10 @@
 //! People (M3): adding an Employee (S11, #67), their profile (S9), editing it in place (#69) and
-//! their pay series (#70, #71).
+//! their pay series (#70, #71) and Bank and ID (#72).
 //! Server only.
 
 use crate::auth::valid_email;
 use crate::format::{date, money, parse_amount, parse_date};
-use crate::{EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record};
+use crate::{EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record, SENSITIVE};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 
@@ -425,6 +425,8 @@ pub async fn profile(
             pay: None,
             previously: None,
             pay_form: None,
+            sensitive: None,
+            edit_sensitive: false,
         },
     )))
 }
@@ -511,23 +513,166 @@ pub async fn reveal_pay(
     if pay.is_empty() {
         return Ok(None);
     }
+    log_view(c, user, id, "pay").await?;
+    Ok(Some(pay))
+}
+
+/// Logs that `user` viewed `id`'s `field` (TRD §4); no log row, no value.
+async fn log_view(c: &mut PgConnection, user: &str, id: &str, field: &str) -> sqlx::Result<()> {
     let logged = sqlx::query(
         "insert into sensitive_view (company_id, employee_id, field, viewed_by, viewed_by_name)
-         select u.company_id, $2::uuid, 'pay', u.id,
+         select u.company_id, $2::uuid, $3, u.id,
                 coalesce(e.first_name || ' ' || e.last_name, u.email::text)
          from app_user u left join employee e on e.id = u.employee_id
          where u.id = $1::uuid",
     )
     .bind(user)
     .bind(id)
+    .bind(field)
     .execute(c)
     .await?
     .rows_affected();
-    // no log row, no value
     if logged != 1 {
         return Err(sqlx::Error::RowNotFound);
     }
-    Ok(Some(pay))
+    Ok(())
+}
+
+/// One Employee's Bank and ID as stored, each SENSITIVE field in order ("" when unset).
+async fn sensitive_values(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>> {
+    let row: Option<sqlx::types::Json<BTreeMap<String, Option<String>>>> = sqlx::query_scalar(
+        "select to_jsonb(s) from employee_sensitive s where employee_id::text = $1",
+    )
+    .bind(id)
+    .fetch_optional(c)
+    .await?;
+    let row = row.map(|r| r.0).unwrap_or_default();
+    Ok(SENSITIVE
+        .iter()
+        .map(|(f, _)| row.get(*f).cloned().flatten().unwrap_or_default())
+        .collect())
+}
+
+/// S9 Bank and ID, masked (TRD §4): each SENSITIVE field as (field, None when unset). Long
+/// numbers keep their last 4 characters, like `•••• 4412`; names and short codes show none.
+pub async fn sensitive(
+    c: &mut PgConnection,
+    id: &str,
+) -> sqlx::Result<Vec<(String, Option<String>)>> {
+    let values = sensitive_values(c, id).await?;
+    Ok(SENSITIVE
+        .iter()
+        .zip(values)
+        .map(|((f, _), v)| {
+            let tail = matches!(*f, "bank_account_number" | "national_id" | "tax_id");
+            let chars: Vec<char> = v.chars().collect();
+            // 4 of fewer than 8 characters would give most of it away
+            let masked = if tail && chars.len() >= 8 {
+                format!(
+                    "•••• {}",
+                    chars[chars.len() - 4..].iter().collect::<String>()
+                )
+            } else {
+                "••••".to_owned()
+            };
+            ((*f).to_owned(), (!v.is_empty()).then_some(masked))
+        })
+        .collect())
+}
+
+/// Reveal (TRD §4): logs that `user` viewed one of `id`'s SENSITIVE fields, in the caller's
+/// transaction, then returns it; None, logging nothing, when it's unset or not one of them.
+pub async fn reveal_sensitive(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    field: &str,
+) -> sqlx::Result<Option<String>> {
+    let Some(i) = SENSITIVE.iter().position(|(f, _)| *f == field) else {
+        return Ok(None);
+    };
+    let value = sensitive_values(c, id).await?.swap_remove(i);
+    if value.is_empty() {
+        return Ok(None);
+    }
+    log_view(c, user, id, field).await?;
+    Ok(Some(value))
+}
+
+/// S9 Edit bank and ID (#72): saves a current Employee's SENSITIVE fields as typed, where a
+/// blank keeps the stored value, with a Field history row each and a bumped `version`, in
+/// the caller's transaction. A save that changes nothing writes nothing.
+pub async fn save_sensitive(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    values: &BTreeMap<String, String>,
+) -> sqlx::Result<Result<(), String>> {
+    let found: Option<String> = sqlx::query_scalar(
+        "select company_id::text from employee where id::text = $1 and delete_after is null for update",
+    )
+    .bind(id)
+    .fetch_optional(&mut *c)
+    .await?;
+    if found.is_none() {
+        return Ok(Err(crate::NO_ONE.to_owned()));
+    }
+    let old = sensitive_values(c, id).await?;
+    let new: Vec<String> = SENSITIVE
+        .iter()
+        .zip(&old)
+        .map(
+            |((f, _), o)| match values.get(*f).map_or("", |v| v.trim()) {
+                "" => o.clone(),
+                typed => typed.to_owned(),
+            },
+        )
+        .collect();
+    if new == old {
+        return Ok(Ok(()));
+    }
+    sqlx::query(
+        "insert into employee_sensitive (employee_id, company_id, bank_account_name, bank_name,
+                bank_account_number, bank_routing_code, national_id, tax_id)
+         select id, company_id, nullif($2, ''), nullif($3, ''), nullif($4, ''), nullif($5, ''),
+                nullif($6, ''), nullif($7, '')
+         from employee where id::text = $1
+         on conflict (employee_id) do update set bank_account_name = excluded.bank_account_name,
+                bank_name = excluded.bank_name, bank_account_number = excluded.bank_account_number,
+                bank_routing_code = excluded.bank_routing_code,
+                national_id = excluded.national_id, tax_id = excluded.tax_id",
+    )
+    .bind(id)
+    .bind(&new[0])
+    .bind(&new[1])
+    .bind(&new[2])
+    .bind(&new[3])
+    .bind(&new[4])
+    .bind(&new[5])
+    .execute(&mut *c)
+    .await?;
+    sqlx::query("update employee set version = version + 1 where id::text = $1")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    // shortcut: these rows hold Bank and ID values in plain text, like employee_sensitive; encrypt both together
+    let rows = SENSITIVE
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| new[i] != old[i])
+        .map(|(i, (f, _))| {
+            (
+                "employee_sensitive",
+                id.to_owned(),
+                *f,
+                some(&old[i]),
+                some(&new[i]),
+                false,
+            )
+        })
+        .collect();
+    history(c, user, id, rows).await.map(Ok)
 }
 
 /// Saves one S9 section, "job" or "personal", of a current Employee: `values` as typed, and

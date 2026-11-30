@@ -258,3 +258,50 @@ test("S9 HR adds a pay rate, and the series shows which one is in force", async 
   await expect(rates.nth(1)).toContainText("In force, from 2026-01-05");
   await noAxeViolations(page);
 });
+
+test("S9 HR edits Bank and ID, masked to a tail until each field is revealed", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-bank`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  const bank = page.getByRole("region", { name: "Bank and ID" });
+  await expect(bank.getByText("Not set")).toHaveCount(6);
+  await bank.getByRole("link", { name: "Edit bank and ID" }).click();
+  await expect(page.getByRole("form", { name: "Edit bank and ID" })).toBeVisible();
+  await noAxeViolations(page);
+  await page.getByRole("textbox", { name: /^Account number/ }).fill("55519384412");
+  await page.getByRole("textbox", { name: /^Tax ID/ }).fill("987-65-7730");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(bank.getByRole("status")).toHaveText("Saved");
+  await expect(bank.getByRole("img", { name: "Hidden, ends in 4412" })).toBeVisible();
+  await expect(bank.getByRole("img", { name: "Hidden, ends in 7730" })).toBeVisible();
+  await expect(bank.getByText("Not set")).toHaveCount(4);
+
+  // the stored values reach neither the page nor the edit form, only their tails
+  for (const path of ["", "?edit=bank"]) {
+    const html = await (await page.request.get(page.url().split("?")[0] + path)).text();
+    expect(html).toContain("Bank and ID");
+    expect(html).not.toContain("55519384412");
+    expect(html).not.toContain("987-65-7730");
+  }
+  await noAxeViolations(page);
+
+  await bank.getByRole("button", { name: "Reveal account number. Your name is logged" }).click();
+  await expect(bank).toContainText("55519384412");
+  await expect(bank.getByRole("img", { name: "Hidden, ends in 7730" })).toBeVisible();
+  await noAxeViolations(page);
+});

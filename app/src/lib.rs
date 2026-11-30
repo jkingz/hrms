@@ -424,6 +424,15 @@ pub const PERSONAL: [(&str, &str); 6] = [
     ("personal_email", "Personal email"),
     ("address", "Home address"),
 ];
+/// S9 Bank and ID (#72), masked until revealed (TRD §4): (field, label), in the order they show.
+pub const SENSITIVE: [(&str, &str); 6] = [
+    ("bank_account_name", "Account name"),
+    ("bank_name", "Bank"),
+    ("bank_account_number", "Account number"),
+    ("bank_routing_code", "Routing code"),
+    ("national_id", "National ID"),
+    ("tax_id", "Tax ID"),
+];
 
 /// S9 for one current Employee, read at `version`. `fields` holds each JOB and PERSONAL field
 /// as (field, stored value or "", as shown or None when unset); Personal is left out for
@@ -444,6 +453,11 @@ pub struct Record {
     pub previously: Option<String>,
     /// For HR (`EditPay`): the Company's currency and number format, for adding a rate.
     pub pay_form: Option<(String, String)>,
+    /// For whoever may reveal them (`RevealSensitive`): each SENSITIVE field as masked, or None
+    /// when unset; values only come from `reveal_sensitive` (TRD §4).
+    pub sensitive: Option<Vec<(String, Option<String>)>>,
+    /// Whether they may edit Bank and ID (`EditSensitive`).
+    pub edit_sensitive: bool,
 }
 
 /// What a Job editor picks from: active Departments and current Employees, each (id, name).
@@ -571,6 +585,10 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
                     .await?,
             );
         }
+        if authorize(&me, Action::RevealSensitive, &target).is_ok() {
+            record.sensitive = Some(employees::sensitive(c, &id).await?);
+        }
+        record.edit_sensitive = authorize(&me, Action::EditSensitive, &target).is_ok();
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
             &me,
             Action::EditPersonal,
@@ -645,6 +663,80 @@ pub async fn add_pay_rate(
     match r {
         Some(Ok(())) => {
             leptos_axum::redirect(&format!("/people/{id}?saved=pay"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(NO_ONE)),
+    }
+}
+
+/// Reveal (TRD §4): one of an Employee's Bank and ID fields, for `RevealSensitive`. The view
+/// is logged and committed before the value is returned; if the log write fails, nothing is.
+#[server]
+pub async fn reveal_sensitive(id: String, field: String) -> Result<String, ServerFnError> {
+    use authorize::{Action, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let manager_id: Option<Option<String>> = sqlx::query_scalar(
+            "select manager_id::text from employee where id::text = $1 and delete_after is null",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(manager_id) = manager_id else {
+            return Ok(None);
+        };
+        if authorize(
+            &me,
+            Action::RevealSensitive,
+            &employee_target(&id, manager_id)?,
+        )
+        .is_err()
+        {
+            return Ok(None);
+        }
+        employees::reveal_sensitive(c, &user, &id, &field).await
+    })
+    .await
+    .map_err(|e| internal("reveal sensitive", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(NO_ONE))
+}
+
+/// S9 Edit bank and ID (#72): saves an Employee's Bank and ID, for `EditSensitive`, then shows
+/// the profile with the section saved and masked. A blank field keeps its value.
+#[server]
+pub async fn save_sensitive(
+    id: String,
+    #[server(default)] values: std::collections::BTreeMap<String, String>,
+) -> Result<(), ServerFnError> {
+    use authorize::{Action, actor, authorize};
+    let r = auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let manager_id: Option<Option<String>> = sqlx::query_scalar(
+            "select manager_id::text from employee where id::text = $1 and delete_after is null",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(manager_id) = manager_id else {
+            return Ok(Err(NO_ONE.to_owned()));
+        };
+        if authorize(
+            &me,
+            Action::EditSensitive,
+            &employee_target(&id, manager_id)?,
+        )
+        .is_err()
+        {
+            return Ok(Err("Only HR admins can edit this.".to_owned()));
+        }
+        employees::save_sensitive(c, &user, &id, &values).await
+    })
+    .await
+    .map_err(|e| internal("save sensitive", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}?saved=bank"));
             Ok(())
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
@@ -2747,7 +2839,7 @@ fn AddForm(form: NewForm) -> impl IntoView {
 
 /// S9 (#67, #69): who the Employee is, their Job and Personal sections, each edited in place
 /// for whoever may (`?edit=<section>`, so it works without JavaScript).
-// shortcut: Pay, Bank & ID, Emergency, Documents, History and the side panel come with #70–#76.
+// shortcut: Emergency, Documents, History and the side panel come with #72–#76.
 #[component]
 fn ProfilePage() -> impl IntoView {
     let params = leptos_router::hooks::use_params_map();
@@ -2791,7 +2883,10 @@ fn ProfilePage() -> impl IntoView {
                                 <PaySection id=id.clone() has form=record.pay_form.clone() date_format=record.date_format.clone()/>
                             })}
                             {personal.then(|| view! {
-                                <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record save/>
+                                <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record=record.clone() save/>
+                            })}
+                            {record.sensitive.clone().map(|fields| view! {
+                                <BankSection id=id.clone() fields edit=record.edit_sensitive/>
                             })}
                         }.into_any()
                     }
@@ -2931,6 +3026,110 @@ fn PayForm(id: String, currency: String, example: String, date_format: String) -
                 <button type="submit" class="btn pri" disabled=move || add.pending().get()
                     aria-busy=move || add.pending().get().to_string()>
                     {move || if add.pending().get() { "Saving" } else { "Add rate" }}
+                </button>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// S9's Bank and ID (#72): each field masked, with its own Reveal; a revealed value lives only
+/// in its row, so it's gone once the page is left (TRD §4). For HR (`edit`), Edit bank and ID
+/// at `?edit=bank` opens a form that starts empty, so no value reaches the page.
+#[component]
+fn BankSection(id: String, fields: Vec<(String, Option<String>)>, edit: bool) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let editing = edit && query.read_untracked().get("edit").as_deref() == Some("bank");
+    let saved = move || query.read().get("saved").as_deref() == Some("bank");
+    let any = fields.iter().any(|(_, m)| m.is_some());
+    let body = if editing {
+        view! { <BankForm id=id.clone()/> }.into_any()
+    } else {
+        view! {
+            <dl>
+                {fields.into_iter().zip(SENSITIVE).map(|((field, masked), (_, label))| view! {
+                    <SensitiveRow id=id.clone() field label masked/>
+                }).collect_view()}
+            </dl>
+        }
+        .into_any()
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="bank-h">
+            <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="bank-h" class="text-lg font-semibold text-ink">"Bank and ID"</h2>
+                {any.then(|| view! { <span class="text-sm text-ink-3">"Hidden until revealed. Each reveal is logged"</span> })}
+                <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
+                {(edit && !editing).then(|| view! {
+                    <a class="btn edit ml-auto" href="?edit=bank">"Edit bank and ID"</a>
+                })}
+            </div>
+            {body}
+        </section>
+    }
+}
+
+/// One Bank and ID row: "Not set", or the masked value with its Reveal.
+#[component]
+fn SensitiveRow(
+    id: String,
+    field: String,
+    label: &'static str,
+    masked: Option<String>,
+) -> impl IntoView {
+    let reveal = ServerAction::<RevealSensitive>::new();
+    let error = Signal::derive(move || failure(reveal.value().get()));
+    let value = move || match (reveal.value().get().and_then(Result::ok), masked.clone()) {
+        (_, None) => view! { <span class="text-ink-3">"Not set"</span> }.into_any(),
+        (Some(v), _) => view! { <span>{v}</span> }.into_any(),
+        (None, Some(m)) => {
+            let hidden = match m.strip_prefix("•••• ") {
+                Some(tail) => format!("Hidden, ends in {tail}"),
+                None => "Hidden".to_owned(),
+            };
+            let (id, field) = (id.clone(), field.clone());
+            view! {
+                <span class="mask" role="img" aria-label=hidden>{m}</span>
+                <button type="button" class="btn ml-2"
+                    aria-label=format!("Reveal {}. Your name is logged", label.to_lowercase())
+                    disabled=move || reveal.pending().get()
+                    on:click=move |_| { reveal.dispatch(RevealSensitive { id: id.clone(), field: field.clone() }); }>
+                    "Reveal"
+                </button>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <div class=ROW>
+            <dt class="text-sm text-ink-3">{label}</dt>
+            <dd>{value}<Alert message=error/></dd>
+        </div>
+    }
+}
+
+/// S9's Edit bank and ID form (#72). It starts empty: no stored value is ever put in the page.
+#[component]
+fn BankForm(id: String) -> impl IntoView {
+    let save = ServerAction::<SaveSensitive>::new();
+    let alert = Signal::derive(move || failure(save.value().get()));
+    view! {
+        <ActionForm action=save attr:novalidate=true attr:aria-label="Edit bank and ID">
+            <input type="hidden" name="id" value=id.clone()/>
+            <div class="grid gap-4">
+                <Alert message=alert/>
+                <p class="text-sm text-ink-3">"Leave a field blank to keep what's stored."</p>
+                <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                    {SENSITIVE.map(|(field, label)| view! {
+                        <Checked label name=format!("values[{field}]") optional=true
+                            bad=Signal::stored(false) error=|| ""/>
+                    }).collect_view()}
+                </div>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
+                <button type="submit" class="btn pri" disabled=move || save.pending().get()
+                    aria-busy=move || save.pending().get().to_string()>
+                    {move || if save.pending().get() { "Saving" } else { "Save" }}
                 </button>
             </div>
         </ActionForm>
