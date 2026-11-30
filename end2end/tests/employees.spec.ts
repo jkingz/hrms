@@ -305,3 +305,63 @@ test("S9 HR edits Bank and ID, masked to a tail until each field is revealed", a
   await expect(bank.getByRole("img", { name: "Hidden, ends in 7730" })).toBeVisible();
   await noAxeViolations(page);
 });
+
+test("S9 HR adds, reorders, edits and removes Emergency contacts", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-sos`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  const sos = page.getByRole("region", { name: "Emergency contacts" });
+  await expect(sos).toContainText("No emergency contacts yet.");
+  for (const [name, relationship, phone] of [
+    ["Lucía Ortega", "Sister", "+1 650 555 0119"],
+    ["Ben Alvarez", "", "+1 650 555 0120"],
+  ]) {
+    await sos.getByRole("link", { name: "Add emergency contact" }).click();
+    const form = page.getByRole("form", { name: "Add emergency contact" });
+    await expect(form).toBeVisible();
+    await form.getByRole("textbox", { name: "Name" }).fill(name);
+    await form.getByRole("textbox", { name: /^Relationship/ }).fill(relationship);
+    await form.getByRole("textbox", { name: "Phone" }).fill(phone);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sos.getByRole("status")).toHaveText("Saved");
+  }
+  const items = sos.getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("Lucía Ortega");
+  await noAxeViolations(page);
+
+  // a name is required, and the refusal says so
+  await sos.getByRole("link", { name: "Edit Ben Alvarez" }).click();
+  const edit = page.getByRole("form", { name: "Edit emergency contact" });
+  await expect(edit.getByRole("textbox", { name: "Phone" })).toHaveValue("+1 650 555 0120");
+  await edit.getByRole("textbox", { name: "Name" }).fill("");
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit.getByRole("alert")).toHaveText("Enter their name, up to 200 characters.");
+  await noAxeViolations(page);
+  await edit.getByRole("textbox", { name: "Name" }).fill("Benjamin Alvarez");
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sos.getByRole("status")).toHaveText("Saved");
+
+  await sos.getByRole("button", { name: "Move up Benjamin Alvarez" }).click();
+  await expect(items.first()).toContainText("Benjamin Alvarez");
+  await expect(sos.getByRole("button", { name: "Move up Benjamin Alvarez" })).toHaveCount(0);
+  await sos.getByRole("button", { name: "Remove Lucía Ortega" }).click();
+  await expect(items).toHaveCount(1);
+  await expect(sos).not.toContainText("Lucía Ortega");
+  await noAxeViolations(page);
+});
