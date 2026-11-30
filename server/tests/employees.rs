@@ -1,8 +1,9 @@
 // Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70), Rehires (#78) and
-// adding a pay rate (#71): what one save writes, and what
+// adding a pay rate (#71) and Bank and ID (#72): what one save writes, and what
 // it refuses with nothing written.
 use app::employees::{
-    FULL, NewEmployee, add, add_rate, directory, pay, previously, profile, reveal_pay, save,
+    FULL, NewEmployee, add, add_rate, directory, pay, previously, profile, reveal_pay,
+    reveal_sensitive, save, save_sensitive, sensitive,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -628,4 +629,118 @@ async fn a_rate_with_problems_or_a_taken_date_writes_nothing(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(history, 3);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn bank_and_id_saves_what_was_typed_keeps_blanks_and_masks_all_but_a_long_tail(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let masked =
+        |v: Vec<(String, Option<String>)>| v.into_iter().map(|(_, m)| m).collect::<Vec<_>>();
+    assert_eq!(
+        masked(sensitive(&mut c, &id).await.unwrap()),
+        [None, None, None, None, None, None]
+    );
+
+    let typed = form(&[
+        ("bank_name", " Harbour Bank "),
+        ("bank_account_number", "12344412"),
+        ("bank_routing_code", "20-00-00"),
+        ("tax_id", "7730"),
+    ]);
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+    let dots = Some("••••".to_owned());
+    assert_eq!(
+        masked(sensitive(&mut c, &id).await.unwrap()),
+        [
+            None,
+            dots.clone(),
+            Some("•••• 4412".to_owned()),
+            dots.clone(),
+            None,
+            dots.clone()
+        ]
+    );
+    let (v1, rows) = edits(&pool).await;
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(rows.contains(&(
+        "bank_name".to_owned(),
+        None,
+        Some("Harbour Bank".to_owned()),
+        false
+    )));
+
+    // a blank keeps the stored value; only what changed is written
+    let typed = form(&[("bank_account_number", ""), ("tax_id", "123-45-6789")]);
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+    let (v2, rows) = edits(&pool).await;
+    assert_eq!(v2, v1 + 1);
+    assert_eq!(
+        rows[4..],
+        [(
+            "tax_id".to_owned(),
+            Some("7730".to_owned()),
+            Some("123-45-6789".to_owned()),
+            false
+        )]
+    );
+    assert_eq!(
+        sensitive(&mut c, &id).await.unwrap()[5].1.as_deref(),
+        Some("•••• 6789")
+    );
+    // and a save that changes nothing writes nothing
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(edits(&pool).await.0, v2);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_bank_and_id_reveal_returns_one_field_and_logs_it(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let typed = form(&[("bank_account_number", "12344412")]);
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let shown = reveal_sensitive(&mut c, &user, &id, "bank_account_number")
+        .await
+        .unwrap();
+    assert_eq!(shown.as_deref(), Some("12344412"));
+    assert_eq!(
+        views(&pool).await,
+        [("bank_account_number".to_owned(), "Hana Rao".to_owned())]
+    );
+    // unset, or not a Bank and ID field: nothing back, nothing logged
+    assert_eq!(
+        reveal_sensitive(&mut c, &user, &id, "tax_id")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        reveal_sensitive(&mut c, &user, &id, "company_id")
+            .await
+            .unwrap(),
+        None
+    );
+    // with no log row written, nothing comes back
+    let nobody = "00000000-0000-0000-0000-000000000000";
+    assert!(
+        reveal_sensitive(&mut c, nobody, &id, "bank_account_number")
+            .await
+            .is_err()
+    );
+    assert_eq!(views(&pool).await.len(), 1);
 }
