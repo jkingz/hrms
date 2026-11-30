@@ -4,7 +4,7 @@
 
 use crate::auth::valid_email;
 use crate::format::{date, money, parse_amount, parse_date};
-use crate::{EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record, SENSITIVE};
+use crate::{Contact, EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record, SENSITIVE};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 
@@ -427,6 +427,7 @@ pub async fn profile(
             pay_form: None,
             sensitive: None,
             edit_sensitive: false,
+            contacts: None,
         },
     )))
 }
@@ -673,6 +674,209 @@ pub async fn save_sensitive(
         })
         .collect();
     history(c, user, id, rows).await.map(Ok)
+}
+
+/// S9's Emergency contacts (#72), in their order: (id, name, relationship, phone).
+pub async fn contacts(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Contact>> {
+    sqlx::query_as(
+        "select id::text, name, coalesce(relationship, ''), phone from emergency_contact
+         where employee_id::text = $1 order by sort_order, id",
+    )
+    .bind(id)
+    .fetch_all(c)
+    .await
+}
+
+const CONTACT: [&str; 3] = ["name", "relationship", "phone"];
+
+/// Locks a current Employee so their contact changes run one at a time; false when there's none.
+async fn lock(c: &mut PgConnection, id: &str) -> sqlx::Result<bool> {
+    sqlx::query("select from employee where id::text = $1 and delete_after is null for update")
+        .bind(id)
+        .fetch_optional(c)
+        .await
+        .map(|r| r.is_some())
+}
+
+/// Writes a Field history row for each contact field that changed and bumps the Employee's
+/// version, or nothing when nothing changed.
+async fn contact_changed(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    rows: Vec<Change<'_>>,
+) -> sqlx::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("update employee set version = version + 1 where id::text = $1")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+    history(c, user, id, rows).await
+}
+
+fn contact_rows<'a>(cid: &str, old: [&str; 3], new: [&str; 3]) -> Vec<Change<'a>> {
+    let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    CONTACT
+        .iter()
+        .zip(old.into_iter().zip(new))
+        .filter(|(_, (o, n))| o != n)
+        .map(|(f, (o, n))| {
+            (
+                "emergency_contact",
+                cid.to_owned(),
+                *f,
+                some(o),
+                some(n),
+                false,
+            )
+        })
+        .collect()
+}
+
+/// Adds an Emergency contact last (`contact` empty) or edits one, as typed: name, relationship,
+/// phone. A refusal names the field.
+pub async fn save_contact(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    contact: &str,
+    typed: [&str; 3],
+) -> sqlx::Result<Result<(), String>> {
+    let new = typed.map(str::trim);
+    let [name, relationship, phone] = new;
+    let chars = |s: &str| s.chars().count();
+    if !(1..=200).contains(&chars(name)) {
+        return Ok(Err("Enter their name, up to 200 characters.".to_owned()));
+    }
+    if chars(relationship) > 100 {
+        return Ok(Err("Keep the relationship to 100 characters.".to_owned()));
+    }
+    if !(1..=50).contains(&chars(phone)) {
+        return Ok(Err(
+            "Enter their phone number, up to 50 characters.".to_owned()
+        ));
+    }
+    if !lock(c, id).await? {
+        return Ok(Err(crate::NO_ONE.to_owned()));
+    }
+    if contact.is_empty() {
+        let cid: String = sqlx::query_scalar(
+            "insert into emergency_contact (company_id, employee_id, name, relationship, phone, sort_order)
+             select company_id, id, $2, nullif($3, ''), $4,
+                    coalesce((select max(sort_order) + 1 from emergency_contact where employee_id = e.id), 0)
+             from employee e where id::text = $1
+             returning id::text",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(relationship)
+        .bind(phone)
+        .fetch_one(&mut *c)
+        .await?;
+        let rows = contact_rows(&cid, ["", "", ""], new);
+        return contact_changed(c, user, id, rows).await.map(Ok);
+    }
+    let old: Option<(String, String, String)> = sqlx::query_as(
+        "select name, coalesce(relationship, ''), phone from emergency_contact
+         where id::text = $1 and employee_id::text = $2",
+    )
+    .bind(contact)
+    .bind(id)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((o_name, o_rel, o_phone)) = old else {
+        return Ok(Err(GONE.to_owned()));
+    };
+    sqlx::query(
+        "update emergency_contact set name = $2, relationship = nullif($3, ''), phone = $4
+         where id::text = $1",
+    )
+    .bind(contact)
+    .bind(name)
+    .bind(relationship)
+    .bind(phone)
+    .execute(&mut *c)
+    .await?;
+    let rows = contact_rows(contact, [&o_name, &o_rel, &o_phone], new);
+    contact_changed(c, user, id, rows).await.map(Ok)
+}
+
+const GONE: &str = "That contact was removed. Reload to see the current list.";
+
+/// Removes an Emergency contact, or moves it "up" or "down" one place. Moving renumbers the
+/// list 0.. so contacts that share a sort order still move.
+pub async fn change_contact(
+    c: &mut PgConnection,
+    user: &str,
+    id: &str,
+    contact: &str,
+    change: &str,
+) -> sqlx::Result<Result<(), String>> {
+    if !lock(c, id).await? {
+        return Ok(Err(crate::NO_ONE.to_owned()));
+    }
+    let list: Vec<(String, i16)> = sqlx::query_as(
+        "select id::text, sort_order from emergency_contact where employee_id::text = $1
+         order by sort_order, id",
+    )
+    .bind(id)
+    .fetch_all(&mut *c)
+    .await?;
+    let Some(at) = list.iter().position(|(i, _)| i == contact) else {
+        return Ok(Err(GONE.to_owned()));
+    };
+    let to = match change {
+        "remove" => {
+            let (name, rel, phone): (String, String, String) = sqlx::query_as(
+                "delete from emergency_contact where id::text = $1
+                 returning name, coalesce(relationship, ''), phone",
+            )
+            .bind(contact)
+            .fetch_one(&mut *c)
+            .await?;
+            let rows = contact_rows(contact, [&name, &rel, &phone], ["", "", ""]);
+            return contact_changed(c, user, id, rows).await.map(Ok);
+        }
+        "up" => at.checked_sub(1),
+        "down" => Some(at + 1).filter(|&t| t < list.len()),
+        _ => return Ok(Err("change".to_owned())),
+    };
+    // already first or last: nothing to do
+    let Some(to) = to else { return Ok(Ok(())) };
+    let mut order: Vec<&(String, i16)> = list.iter().collect();
+    order.swap(at, to);
+    let moved: Vec<(usize, &(String, i16))> = order
+        .into_iter()
+        .enumerate()
+        .filter(|(n, (_, was))| *n as i16 != *was)
+        .collect();
+    let ids: Vec<&str> = moved.iter().map(|(_, (i, _))| i.as_str()).collect();
+    let places: Vec<i16> = moved.iter().map(|(n, _)| *n as i16).collect();
+    sqlx::query(
+        "update emergency_contact set sort_order = f.n
+         from unnest($1::text[], $2::int2[]) as f (id, n) where emergency_contact.id::text = f.id",
+    )
+    .bind(&ids)
+    .bind(&places)
+    .execute(&mut *c)
+    .await?;
+    let rows = moved
+        .iter()
+        .map(|(n, (i, was))| {
+            let (was, n) = (was.to_string(), n.to_string());
+            (
+                "emergency_contact",
+                i.clone(),
+                "sort_order",
+                Some(was),
+                Some(n),
+                false,
+            )
+        })
+        .collect();
+    contact_changed(c, user, id, rows).await.map(Ok)
 }
 
 /// Saves one S9 section, "job" or "personal", of a current Employee: `values` as typed, and

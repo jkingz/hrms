@@ -1,9 +1,9 @@
 // Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70), Rehires (#78) and
-// adding a pay rate (#71) and Bank and ID (#72): what one save writes, and what
+// adding a pay rate (#71), Bank and ID and Emergency contacts (#72): what one save writes, and what
 // it refuses with nothing written.
 use app::employees::{
-    FULL, NewEmployee, add, add_rate, directory, pay, previously, profile, reveal_pay,
-    reveal_sensitive, save, save_sensitive, sensitive,
+    FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, pay, previously,
+    profile, reveal_pay, reveal_sensitive, save, save_contact, save_sensitive, sensitive,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -743,4 +743,153 @@ async fn a_bank_and_id_reveal_returns_one_field_and_logs_it(pool: PgPool) {
             .is_err()
     );
     assert_eq!(views(&pool).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn emergency_contacts_add_edit_move_and_remove_each_with_their_history(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let names = |l: Vec<(String, String, String, String)>| {
+        l.into_iter().map(|(_, n, ..)| n).collect::<Vec<_>>()
+    };
+    for (name, rel) in [
+        ("Lucía Ortega", " Sister "),
+        ("Ben Alvarez", ""),
+        ("Ana Ruiz", "Friend"),
+    ] {
+        save_contact(&mut c, &user, &id, "", [name, rel, "+1 650 555 0119"])
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let list = contacts(&mut c, &id).await.unwrap();
+    assert_eq!(
+        names(list.clone()),
+        ["Lucía Ortega", "Ben Alvarez", "Ana Ruiz"]
+    );
+    assert_eq!(list[0].2, "Sister");
+    let (v1, rows) = edits(&pool).await;
+    // 3 fields, then 2 with no relationship, then 3
+    assert_eq!(rows.len(), 8, "{rows:?}");
+    assert_eq!(
+        rows[0],
+        (
+            "name".to_owned(),
+            None,
+            Some("Lucía Ortega".to_owned()),
+            false
+        )
+    );
+
+    // an edit writes only what changed
+    let ben = &list[1].0;
+    save_contact(
+        &mut c,
+        &user,
+        &id,
+        ben,
+        ["Ben Alvarez", "", "+1 650 555 0120"],
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (v2, rows) = edits(&pool).await;
+    assert_eq!(v2, v1 + 1);
+    assert_eq!(
+        rows[8..],
+        [(
+            "phone".to_owned(),
+            Some("+1 650 555 0119".to_owned()),
+            Some("+1 650 555 0120".to_owned()),
+            false
+        )]
+    );
+
+    // moving up swaps two places; the first can't move up
+    change_contact(&mut c, &user, &id, &list[2].0, "up")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        names(contacts(&mut c, &id).await.unwrap()),
+        ["Lucía Ortega", "Ana Ruiz", "Ben Alvarez"]
+    );
+    let (v3, rows) = edits(&pool).await;
+    assert_eq!(v3, v2 + 1);
+    assert_eq!(
+        rows[9..],
+        [
+            (
+                "sort_order".to_owned(),
+                Some("2".to_owned()),
+                Some("1".to_owned()),
+                false
+            ),
+            (
+                "sort_order".to_owned(),
+                Some("1".to_owned()),
+                Some("2".to_owned()),
+                false
+            ),
+        ]
+    );
+    change_contact(&mut c, &user, &id, &list[0].0, "up")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(edits(&pool).await.0, v3);
+
+    // removing keeps the old values in history
+    change_contact(&mut c, &user, &id, &list[0].0, "remove")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        names(contacts(&mut c, &id).await.unwrap()),
+        ["Ana Ruiz", "Ben Alvarez"]
+    );
+    let (_, rows) = edits(&pool).await;
+    assert_eq!(rows.len(), 14);
+    assert!(rows.contains(&(
+        "relationship".to_owned(),
+        Some("Sister".to_owned()),
+        None,
+        false
+    )));
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn an_emergency_contact_without_a_name_or_phone_or_already_removed_is_refused(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let v0 = edits(&pool).await;
+    assert!(
+        save_contact(&mut c, &user, &id, "", [" ", "", "+1 650"])
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert!(
+        save_contact(&mut c, &user, &id, "", ["Ben", "", ""])
+            .await
+            .unwrap()
+            .is_err()
+    );
+    let gone = "00000000-0000-0000-0000-000000000000";
+    assert!(
+        save_contact(&mut c, &user, &id, gone, ["Ben", "", "+1 650"])
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert!(
+        change_contact(&mut c, &user, &id, gone, "remove")
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(edits(&pool).await, v0);
+    assert!(contacts(&mut c, &id).await.unwrap().is_empty());
 }

@@ -458,7 +458,12 @@ pub struct Record {
     pub sensitive: Option<Vec<(String, Option<String>)>>,
     /// Whether they may edit Bank and ID (`EditSensitive`).
     pub edit_sensitive: bool,
+    /// For whoever may see Personal details (`ViewPersonal`): their Emergency contacts, in order.
+    pub contacts: Option<Vec<Contact>>,
 }
+
+/// One Emergency contact: id, name, relationship ("" when unset), phone.
+pub type Contact = (String, String, String, String);
 
 /// What a Job editor picks from: active Departments and current Employees, each (id, name).
 pub type Choices = (Vec<(String, String)>, Vec<(String, String)>);
@@ -569,7 +574,9 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         if authorize(&me, Action::ViewDirectory, &target).is_err() {
             return Ok(None);
         }
-        if authorize(&me, Action::ViewPersonal, &target).is_err() {
+        if authorize(&me, Action::ViewPersonal, &target).is_ok() {
+            record.contacts = Some(employees::contacts(c, &id).await?);
+        } else {
             record.fields.truncate(JOB.len());
         }
         if authorize(&me, Action::ViewRehireLink, &target).is_ok() {
@@ -737,6 +744,81 @@ pub async fn save_sensitive(
     match r {
         Some(Ok(())) => {
             leptos_axum::redirect(&format!("/people/{id}?saved=bank"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(NO_ONE)),
+    }
+}
+
+/// Whether `user` may take `action` on the current Employee `id`: Err says why not.
+#[cfg(feature = "ssr")]
+async fn may(
+    c: &mut sqlx::PgConnection,
+    user: &str,
+    id: &str,
+    action: authorize::Action,
+) -> sqlx::Result<Result<(), String>> {
+    let me = authorize::actor(c, user).await?;
+    let manager_id: Option<Option<String>> = sqlx::query_scalar(
+        "select manager_id::text from employee where id::text = $1 and delete_after is null",
+    )
+    .bind(id)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some(manager_id) = manager_id else {
+        return Ok(Err(NO_ONE.to_owned()));
+    };
+    Ok(
+        authorize::authorize(&me, action, &employee_target(id, manager_id)?)
+            .map_err(|_| "Only HR admins can edit this.".to_owned()),
+    )
+}
+
+/// S9 Emergency contacts (#72): adds one last (`contact` empty) or edits one, for
+/// `EditPersonal`, then shows the profile with the section saved.
+#[server]
+pub async fn save_contact(
+    id: String,
+    #[server(default)] contact: String,
+    #[server(default)] name: String,
+    #[server(default)] relationship: String,
+    #[server(default)] phone: String,
+) -> Result<(), ServerFnError> {
+    let r = auth::in_session(async |c, user| {
+        if let Err(m) = may(c, &user, &id, authorize::Action::EditPersonal).await? {
+            return Ok(Err(m));
+        }
+        employees::save_contact(c, &user, &id, &contact, [&name, &relationship, &phone]).await
+    })
+    .await
+    .map_err(|e| internal("save contact", e))?;
+    contact_saved(&id, r)
+}
+
+/// S9 Emergency contacts (#72): removes one, or moves it "up" or "down", for `EditPersonal`.
+#[server]
+pub async fn change_contact(
+    id: String,
+    contact: String,
+    change: String,
+) -> Result<(), ServerFnError> {
+    let r = auth::in_session(async |c, user| {
+        if let Err(m) = may(c, &user, &id, authorize::Action::EditPersonal).await? {
+            return Ok(Err(m));
+        }
+        employees::change_contact(c, &user, &id, &contact, &change).await
+    })
+    .await
+    .map_err(|e| internal("change contact", e))?;
+    contact_saved(&id, r)
+}
+
+#[cfg(feature = "ssr")]
+fn contact_saved(id: &str, r: Option<Result<(), String>>) -> Result<(), ServerFnError> {
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}?saved=emergency"));
             Ok(())
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
@@ -2839,18 +2921,20 @@ fn AddForm(form: NewForm) -> impl IntoView {
 
 /// S9 (#67, #69): who the Employee is, their Job and Personal sections, each edited in place
 /// for whoever may (`?edit=<section>`, so it works without JavaScript).
-// shortcut: Emergency, Documents, History and the side panel come with #72–#76.
+// shortcut: Documents, History and the side panel come with #73–#76.
 #[component]
 fn ProfilePage() -> impl IntoView {
     let params = leptos_router::hooks::use_params_map();
     let query = leptos_router::hooks::use_query_map();
     let me = Resource::new(|| (), |_| signed_in());
+    // a contact move or removal lands on the same `?saved=` URL, so its count reads again too
+    let change = ServerAction::<ChangeContact>::new();
     // read again on opening an edit and after a save, so a form opens at the latest version
     let profile = Resource::new(
         move || {
             let q = query.read();
             let id = params.read().get("id").unwrap_or_default();
-            (id, q.get("edit"), q.get("saved"))
+            (id, q.get("edit"), q.get("saved"), change.version().get())
         },
         |(id, ..)| employee_profile(id),
     );
@@ -2887,6 +2971,9 @@ fn ProfilePage() -> impl IntoView {
                             })}
                             {record.sensitive.clone().map(|fields| view! {
                                 <BankSection id=id.clone() fields edit=record.edit_sensitive/>
+                            })}
+                            {record.contacts.clone().map(|contacts| view! {
+                                <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
                             })}
                         }.into_any()
                     }
@@ -3123,6 +3210,132 @@ fn BankForm(id: String) -> impl IntoView {
                         <Checked label name=format!("values[{field}]") optional=true
                             bad=Signal::stored(false) error=|| ""/>
                     }).collect_view()}
+                </div>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+                <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
+                <button type="submit" class="btn pri" disabled=move || save.pending().get()
+                    aria-busy=move || save.pending().get().to_string()>
+                    {move || if save.pending().get() { "Saving" } else { "Save" }}
+                </button>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// S9's Emergency contacts (#72), in order. For whoever may edit (`EditPersonal`): Add, and on
+/// each contact Move up, Move down, Edit and Remove, each a plain form so it works unhydrated.
+#[component]
+fn ContactsSection(
+    id: String,
+    contacts: Vec<Contact>,
+    edit: bool,
+    change: ServerAction<ChangeContact>,
+) -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let editing = edit && query.read_untracked().get("edit").as_deref() == Some("emergency");
+    // a failed move or removal keeps the URL's `?saved=`, so it hides the "Saved" it would contradict
+    let saved = move || {
+        query.read().get("saved").as_deref() == Some("emergency")
+            && !matches!(change.value().get(), Some(Err(_)))
+    };
+    // the last move's error belongs to the list, not a form opened since
+    let error = Signal::derive(move || (!editing).then(|| failure(change.value().get())).flatten());
+    let last = contacts.len().saturating_sub(1);
+    let body = if editing {
+        let picked = query.read_untracked().get("contact").unwrap_or_default();
+        let contact = contacts.into_iter().find(|(i, ..)| *i == picked);
+        view! { <ContactForm id=id.clone() contact/> }.into_any()
+    } else if contacts.is_empty() {
+        view! { <p class="text-sm text-ink-3">"No emergency contacts yet."</p> }.into_any()
+    } else {
+        view! {
+            <ol>
+                {contacts.into_iter().enumerate().map(|(n, (cid, name, relationship, phone))| {
+                    let button = |to: &'static str, text: &'static str, label: String| view! {
+                        <ContactButton action=change id=id.clone() contact=cid.clone() to text label/>
+                    };
+                    view! {
+                        <li class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-2 py-2.5 first:border-t-0">
+                            <div class="min-w-0 grow">
+                                <p class="text-ink">{name.clone()}
+                                    {(!relationship.is_empty()).then(|| view! { <span class="ml-2 text-sm text-ink-3">{relationship}</span> })}
+                                </p>
+                                <p class="text-sm text-ink-2">{phone}</p>
+                            </div>
+                            {edit.then(|| view! {
+                                <div class="flex flex-wrap gap-2">
+                                    {(n > 0).then(|| button("up", "Move up", format!("Move up {name}")))}
+                                    {(n < last).then(|| button("down", "Move down", format!("Move down {name}")))}
+                                    <a class="btn" href=format!("?edit=emergency&contact={cid}")
+                                        aria-label=format!("Edit {name}")>"Edit"</a>
+                                    {button("remove", "Remove", format!("Remove {name}"))}
+                                </div>
+                            })}
+                        </li>
+                    }
+                }).collect_view()}
+            </ol>
+        }
+        .into_any()
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="emergency-h">
+            <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="emergency-h" class="text-lg font-semibold text-ink">"Emergency contacts"</h2>
+                <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
+                {(edit && !editing).then(|| view! {
+                    <a class="btn edit ml-auto" href="?edit=emergency">"Add emergency contact"</a>
+                })}
+            </div>
+            <Alert message=error/>
+            {body}
+        </section>
+    }
+}
+
+/// One contact's Move up, Move down or Remove, as its own form.
+#[component]
+fn ContactButton(
+    action: ServerAction<ChangeContact>,
+    id: String,
+    contact: String,
+    to: &'static str,
+    text: &'static str,
+    label: String,
+) -> impl IntoView {
+    view! {
+        <ActionForm action>
+            <input type="hidden" name="id" value=id/>
+            <input type="hidden" name="contact" value=contact/>
+            <input type="hidden" name="change" value=to/>
+            <button type="submit" class="btn" aria-label=label disabled=move || action.pending().get()>{text}</button>
+        </ActionForm>
+    }
+}
+
+/// S9's add or edit Emergency contact form (#72): empty to add, filled to edit `contact`.
+#[component]
+fn ContactForm(id: String, contact: Option<Contact>) -> impl IntoView {
+    let save = ServerAction::<SaveContact>::new();
+    let alert = Signal::derive(move || failure(save.value().get()));
+    let (cid, name, relationship, phone) = contact.unwrap_or_default();
+    let title = if cid.is_empty() {
+        "Add emergency contact"
+    } else {
+        "Edit emergency contact"
+    };
+    view! {
+        <ActionForm action=save attr:novalidate=true attr:aria-label=title>
+            <input type="hidden" name="id" value=id.clone()/>
+            <input type="hidden" name="contact" value=cid/>
+            <div class="grid gap-4">
+                <Alert message=alert/>
+                <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
+                    <Checked label="Name" name="name" value=name bad=Signal::stored(false) error=|| ""/>
+                    <Checked label="Relationship" name="relationship" value=relationship optional=true
+                        bad=Signal::stored(false) error=|| ""/>
+                    <Checked label="Phone" name="phone" kind="tel" value=phone bad=Signal::stored(false) error=|| ""/>
                 </div>
             </div>
             <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
