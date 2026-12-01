@@ -454,3 +454,49 @@ test("S9 HR uploads a document, a text file named .pdf is refused, and a downloa
   const accepted = await post("plain.pdf", Buffer.from("%PDF-1.7\n%%EOF\n"));
   expect([accepted.status(), accepted.headers()["location"]]).toEqual([303, `${new URL(profile).pathname}?saved=documents`]);
 });
+
+test("S10 History lists changes newest first, filters by section, and never carries pay or bank values", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-hist`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,987.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+  const profile = page.url();
+
+  await page.goto(`${profile}?edit=bank`);
+  await page.getByRole("textbox", { name: /^Account number/ }).fill("55519384412");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Bank and ID" }).getByRole("status")).toHaveText("Saved");
+
+  const history = page.getByRole("region", { name: "History" });
+  const list = history.getByRole("list", { name: "Change history" });
+  await expect(list.getByRole("listitem").first()).toContainText("Account number: changed (hidden)");
+  await expect(list.getByText("Pay amount: changed (hidden)")).toBeVisible();
+  await expect(list.getByText("Start date: not set → 2026-01-05")).toBeVisible();
+  await expect(list.getByText("Jordan Lee").first()).toBeVisible();
+  await noAxeViolations(page);
+
+  await history.getByLabel("Section").selectOption("Pay");
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await expect(list.getByText("Account number")).toHaveCount(0);
+  await history.getByLabel("Section").selectOption("Emergency");
+  await expect(history.getByText("No changes in this section.")).toBeVisible();
+
+  // neither the pay amount nor the account number is in the page
+  const html = await (await page.request.get(profile)).text();
+  expect(html).toContain("History");
+  for (const secret of ["3,987", "3987", "55519384412"]) expect(html).not.toContain(secret);
+});

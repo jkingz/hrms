@@ -90,3 +90,29 @@ pg_ctl -D $D/db -o "-p 54329 -k $D -c listen_addresses=127.0.0.1" -l $D/log -w s
 DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres cargo nextest run
 pg_ctl -D $D/db stop; rm -rf $D
 ```
+
+## Before a new feature
+
+Always start from a current `main`, never from the last feature branch:
+
+```bash
+git switch main && git pull origin main   # then check `git status --short` is clean and `git log -3 --oneline` shows the last merged PR
+```
+
+Then cut the branch. If `main` can't fast-forward or the tree isn't clean, stop and tell me.
+
+## Cleanup after a feature is merged
+
+**Remind me.** At the start of each new feature (after the pull above), and whenever a PR of mine merges, run the checks below and give me one line: `Cleanup due: <what>` or `Cleanup: nothing due`. Don't delete anything I haven't approved, except what step 1 lists as safe.
+
+- `git worktree list`: any worktree whose branch is in `git branch --merged main` is stale.
+- `git branch --merged main`: merged local branches still around.
+- `du -sh target ../HRMS-*/target 2>/dev/null`: due when a `target/` passes 5 GB, or any worktree `target/` belongs to a stale worktree.
+- `pgrep -fl "target/release/server|postgres -D|cargo"` and `lsof -i :3000 -i :54329`: leftover dev server, database or build from an earlier session (rule 5).
+
+
+Feature work often happens in a git worktree beside this checkout (`../HRMS-<feature>`), and each worktree has its own multi-GB `target/`. When a feature branch has been merged into `main`:
+
+1. If it was built in a worktree, check `git -C <worktree> status --short` is empty, then from this checkout run `git worktree remove <worktree>` and `git branch -d <branch>`. Removing the worktree deletes its `target/` too.
+2. In this checkout, run `cargo sweep --time 7` (install once with `cargo install cargo-sweep`) to delete build files unused for 7 days. Don't run `cargo clean` unless asked: it forces a full rebuild.
+3. Never remove a worktree with uncommitted changes, or one whose branch isn't merged (`git branch --merged main` must list it).

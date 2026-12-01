@@ -4,7 +4,9 @@
 
 use crate::auth::valid_email;
 use crate::format::{date, money, parse_amount, parse_date};
-use crate::{Contact, EMPLOYMENT, FREQUENCY, JOB, NewForm, PERSONAL, Rate, Record, SENSITIVE};
+use crate::{
+    Contact, EMPLOYMENT, Event, FREQUENCY, History, JOB, NewForm, PERSONAL, Rate, Record, SENSITIVE,
+};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 
@@ -301,7 +303,12 @@ pub(crate) async fn history(
 ) -> sqlx::Result<()> {
     let (mut entities, mut ids, mut fields) = (Vec::new(), Vec::new(), Vec::new());
     let (mut olds, mut news, mut overwrote) = (Vec::new(), Vec::new(), Vec::new());
-    for (e, i, f, old, new, o) in rows {
+    for (e, i, f, mut old, mut new, o) in rows {
+        // TRD §4: pay amounts and Bank and ID values never reach `field_change`; the row records
+        // only that they changed (the amount itself stays in `pay_rate`).
+        if (e == "pay_rate" && f == "amount") || e == "employee_sensitive" {
+            (old, new) = (None, None);
+        }
         entities.push(e);
         ids.push(i);
         fields.push(f);
@@ -430,6 +437,7 @@ pub async fn profile(
             contacts: None,
             documents: None,
             upload: None,
+            history: None,
         },
     )))
 }
@@ -1039,6 +1047,128 @@ pub async fn save(
         })
         .collect();
     history(c, user, id, rows).await.map(Ok)
+}
+
+/// Which S9 section a change belongs to, and what to call the field.
+fn describe(entity: &str, field: &str) -> (&'static str, String) {
+    let label = |list: &[(&str, &str)]| {
+        list.iter()
+            .find(|(f, _)| *f == field)
+            .map(|(_, l)| (*l).to_owned())
+    };
+    let plain = || field.replace('_', " ");
+    match entity {
+        "employee" => match (label(&JOB), label(&PERSONAL)) {
+            (Some(l), _) => ("Job", l),
+            (_, Some(l)) => ("Personal", l),
+            _ => ("Job", plain()),
+        },
+        "pay_rate" => ("Pay", format!("Pay {}", plain())),
+        "employee_sensitive" => ("Bank and ID", label(&SENSITIVE).unwrap_or_else(plain)),
+        "emergency_contact" => ("Emergency", format!("Contact {}", plain())),
+        _ => ("Documents", format!("Document {}", plain())),
+    }
+}
+
+/// S10: one Employee's Field history, newest first, up to 200 changes. What the viewer may not
+/// see is left out: pay and Bank and ID rows without `sensitive`, Documents without `documents`,
+/// and the Rehire link without `hr`. Pay amounts and Bank and ID values are never returned, so
+/// they can't reach the first render (TRD §4).
+pub async fn history_of(
+    c: &mut PgConnection,
+    id: &str,
+    sensitive: bool,
+    documents: bool,
+    hr: bool,
+) -> sqlx::Result<History> {
+    let (created, f): (String, String) = sqlx::query_as(
+        "select (e.created_at at time zone co.time_zone)::date::text, co.date_format
+         from employee e join company co on co.id = e.company_id where e.id::text = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *c)
+    .await?;
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+        bool,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "select fc.entity, fc.field,
+                case when fc.entity = 'employee' and fc.field = 'department_id'
+                          then (select x.name from department x where x.id::text = fc.old_value)
+                     when fc.entity = 'employee' and fc.field = 'manager_id'
+                          then (select x.first_name || ' ' || x.last_name from employee x where x.id::text = fc.old_value)
+                     else fc.old_value end,
+                case when fc.entity = 'employee' and fc.field = 'department_id'
+                          then (select x.name from department x where x.id::text = fc.new_value)
+                     when fc.entity = 'employee' and fc.field = 'manager_id'
+                          then (select x.first_name || ' ' || x.last_name from employee x where x.id::text = fc.new_value)
+                     else fc.new_value end,
+                fc.changed_by_name, fc.approved_by_name, fc.source::text, fc.overwrote_newer,
+                (fc.changed_at at time zone co.time_zone)::date::text
+         from field_change fc join company co on co.id = fc.company_id
+         where fc.employee_id::text = $1
+           and ($2 or fc.entity not in ('pay_rate', 'employee_sensitive'))
+           and ($3 or fc.entity <> 'document')
+           and ($2 or not exists (select 1 from document d join document_kind k on k.id = d.kind_id
+                                  where fc.entity = 'document' and d.id = fc.entity_id and k.sensitive))
+           and ($4 or fc.field <> 'previous_employee_id')
+         order by fc.changed_at desc, fc.id desc
+         limit 200",
+    )
+    .bind(id)
+    .bind(sensitive)
+    .bind(documents)
+    .bind(hr)
+    .fetch_all(c)
+    .await?;
+    let events = rows
+        .into_iter()
+        .map(
+            |(entity, field, old, new, by, approved_by, source, overwrote_newer, on)| {
+                let (section, label) = describe(&entity, &field);
+                let masked =
+                    (entity == "pay_rate" && field == "amount") || entity == "employee_sensitive";
+                let dated = [
+                    "start_date",
+                    "date_of_birth",
+                    "effective_date",
+                    "expires_on",
+                ]
+                .contains(&field.as_str());
+                let show = |v: Option<String>| {
+                    if masked {
+                        None
+                    } else {
+                        v.map(|v| if dated { date(&v, &f) } else { v })
+                    }
+                };
+                Event {
+                    section: section.to_owned(),
+                    field: label,
+                    old: show(old),
+                    new: show(new),
+                    masked,
+                    by: by.unwrap_or_else(|| "Someone".to_owned()),
+                    approved_by,
+                    source,
+                    overwrote_newer,
+                    on: date(&on, &f),
+                }
+            },
+        )
+        .collect();
+    Ok(History {
+        created: date(&created, &f),
+        events,
+    })
 }
 
 /// S8: every Employee in the Company with their Employment status, read from their dates

@@ -466,7 +466,44 @@ pub struct Record {
     pub documents: Option<Vec<Doc>>,
     /// For HR (`UploadDocument`): the active Document kinds to upload as, each (id, name).
     pub upload: Option<Vec<(String, String)>>,
+    /// For whoever may see it (`ViewFieldHistory`): the Field history, newest first.
+    pub history: Option<History>,
 }
+
+/// S10's Field history for one Employee: when the record was created, and each change after.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct History {
+    /// The creation date in the Company's format.
+    pub created: String,
+    pub events: Vec<Event>,
+}
+
+/// One change as shown: pay amounts and Bank and ID values are never sent, only that they changed.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Event {
+    pub section: String,
+    pub field: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+    pub masked: bool,
+    pub by: String,
+    pub approved_by: Option<String>,
+    /// "manual", "import", "self-service" or "system".
+    pub source: String,
+    pub overwrote_newer: bool,
+    /// The date in the Company's format.
+    pub on: String,
+}
+
+/// S10's section filter, in the order S9 shows them.
+const HISTORY_SECTIONS: [&str; 6] = [
+    "Job",
+    "Pay",
+    "Personal",
+    "Bank and ID",
+    "Emergency",
+    "Documents",
+];
 
 /// One S9 Document as listed; its file only comes through `/documents/{id}`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -614,6 +651,18 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             record.sensitive = Some(employees::sensitive(c, &id).await?);
         }
         record.edit_sensitive = authorize(&me, Action::EditSensitive, &target).is_ok();
+        if authorize(&me, Action::ViewFieldHistory, &target).is_ok() {
+            record.history = Some(
+                employees::history_of(
+                    c,
+                    &id,
+                    authorize(&me, Action::ViewSensitiveFieldHistory, &target).is_ok(),
+                    authorize(&me, Action::ViewDocuments, &target).is_ok(),
+                    authorize(&me, Action::ViewRehireLink, &target).is_ok(),
+                )
+                .await?,
+            );
+        }
         record.documents = documents::list(c, &user, &id).await?;
         record.upload = documents::kinds(c, &user, &id).await?;
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
@@ -2941,7 +2990,7 @@ fn AddForm(form: NewForm) -> impl IntoView {
 
 /// S9 (#67, #69): who the Employee is, their Job and Personal sections, each edited in place
 /// for whoever may (`?edit=<section>`, so it works without JavaScript).
-// shortcut: History and the side panel come with #74–#76.
+// shortcut: the side panel and field inspector come with #76.
 #[component]
 fn ProfilePage() -> impl IntoView {
     let params = leptos_router::hooks::use_params_map();
@@ -2995,6 +3044,7 @@ fn ProfilePage() -> impl IntoView {
                             {record.contacts.clone().map(|contacts| view! {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
                             })}
+                            {record.history.clone().map(|history| view! { <HistorySection history/> })}
                             {record.documents.clone().map(|docs| view! {
                                 <DocumentsSection id=id.clone() docs kinds=record.upload.clone()
                                     date_format=record.date_format.clone()/>
@@ -3413,6 +3463,74 @@ fn DocumentsSection(
                 })}
             </div>
             {body}
+        </section>
+    }
+}
+
+/// S10: the Field history at the foot of S9, newest first, filtered by section in the browser.
+// shortcut: the newest 200 changes, no paging, and no reveal of masked values; add both when someone needs them.
+#[component]
+fn HistorySection(history: History) -> impl IntoView {
+    let section = RwSignal::new(String::new());
+    let events = history.events;
+    let shown = move || {
+        events
+            .iter()
+            .filter(|e| section.read().is_empty() || e.section == *section.read())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="history-h">
+            <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="history-h" class="text-lg font-semibold text-ink">"History"</h2>
+                <label class="ml-auto flex items-center gap-2 text-sm text-ink-2">
+                    "Section"
+                    <select class=SELECT on:change=move |e| section.set(event_target_value(&e))>
+                        <option value="">"All"</option>
+                        {HISTORY_SECTIONS.iter().map(|s| view! { <option value=*s>{*s}</option> }).collect_view()}
+                    </select>
+                </label>
+            </div>
+            {move || {
+                let list = shown();
+                if list.is_empty() {
+                    let none = if section.read().is_empty() {
+                        format!("No changes since created on {}.", history.created)
+                    } else {
+                        "No changes in this section.".to_owned()
+                    };
+                    return view! { <p class="text-sm text-ink-3">{none}</p> }.into_any();
+                }
+                view! {
+                    <ol aria-label="Change history">
+                        {list.into_iter().map(|e| {
+                            let change = if e.masked {
+                                "changed (hidden)".to_owned()
+                            } else {
+                                format!("{} → {}", e.old.as_deref().unwrap_or("not set"), e.new.as_deref().unwrap_or("not set"))
+                            };
+                            let by = match (e.source.as_str(), &e.approved_by) {
+                                ("manual", None) => e.by.clone(),
+                                ("manual", Some(a)) => format!("{}, approved by {a}", e.by),
+                                (src, _) => format!("{}, {src}", e.by),
+                            };
+                            view! {
+                                <li class=ROW>
+                                    <span class="text-sm text-ink-3">{e.section}</span>
+                                    <div class="min-w-0">
+                                        <p>{format!("{}: ", e.field)}<span class="break-words">{change}</span></p>
+                                        <p class="text-sm text-ink-3">{format!("{by}, {}", e.on)}</p>
+                                        {e.overwrote_newer.then(|| view! {
+                                            <p class="text-sm text-ink-2">"Replaced a newer change"</p>
+                                        })}
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ol>
+                }.into_any()
+            }}
         </section>
     }
 }
