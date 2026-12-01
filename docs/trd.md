@@ -63,6 +63,7 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 | Leave requests | All: record, override, edit dates | Direct reports: approve, decline | Self: request, cancel |
 | Field history | All | Direct reports, without pay or sensitive fields | Self |
 | A Rehire's "previously employed" link (ADR 0004) | Yes | No | No |
+| Access log (who revealed which sensitive value of whom) | Yes | No | No |
 | Settings, import, export, invites, offboarding | Yes | No | No |
 | Download own data | Yes | Yes | Yes |
 

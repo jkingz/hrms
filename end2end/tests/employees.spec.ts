@@ -500,3 +500,56 @@ test("S10 History lists changes newest first, filters by section, and never carr
   expect(html).toContain("History");
   for (const secret of ["3,987", "3987", "55519384412"]) expect(html).not.toContain(secret);
 });
+
+test("S20 Access log lists each reveal, filters by person, and exports a CSV without values", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-access`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  // nothing revealed yet: the empty state explains what the log records
+  await page.goto("/settings?section=access_log");
+  await expect(page.getByText(/^Nothing revealed yet\./)).toBeVisible();
+  await noAxeViolations(page);
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,987.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+  const pay = page.getByRole("region", { name: "Pay" });
+  await pay.getByRole("button", { name: "Reveal pay. Your name is logged" }).click();
+  await expect(pay).toContainText("3,987.00 a month");
+
+  await page.goto("/settings?section=access_log");
+  const reveals = page.getByRole("list", { name: "Reveals" });
+  await expect(reveals.getByRole("listitem")).toHaveCount(1);
+  await expect(reveals).toContainText("Ruth Alvarez: Pay");
+  await expect(reveals).toContainText("Revealed by Jordan Lee");
+  await expect(reveals).not.toContainText("3,987");
+  await noAxeViolations(page);
+
+  const filter = page.getByRole("form", { name: "Filter the access log" });
+  await filter.getByLabel("Person").selectOption({ label: "Ruth Alvarez" });
+  await filter.getByRole("button", { name: "Filter" }).click();
+  await expect(page).toHaveURL(/person=[0-9a-f-]{36}/);
+  await expect(reveals.getByRole("listitem")).toHaveCount(1);
+  await page.goto("/settings?section=access_log&viewer=00000000-0000-0000-0000-000000000000");
+  await expect(page.getByText("No reveals match these filters.")).toBeVisible();
+
+  const csv = await page.request.get("/access-log.csv");
+  expect(csv.headers()["content-disposition"]).toBe('attachment; filename="access-log.csv"');
+  const body = await csv.text();
+  expect(body).toContain("Ruth Alvarez");
+  expect(body).toContain("Jordan Lee");
+  expect(body).not.toMatch(/3,?987/);
+  expect(body.trim().split("\n")).toHaveLength(2);
+});

@@ -10,6 +10,7 @@ use axum::{
 use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
+mod access_log;
 mod db;
 mod documents;
 mod files;
@@ -66,6 +67,13 @@ async fn main() {
             })
             // room for the largest file and the form around it; `documents::read` holds the line
             .layer(DefaultBodyLimit::max(app::documents::MAX + 64 * 1024)),
+        )
+        .route(
+            "/access-log.csv",
+            get({
+                let pool = pool.clone();
+                move |q, headers| access_log::export(pool.clone(), q, headers)
+            }),
         )
         .route(
             "/documents/{id}",

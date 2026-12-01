@@ -118,6 +118,9 @@ begin
     end;
     end;
 
+    -- an access-log export is logged with no Employee (0006)
+    insert into sensitive_view (company_id, field, viewed_by_name) values (a, 'access_log_export', 'Hal H');
+
     -- file size limit
     begin
         insert into employee (id, company_id, first_name, last_name, work_email, start_date) values (ea, a, 'Ana', 'A', 'ana@a.test', '2026-01-05');
