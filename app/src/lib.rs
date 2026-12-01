@@ -248,6 +248,29 @@ pub async fn company_history() -> Result<Vec<Change>, ServerFnError> {
     r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
 }
 
+/// S20: logged reveals, newest first, and who can be picked in its filters.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Reveals {
+    /// Each (when, person, what, viewer); when is in the Company's date format with the time.
+    pub rows: Vec<(String, String, String, String)>,
+    /// Everyone with a logged reveal, each (Employee id, name).
+    pub people: Vec<(String, String)>,
+    /// Everyone who revealed something, each (User id, name).
+    pub viewers: Vec<(String, String)>,
+}
+
+/// S20 Access log (#75), for an HR admin (`ViewAccessLog`): the newest 200 reveals of
+/// `person`'s values by `viewer` ("" for anyone).
+#[server]
+pub async fn access_log(person: String, viewer: String) -> Result<Reveals, ServerFnError> {
+    let r = auth::in_session(async |c, user| {
+        settings::access_log(c, &user, &person, &viewer, 200).await
+    })
+    .await
+    .map_err(|e| internal("access log", e))?;
+    r.flatten().ok_or_else(|| ServerFnError::new(DENIED))
+}
+
 /// The Company's active Leave types, for an HR admin (`ManageSettings`).
 #[server]
 pub async fn leave_policy() -> Result<Vec<LeaveType>, ServerFnError> {
@@ -1708,6 +1731,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(_)), Some("holidays")) => view! { <HolidaysStep settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
+                                    (Ok(Some(_)), Some("access_log")) if settings => view! { <AccessLogStep/> }.into_any(),
                                     (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
                                         view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
                                     }
@@ -1774,13 +1798,14 @@ fn Skeleton(#[prop(optional)] bare: bool) -> impl IntoView {
 }
 
 /// S19's section list: the S4 forms, each saving on its own.
-const SECTIONS: [(&str, &str); 6] = [
+const SECTIONS: [(&str, &str); 7] = [
     ("company", "Company and formats"),
     ("leave", "Leave policy"),
     ("holidays", "Holidays"),
     ("departments", "Departments"),
     ("document_kinds", "Document kinds"),
     ("history", "History"),
+    ("access_log", "Access log"),
 ];
 const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 font-medium text-ink-2 no-underline \
     hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:text-ink \
@@ -2579,6 +2604,89 @@ fn HistoryStep() -> impl IntoView {
                                 view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                             }
                         }
+                    })}
+                </Suspense>
+            </div>
+        </section>
+    }
+}
+
+/// S20 Access log (#75): every logged reveal, newest first, filtered by person and viewer
+/// with a plain GET form (so the filter is in the URL, and the export link reuses it).
+// shortcut: the newest 200 on screen, no paging; the CSV export has them all
+#[component]
+fn AccessLogStep() -> impl IntoView {
+    let query = leptos_router::hooks::use_query_map();
+    let pick = move |k: &str| query.read().get(k).unwrap_or_default();
+    let log = Resource::new(
+        move || (pick("person"), pick("viewer")),
+        |(p, v)| access_log(p, v),
+    );
+    view! {
+        <section class="max-w-200 rounded-lg border border-line bg-surface">
+            {form_head(true, "", "Access log", "Every reveal of pay, bank and ID numbers and sensitive documents: whose, what, who saw it and when.")}
+            <div class="px-6 pt-5 pb-6">
+                <Suspense fallback=|| view! { <Skeleton bare=true/> }>
+                    {move || Suspend::new(async move {
+                        let (person, viewer) = (pick("person"), pick("viewer"));
+                        let log = match log.await {
+                            Ok(log) => log,
+                            r => {
+                                let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                                return view! { <Alert message=Signal::stored(Some(m))/> }.into_any();
+                            }
+                        };
+                        let options = |list: Vec<(String, String)>, current: String| {
+                            list.into_iter().map(|(id, name)| {
+                                let on = id == current;
+                                view! { <option value=id selected=on>{name}</option> }
+                            }).collect_view()
+                        };
+                        let filtered = !person.is_empty() || !viewer.is_empty();
+                        let export = format!("/access-log.csv?person={person}&viewer={viewer}");
+                        let body = if log.rows.is_empty() && !filtered {
+                            view! { <p class="text-ink-2">"Nothing revealed yet. Each time someone reveals a pay rate or a bank or ID number, or downloads a sensitive document, it's listed here: whose it was, what, who saw it and when."</p> }.into_any()
+                        } else if log.rows.is_empty() {
+                            view! { <p class="text-ink-2">"No reveals match these filters."</p> }.into_any()
+                        } else {
+                            view! {
+                                <ol aria-label="Reveals" class="mt-4">
+                                    {log.rows.into_iter().map(|(when, who, what, by)| view! {
+                                        <li class=ROW>
+                                            <span class="text-sm text-ink-3">{when}</span>
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-ink">{format!("{who}: {what}")}</p>
+                                                <p class="text-sm text-ink-2">{format!("Revealed by {by}")}</p>
+                                            </div>
+                                        </li>
+                                    }).collect_view()}
+                                </ol>
+                            }.into_any()
+                        };
+                        view! {
+                            <form method="get" action="/settings" aria-label="Filter the access log"
+                                class="flex flex-wrap items-end gap-3">
+                                <input type="hidden" name="section" value="access_log"/>
+                                <label class=LABEL>
+                                    "Person"
+                                    <select class=SELECT name="person">
+                                        <option value="">"Everyone"</option>
+                                        {options(log.people, person)}
+                                    </select>
+                                </label>
+                                <label class=LABEL>
+                                    "Viewer"
+                                    <select class=SELECT name="viewer">
+                                        <option value="">"Everyone"</option>
+                                        {options(log.viewers, viewer)}
+                                    </select>
+                                </label>
+                                <button type="submit" class="btn">"Filter"</button>
+                                // a file, not a page: `rel=external` keeps the router out of it
+                                <a class="btn ml-auto" href=export download rel="external">"Export CSV"</a>
+                            </form>
+                            {body}
+                        }.into_any()
                     })}
                 </Suspense>
             </div>

@@ -4,7 +4,7 @@
 
 use crate::format::{CURRENCIES, DATE_FORMATS, NUMBER_FORMATS, parse_date};
 use crate::{
-    Change, Company, HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, holidays_opened,
+    Change, Company, HolidayRow, LeaveType, LeaveTypeRow, ListRow, Named, Reveals, holidays_opened,
 };
 use sqlx::PgConnection;
 
@@ -701,5 +701,127 @@ mod tests {
         assert_eq!(s("overflow_as_unpaid", "true"), "Book the rest unpaid");
         assert_eq!(s("date_format", "MM/DD/YYYY"), "11/22/2025");
         assert_eq!(s("name", "Annual"), "Annual");
+    }
+}
+
+/// S20 (#75) for an HR admin (`ViewAccessLog`), None for anyone else: the newest `limit`
+/// reveals of `person`'s values by `viewer` ("" for anyone), and the people and viewers
+/// in the whole log, for its filters. It names what was revealed, never the value.
+pub async fn access_log(
+    c: &mut PgConnection,
+    user: &str,
+    person: &str,
+    viewer: &str,
+    limit: i64,
+) -> sqlx::Result<Option<Reveals>> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let me = actor(c, user).await?;
+    if authorize(&me, Action::ViewAccessLog, &Target::Company).is_err() {
+        return Ok(None);
+    }
+    type Row = (
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "select to_char(v.viewed_at at time zone co.time_zone, 'YYYY-MM-DD'),
+                to_char(v.viewed_at at time zone co.time_zone, 'HH24:MI'),
+                e.first_name || ' ' || e.last_name, v.field, k.name, d.filename,
+                v.viewed_by_name, co.date_format
+         from sensitive_view v
+         join company co on co.id = v.company_id
+         join employee e on e.id = v.employee_id
+         left join document d on v.field like 'document:%' and d.id::text = substr(v.field, 10)
+         left join document_kind k on k.id = d.kind_id
+         where ($1 = '' or v.employee_id::text = $1) and ($2 = '' or v.viewed_by::text = $2)
+         order by v.viewed_at desc, v.id desc
+         limit $3",
+    )
+    .bind(person)
+    .bind(viewer)
+    .bind(limit)
+    .fetch_all(&mut *c)
+    .await?;
+    let people = sqlx::query_as(
+        "select distinct e.id::text, e.first_name || ' ' || e.last_name
+         from sensitive_view v join employee e on e.id = v.employee_id order by 2, 1",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    let viewers = sqlx::query_as(
+        "select id, name from (select distinct on (viewed_by) viewed_by::text as id,
+                                      viewed_by_name as name
+                               from sensitive_view where viewed_by is not null
+                               order by viewed_by, viewed_at desc) x
+         order by name, id",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(day, time, who, field, kind, filename, by, df)| {
+            let what = match (field.as_str(), kind, filename) {
+                ("pay", ..) => "Pay".to_owned(),
+                (_, Some(k), Some(f)) => format!("{k} document ({f})"),
+                (f, ..) if f.starts_with("document:") => "Document".to_owned(),
+                (f, ..) => crate::SENSITIVE
+                    .iter()
+                    .find(|(s, _)| *s == f)
+                    .map_or_else(|| f.replace('_', " "), |(_, l)| (*l).to_owned()),
+            };
+            (
+                format!("{} {time}", crate::format::date(&day, &df)),
+                who,
+                what,
+                by,
+            )
+        })
+        .collect();
+    Ok(Some(Reveals {
+        rows,
+        people,
+        viewers,
+    }))
+}
+
+/// S20's export: a header, then one line per reveal. Every cell is quoted, and one a
+/// spreadsheet would run as a formula gets a leading `'` (names are typed by users).
+pub fn access_csv(rows: &[(String, String, String, String)]) -> String {
+    let cell = |v: &str| {
+        let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+            format!("'{v}")
+        } else {
+            v.to_owned()
+        };
+        format!("\"{}\"", v.replace('"', "\"\""))
+    };
+    let mut out = String::from("When,Person,What,Revealed by\r\n");
+    for (a, b, c, d) in rows {
+        out += &[a, b, c, d].map(|v| cell(v)).join(",");
+        out += "\r\n";
+    }
+    out
+}
+
+#[cfg(test)]
+mod access_csv_tests {
+    #[test]
+    fn cells_are_quoted_and_formulas_defused() {
+        let rows = [(
+            "2026-12-02 09:15".to_owned(),
+            "=HYPERLINK(\"x\")".to_owned(),
+            "Tax ID".to_owned(),
+            "Lee, Jordan".to_owned(),
+        )];
+        assert_eq!(
+            super::access_csv(&rows),
+            "When,Person,What,Revealed by\r\n\"2026-12-02 09:15\",\"'=HYPERLINK(\"\"x\"\")\",\"Tax ID\",\"Lee, Jordan\"\r\n"
+        );
     }
 }

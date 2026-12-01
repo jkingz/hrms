@@ -17,7 +17,7 @@ pub struct Docs {
 }
 
 /// The signed-in (Company, User) from the request's session cookie.
-async fn signed_in(pool: &PgPool, headers: &HeaderMap) -> Option<(String, String)> {
+pub(crate) async fn signed_in(pool: &PgPool, headers: &HeaderMap) -> Option<(String, String)> {
     let cookies = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
     auth::session(pool, cookies).await.ok().flatten()
 }

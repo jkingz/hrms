@@ -51,6 +51,8 @@ pub enum Action {
     ViewSensitiveFieldHistory,
     /// A Rehire's "previously employed" link (ADR 0004)
     ViewRehireLink,
+    /// S20: who revealed which sensitive value of whom
+    ViewAccessLog,
     ManageSettings,
     Import,
     PayrollExport,
@@ -98,8 +100,8 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
         | DownloadOwnData => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
-        | OverrideLeave | EditLeaveDates | ViewRehireLink | ManageSettings | Import
-        | PayrollExport | Invite | Offboard => hr,
+        | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewAccessLog | ManageSettings
+        | Import | PayrollExport | Invite | Offboard => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -182,6 +184,8 @@ mod tests {
         (ViewSensitiveFieldHistory, "YYY .Y. Y."),
         // A Rehire's "previously employed" link: HR admin only
         (ViewRehireLink, "YYY ... .."),
+        // The Access log: HR admin only
+        (ViewAccessLog, "YYY ... .."),
         // Settings, import, export, invites, offboarding: HR admin only
         (ManageSettings, "YYY ... .."),
         (Import, "YYY ... .."),

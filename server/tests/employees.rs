@@ -1187,3 +1187,100 @@ async fn history_hides_what_the_viewer_may_not_see_and_never_returns_pay_or_bank
             .all(|e| e.section == "Job" || e.section == "Personal")
     );
 }
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_access_log_names_each_reveal_newest_first_filters_and_is_hr_only(pool: PgPool) {
+    use app::settings::{access_csv, access_log};
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let typed = form(&[("tax_id", "987-65-7730")]);
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+    let (passport, _) = kinds(&pool).await;
+    documents::add(
+        &mut c,
+        &user,
+        &id,
+        &passport,
+        "",
+        "passport.pdf",
+        "application/pdf",
+        9,
+        "k1",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let empty = access_log(&mut c, &user, "", "", 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(empty.rows.is_empty() && empty.people.is_empty() && empty.viewers.is_empty());
+
+    reveal_pay(&mut c, &user, &id).await.unwrap().unwrap();
+    reveal_sensitive(&mut c, &user, &id, "tax_id")
+        .await
+        .unwrap()
+        .unwrap();
+    let doc = documents::list(&mut c, &user, &id).await.unwrap().unwrap()[0]
+        .id
+        .clone();
+    documents::download(&mut c, &user, &doc)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let log = access_log(&mut c, &user, "", "", 200)
+        .await
+        .unwrap()
+        .unwrap();
+    let what: Vec<(&str, &str, &str)> = log
+        .rows
+        .iter()
+        .map(|(_, who, what, by)| (who.as_str(), what.as_str(), by.as_str()))
+        .collect();
+    assert_eq!(
+        what,
+        [
+            (
+                "Ruth Alvarez",
+                "Passport document (passport.pdf)",
+                "Hana Rao"
+            ),
+            ("Ruth Alvarez", "Tax ID", "Hana Rao"),
+            ("Ruth Alvarez", "Pay", "Hana Rao"),
+        ]
+    );
+    assert_eq!(log.people, [(id.clone(), "Ruth Alvarez".to_owned())]);
+    assert_eq!(log.viewers, [(user.clone(), "Hana Rao".to_owned())]);
+    assert!(
+        !format!("{log:?}").contains("7730"),
+        "names the field, never the value"
+    );
+
+    let other = "00000000-0000-0000-0000-000000000000";
+    let rows = async |c: &mut sqlx::PgConnection, p: &str, v: &str, n: i64| {
+        access_log(c, &user, p, v, n)
+            .await
+            .unwrap()
+            .unwrap()
+            .rows
+            .len()
+    };
+    assert_eq!(rows(&mut c, &id, &user, 200).await, 3);
+    assert_eq!(rows(&mut c, other, "", 200).await, 0);
+    assert_eq!(rows(&mut c, "", other, 200).await, 0);
+    assert_eq!(rows(&mut c, "", "", 2).await, 2);
+    assert_eq!(access_csv(&log.rows).lines().count(), 4);
+
+    let ben = ben(&pool).await;
+    assert!(
+        access_log(&mut c, &ben, "", "", 200)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
