@@ -29,7 +29,7 @@ const CLEAN_UP: JobFn = |c| {
 const LOCK_KEY: i64 = 0x6872_6d73_6a6f_6273; // "hrmsjobs"
 
 /// Runs a round now, then every hour, for as long as the server runs.
-pub fn spawn(pool: PgPool) {
+pub fn spawn(pool: PgPool, files: crate::files::Files) {
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
         every_hour.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -37,6 +37,10 @@ pub fn spawn(pool: PgPool) {
             every_hour.tick().await;
             if let Err(e) = run_round(&pool, JOBS).await {
                 tracing::error!("scheduled jobs: {e}");
+            }
+            // bytes no Document points at, left by a crash mid-upload
+            if let Err(e) = crate::documents::sweep(&pool, &files).await {
+                tracing::error!("sweep stored files: {e}");
             }
         }
     });

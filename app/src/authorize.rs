@@ -37,6 +37,9 @@ pub enum Action {
     RevealSensitive,
     EditSensitive,
     ProposeSensitiveEdit,
+    /// Documents of any kind: see them listed, download a non-sensitive one
+    ViewDocuments,
+    UploadDocument,
     RecordLeave,
     OverrideLeave,
     EditLeaveDates,
@@ -91,12 +94,12 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         ViewDirectory | ViewPersonal | ViewFieldHistory => hr || report || own,
         DecideLeave => hr || report,
         // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
-        RevealPay | RevealSensitive | ViewSensitiveFieldHistory => hr || own,
+        RevealPay | RevealSensitive | ViewSensitiveFieldHistory | ViewDocuments => hr || own,
         ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
         | DownloadOwnData => own,
-        EditJob | EditPersonal | EditPay | EditSensitive | RecordLeave | OverrideLeave
-        | EditLeaveDates | ViewRehireLink | ManageSettings | Import | PayrollExport | Invite
-        | Offboard => hr,
+        EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
+        | OverrideLeave | EditLeaveDates | ViewRehireLink | ManageSettings | Import
+        | PayrollExport | Invite | Offboard => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -164,6 +167,9 @@ mod tests {
         (RevealSensitive, "YYY .Y. Y."),
         (EditSensitive, "YYY ... .."),
         (ProposeSensitiveEdit, ".Y. .Y. Y."),
+        // Documents: all, upload / never / self, read-only
+        (ViewDocuments, "YYY .Y. Y."),
+        (UploadDocument, "YYY ... .."),
         // Leave: all: record, override, edit dates / reports: approve, decline / self: request, cancel
         (RecordLeave, "YYY ... .."),
         (OverrideLeave, "YYY ... .."),

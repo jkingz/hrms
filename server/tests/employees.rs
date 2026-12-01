@@ -1,6 +1,7 @@
 // Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70), Rehires (#78) and
-// adding a pay rate (#71), Bank and ID and Emergency contacts (#72): what one save writes, and what
+// adding a pay rate (#71), Bank and ID and Emergency contacts (#72), Documents (#73): what one save writes, and what
 // it refuses with nothing written.
+use app::documents;
 use app::employees::{
     FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, pay, previously,
     profile, reveal_pay, reveal_sensitive, save, save_contact, save_sensitive, sensitive,
@@ -892,4 +893,203 @@ async fn an_emergency_contact_without_a_name_or_phone_or_already_removed_is_refu
     );
     assert_eq!(edits(&pool).await, v0);
     assert!(contacts(&mut c, &id).await.unwrap().is_empty());
+}
+
+/// Document kinds Passport (sensitive) and Contract (not); returns their ids in that order.
+async fn kinds(pool: &PgPool) -> (String, String) {
+    sqlx::query_as(
+        "with k as (insert into document_kind (company_id, name, sensitive)
+                    select id, n, s from company, (values ('Passport', true), ('Contract', false)) v (n, s)
+                    returning id, sensitive)
+         select (select id::text from k where sensitive), (select id::text from k where not sensitive)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An Employee-role login for another current Employee, Ben, with no reports.
+async fn ben(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "with e as (insert into employee (company_id, first_name, last_name, work_email, start_date)
+                    select id, 'Ben', 'Okafor', 'ben@acme.test', '2025-01-01' from company
+                    returning id, company_id)
+         insert into app_user (company_id, employee_id, email, role)
+         select company_id, id, 'ben@acme.test', 'employee' from e returning id::text",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn an_upload_records_the_document_with_its_history_and_refuses_with_nothing_written(
+    pool: PgPool,
+) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let (passport, contract) = kinds(&pool).await;
+    let up = async |c: &mut sqlx::PgConnection, who: &str, kind: &str, expires: &str, key: &str| {
+        documents::add(
+            c,
+            who,
+            &id,
+            kind,
+            expires,
+            "passport.pdf",
+            "application/pdf",
+            9,
+            key,
+        )
+        .await
+        .unwrap()
+    };
+    let ben = ben(&pool).await;
+    let before = rows(&pool).await;
+    assert_eq!(
+        up(&mut c, &user, &passport, "15 Jan", "k0").await,
+        Err("date")
+    );
+    assert_eq!(up(&mut c, &user, "nope", "", "k0").await, Err("kind"));
+    assert_eq!(up(&mut c, &ben, &contract, "", "k0").await, Err("denied"));
+    assert_eq!(rows(&pool).await, before);
+
+    assert_eq!(
+        up(&mut c, &user, &passport, " 2027-01-15 ", "k1").await,
+        Ok(())
+    );
+    let docs = documents::list(&mut c, &user, &id).await.unwrap().unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(
+        (
+            docs[0].kind.as_str(),
+            docs[0].expires.as_deref(),
+            docs[0].sensitive
+        ),
+        ("Passport", Some("2027-01-15"), true)
+    );
+    assert!(docs[0].uploaded.starts_with("Uploaded by Hana Rao, "));
+    let history: Vec<(String, String)> = sqlx::query_as(
+        "select field, new_value from field_change where entity = 'document' order by id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [
+            ("kind".to_owned(), "Passport".to_owned()),
+            ("filename".to_owned(), "passport.pdf".to_owned()),
+            ("expires_on".to_owned(), "2027-01-15".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_sensitive_download_is_logged_first_and_others_see_nothing(pool: PgPool) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let (passport, contract) = kinds(&pool).await;
+    for (kind, key) in [(&passport, "k1"), (&contract, "k2")] {
+        documents::add(
+            &mut c,
+            &user,
+            &id,
+            kind,
+            "",
+            "scan.pdf",
+            "application/pdf",
+            9,
+            key,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    let docs = documents::list(&mut c, &user, &id).await.unwrap().unwrap();
+    let doc = |sensitive: bool| {
+        docs.iter()
+            .find(|d| d.sensitive == sensitive)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (secret, plain) = (doc(true), doc(false));
+
+    let got = documents::download(&mut c, &user, &plain).await.unwrap();
+    assert_eq!(got.map(|(.., key)| key).as_deref(), Some("k2"));
+    assert!(
+        views(&pool).await.is_empty(),
+        "a plain download isn't a reveal"
+    );
+    let got = documents::download(&mut c, &user, &secret).await.unwrap();
+    assert_eq!(got.map(|(.., key)| key).as_deref(), Some("k1"));
+    assert_eq!(
+        views(&pool).await,
+        [(format!("document:{secret}"), "Hana Rao".to_owned())]
+    );
+
+    // another Employee sees neither the list nor a file, and nothing is logged
+    let ben = ben(&pool).await;
+    assert!(documents::list(&mut c, &ben, &id).await.unwrap().is_none());
+    assert!(
+        documents::download(&mut c, &ben, &secret)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        documents::download(&mut c, &ben, &plain)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        documents::download(&mut c, &user, "00000000-0000-0000-0000-000000000000")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(views(&pool).await.len(), 1);
+
+    // Ben as Ruth's manager: still neither the list nor a file (Managers never see Documents)
+    sqlx::query(
+        "update employee set manager_id = (select employee_id from app_user where id::text = $1)
+         where id::text = $2",
+    )
+    .bind(&ben)
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(documents::list(&mut c, &ben, &id).await.unwrap().is_none());
+    assert!(
+        documents::download(&mut c, &ben, &secret)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Ruth herself sees both, and her own sensitive download is a logged reveal
+    let ruth: String = sqlx::query_scalar(
+        "insert into app_user (company_id, employee_id, email, role)
+         select company_id, id, work_email, 'employee' from employee where id::text = $1
+         returning id::text",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let own = documents::list(&mut c, &ruth, &id).await.unwrap().unwrap();
+    assert_eq!(own.len(), 2);
+    assert!(
+        documents::download(&mut c, &ruth, &secret)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(views(&pool).await.len(), 2);
+    assert_eq!(views(&pool).await[1].1, "Ruth Alvarez");
 }
