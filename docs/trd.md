@@ -79,7 +79,7 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
 - Revealed values live only in the client's state for that page and are dropped when the user leaves the page.
 - Document downloads go through the app (authorised, logged, `Content-Disposition: attachment`), never through public or long-lived storage links.
 - **Never** write sensitive values to application logs, traces, error reports or URLs.
-- **At rest:** v1 stores them as plain text under RLS, with disk encryption from the hosting provider. Before the first paying client, values in `employee_sensitive` **must** also be encrypted by the app (AES-256-GCM with a per-company key wrapped by a key-management service). The same applies to sensitive old and new values in `field_change`. This is flagged as a `shortcut:` in the migration.
+- **At rest:** v1 stores them as plain text under RLS, with disk encryption from the hosting provider. Before the first paying client, values in `employee_sensitive` **must** also be encrypted by the app (AES-256-GCM with a per-company key wrapped by a key-management service). `field_change` never holds pay amounts or Bank and ID values: those rows record only that the field changed (the amount stays in `pay_rate`), so a reader of history can't leak them. This is flagged as a `shortcut:` in the migration.
 
 ## 5. Audit trail (field history and access log) and edit conflicts
 

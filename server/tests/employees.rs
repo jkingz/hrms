@@ -3,8 +3,9 @@
 // it refuses with nothing written.
 use app::documents;
 use app::employees::{
-    FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, pay, previously,
-    profile, reveal_pay, reveal_sensitive, save, save_contact, save_sensitive, sensitive,
+    FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, history_of, pay,
+    previously, profile, reveal_pay, reveal_sensitive, save, save_contact, save_sensitive,
+    sensitive,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -67,7 +68,7 @@ async fn an_add_writes_the_employee_their_pay_and_a_history_row_per_value(pool: 
         (name.as_str(), pay.as_str(), from.as_str()),
         ("Ruth", "3900.00", "2026-01-05")
     );
-    let history: Vec<(String, String, String)> = sqlx::query_as(
+    let history: Vec<(String, Option<String>, String)> = sqlx::query_as(
         "select entity || '.' || field, new_value, changed_by_name from field_change
          where employee_id::text = $1 order by id",
     )
@@ -590,16 +591,23 @@ async fn the_rate_in_force_is_the_latest_started_by_today(pool: PgPool) {
     assert_eq!(notes(rates), ["Starts", "In", "Earlier"]);
 
     // each rate wrote its amount, frequency and date to Field history
-    let logged: Vec<(String, String)> = sqlx::query_as(
+    let logged: Vec<(String, Option<String>)> = sqlx::query_as(
         "select field, new_value from field_change where entity = 'pay_rate' order by id",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
     assert_eq!(logged.len(), 9);
-    assert_eq!(logged[0], ("amount".to_owned(), "4000".to_owned()));
-    assert_eq!(logged[1], ("frequency".to_owned(), "yearly".to_owned()));
-    assert_eq!(logged[2], ("effective_date".to_owned(), later));
+    assert_eq!(
+        logged[0],
+        ("amount".to_owned(), None),
+        "the amount is never written to history"
+    );
+    assert_eq!(
+        logged[1],
+        ("frequency".to_owned(), Some("yearly".to_owned()))
+    );
+    assert_eq!(logged[2], ("effective_date".to_owned(), Some(later)));
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -668,12 +676,7 @@ async fn bank_and_id_saves_what_was_typed_keeps_blanks_and_masks_all_but_a_long_
     );
     let (v1, rows) = edits(&pool).await;
     assert_eq!(rows.len(), 4, "{rows:?}");
-    assert!(rows.contains(&(
-        "bank_name".to_owned(),
-        None,
-        Some("Harbour Bank".to_owned()),
-        false
-    )));
+    assert!(rows.contains(&("bank_name".to_owned(), None, None, false)));
 
     // a blank keeps the stored value; only what changed is written
     let typed = form(&[("bank_account_number", ""), ("tax_id", "123-45-6789")]);
@@ -683,15 +686,7 @@ async fn bank_and_id_saves_what_was_typed_keeps_blanks_and_masks_all_but_a_long_
         .unwrap();
     let (v2, rows) = edits(&pool).await;
     assert_eq!(v2, v1 + 1);
-    assert_eq!(
-        rows[4..],
-        [(
-            "tax_id".to_owned(),
-            Some("7730".to_owned()),
-            Some("123-45-6789".to_owned()),
-            false
-        )]
-    );
+    assert_eq!(rows[4..], [("tax_id".to_owned(), None, None, false)]);
     assert_eq!(
         sensitive(&mut c, &id).await.unwrap()[5].1.as_deref(),
         Some("•••• 6789")
@@ -1092,4 +1087,103 @@ async fn a_sensitive_download_is_logged_first_and_others_see_nothing(pool: PgPoo
     );
     assert_eq!(views(&pool).await.len(), 2);
     assert_eq!(views(&pool).await[1].1, "Ruth Alvarez");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn history_hides_what_the_viewer_may_not_see_and_never_returns_pay_or_bank_values(
+    pool: PgPool,
+) {
+    let user = hr(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let id = add(&mut c, &user, ruth()).await.unwrap().unwrap();
+    let typed = form(&[("bank_account_number", "12344412"), ("tax_id", "7730")]);
+    save_sensitive(&mut c, &user, &id, &typed)
+        .await
+        .unwrap()
+        .unwrap();
+    let (passport, contract) = kinds(&pool).await;
+    for (kind, name, key) in [
+        (&passport, "passport.pdf", "k1"),
+        (&contract, "deal.pdf", "k2"),
+    ] {
+        documents::add(
+            &mut c,
+            &user,
+            &id,
+            kind,
+            "",
+            name,
+            "application/pdf",
+            9,
+            key,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    let sections = |h: &app::History| -> Vec<String> {
+        let mut v: Vec<String> = h.events.iter().map(|e| e.section.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+
+    // the writer itself keeps them out of `field_change` (TRD §4), whoever reads it later
+    let stored: i64 = sqlx::query_scalar(
+        "select count(*) from field_change
+         where (entity = 'employee_sensitive' or (entity = 'pay_rate' and field = 'amount'))
+           and (old_value is not null or new_value is not null)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, 0);
+
+    let full = history_of(&mut c, &id, true, true, true).await.unwrap();
+    assert_eq!(full.created.len(), 10, "created date in the Company format");
+    assert_eq!(
+        sections(&full),
+        ["Bank and ID", "Documents", "Job", "Pay", "Personal"]
+    );
+    assert_eq!(full.events[0].section, "Documents", "newest first");
+    let shown = format!("{full:?}");
+    for secret in ["3,900", "3900", "12344412", "7730"] {
+        assert!(!shown.contains(secret), "{secret} reached the history");
+    }
+    let amount = full
+        .events
+        .iter()
+        .find(|e| e.field == "Pay amount")
+        .unwrap();
+    assert!(amount.masked && amount.old.is_none() && amount.new.is_none());
+    let start = full
+        .events
+        .iter()
+        .find(|e| e.field == "Start date")
+        .unwrap();
+    assert_eq!(start.new.as_deref(), Some("2026-01-05"));
+    assert_eq!(start.by, "Hana Rao");
+
+    // no sensitive right: no Pay or Bank and ID rows, and no Document of a sensitive kind
+    let plain = history_of(&mut c, &id, false, true, false).await.unwrap();
+    let docs: Vec<_> = plain
+        .events
+        .iter()
+        .filter(|e| e.section == "Documents")
+        .collect();
+    assert!(
+        plain
+            .events
+            .iter()
+            .all(|e| ["Documents", "Job", "Personal"].contains(&e.section.as_str()))
+    );
+    assert!(docs.iter().any(|e| e.new.as_deref() == Some("deal.pdf")));
+    assert!(!format!("{plain:?}").contains("passport"));
+    // no Documents right
+    let none = history_of(&mut c, &id, false, false, false).await.unwrap();
+    assert!(
+        none.events
+            .iter()
+            .all(|e| e.section == "Job" || e.section == "Personal")
+    );
 }
