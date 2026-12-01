@@ -2655,7 +2655,7 @@ fn AccessLogStep() -> impl IntoView {
                                         <li class=ROW>
                                             <span class="text-sm text-ink-3">{when}</span>
                                             <div class="min-w-0">
-                                                <p class="font-semibold text-ink">{format!("{who}: {what}")}</p>
+                                                <p class="font-semibold text-ink">{if who.is_empty() { what } else { format!("{who}: {what}") }}</p>
                                                 <p class="text-sm text-ink-2">{format!("Revealed by {by}")}</p>
                                             </div>
                                         </li>

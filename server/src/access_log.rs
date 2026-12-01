@@ -21,7 +21,7 @@ pub async fn export(
     };
     let get = |k: &str| q.get(k).map_or("", String::as_str);
     let log = in_company(&pool, &company, async |c| {
-        settings::access_log(c, &user, get("person"), get("viewer"), i64::MAX).await
+        settings::export_access_log(c, &user, get("person"), get("viewer")).await
     })
     .await;
     match log {

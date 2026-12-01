@@ -732,11 +732,11 @@ pub async fn access_log(
     let rows: Vec<Row> = sqlx::query_as(
         "select to_char(v.viewed_at at time zone co.time_zone, 'YYYY-MM-DD'),
                 to_char(v.viewed_at at time zone co.time_zone, 'HH24:MI'),
-                e.first_name || ' ' || e.last_name, v.field, k.name, d.filename,
+                coalesce(e.first_name || ' ' || e.last_name, ''), v.field, k.name, d.filename,
                 v.viewed_by_name, co.date_format
          from sensitive_view v
          join company co on co.id = v.company_id
-         join employee e on e.id = v.employee_id
+         left join employee e on e.id = v.employee_id
          left join document d on v.field like 'document:%' and d.id::text = substr(v.field, 10)
          left join document_kind k on k.id = d.kind_id
          where ($1 = '' or v.employee_id::text = $1) and ($2 = '' or v.viewed_by::text = $2)
@@ -768,6 +768,7 @@ pub async fn access_log(
         .map(|(day, time, who, field, kind, filename, by, df)| {
             let what = match (field.as_str(), kind, filename) {
                 ("pay", ..) => "Pay".to_owned(),
+                ("access_log_export", ..) => "Access log export".to_owned(),
                 (_, Some(k), Some(f)) => format!("{k} document ({f})"),
                 (f, ..) if f.starts_with("document:") => "Document".to_owned(),
                 (f, ..) => crate::SENSITIVE
@@ -788,6 +789,33 @@ pub async fn access_log(
         people,
         viewers,
     }))
+}
+
+/// S20's CSV export: every matching reveal, logged as a view first (no log row, no file).
+pub async fn export_access_log(
+    c: &mut PgConnection,
+    user: &str,
+    person: &str,
+    viewer: &str,
+) -> sqlx::Result<Option<Reveals>> {
+    let Some(log) = access_log(c, user, person, viewer, i64::MAX).await? else {
+        return Ok(None);
+    };
+    let logged = sqlx::query(
+        "insert into sensitive_view (company_id, field, viewed_by, viewed_by_name)
+         select u.company_id, 'access_log_export', u.id,
+                coalesce(e.first_name || ' ' || e.last_name, u.email::text)
+         from app_user u left join employee e on e.id = u.employee_id
+         where u.id = $1::uuid",
+    )
+    .bind(user)
+    .execute(c)
+    .await?
+    .rows_affected();
+    if logged != 1 {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    Ok(Some(log))
 }
 
 /// S20's export: a header, then one line per reveal. Every cell is quoted, and one a

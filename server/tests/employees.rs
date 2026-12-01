@@ -1276,7 +1276,40 @@ async fn the_access_log_names_each_reveal_newest_first_filters_and_is_hr_only(po
     assert_eq!(rows(&mut c, "", "", 2).await, 2);
     assert_eq!(access_csv(&log.rows).lines().count(), 4);
 
+    // an export is itself a row with no person: listed, but never under a person's filter
+    use app::settings::export_access_log;
     let ben = ben(&pool).await;
+    assert!(
+        export_access_log(&mut c, &ben, "", "")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        rows(&mut c, "", "", 200).await,
+        3,
+        "a refused export logs nothing"
+    );
+    let exported = export_access_log(&mut c, &user, "", "")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(exported.rows.len(), 3);
+    let log = access_log(&mut c, &user, "", "", 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            log.rows[0].1.as_str(),
+            log.rows[0].2.as_str(),
+            log.rows[0].3.as_str()
+        ),
+        ("", "Access log export", "Hana Rao")
+    );
+    assert_eq!(log.people.len(), 1);
+    assert_eq!(rows(&mut c, &id, "", 200).await, 3);
+
     assert!(
         access_log(&mut c, &ben, "", "", 200)
             .await

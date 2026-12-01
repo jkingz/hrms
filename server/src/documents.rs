@@ -201,7 +201,11 @@ pub async fn download(d: Docs, Path(doc): Path<String>, headers: HeaderMap) -> R
 mod tests {
     use super::*;
     use crate::db::tests::app_pool;
-    use axum::{body::Body, extract::FromRequest, http::Request};
+    use axum::{
+        body::Body,
+        extract::{FromRequest, Query},
+        http::Request,
+    };
 
     const PDF: &[u8] = b"%PDF-1.7\n%%EOF\n";
 
@@ -366,6 +370,37 @@ mod tests {
             .fetch_one(owner)
             .await
             .unwrap()
+    }
+
+    // S20's export route lives in access_log.rs; tested here to share this module's World
+    #[sqlx::test(migrations = "../migrations")]
+    async fn only_hr_exports_the_access_log_and_each_export_is_logged(owner: PgPool) {
+        let w = world(owner).await;
+        let export = async |who: &HeaderMap| {
+            crate::access_log::export(w.docs.pool.clone(), Query(Default::default()), who.clone())
+                .await
+        };
+        for who in [&w.mia, &w.ruth, &w.ben, &HeaderMap::new()] {
+            assert_eq!(export(who).await.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(views(&w.owner).await, 0, "a refused export logs nothing");
+
+        let res = export(&w.hr).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"access-log.csv\""
+        );
+        assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+        let logged: (Option<String>, String, String) =
+            sqlx::query_as("select employee_id::text, field, viewed_by_name from sensitive_view")
+                .fetch_one(&w.owner)
+                .await
+                .unwrap();
+        assert_eq!(
+            logged,
+            (None, "access_log_export".into(), "Jordan Lee".into())
+        );
     }
 
     #[sqlx::test(migrations = "../migrations")]
