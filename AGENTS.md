@@ -36,7 +36,7 @@ Coding mode: Ponytail (full), the smallest complete change; known limits get a `
 
 ```markdown
 > [!NOTE]
-> <img src="https://github.com/<login>.png?size=20" width="20" height="20" align="absmiddle" alt=""> Written by Claude Code for the PR Author: [<login>](https://github.com/<login>). Verify independently.
+> Written by Claude Code for the PR Author: <img src="https://github.com/<login>.png?size=20" width="20" height="20" align="absmiddle" alt=""> [<login>](https://github.com/<login>). Verify independently.
 ```
 
 For another tool, change the tool name.
