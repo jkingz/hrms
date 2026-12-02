@@ -8,6 +8,7 @@ use crate::authorize::{Action, Target, actor, authorize};
 use crate::employees::{self, Change, LIMIT, NewEmployee};
 use crate::format::{date, parse_amount, parse_date};
 use crate::import_page::{JobView, Problem};
+use crate::inbox::RowToFix;
 use crate::{EMPLOYMENT, FREQUENCY};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -632,6 +633,80 @@ pub async fn view(c: &mut PgConnection, user: &str, job: &str) -> sqlx::Result<O
     }))
 }
 
+const RACE: &str = "Couldn't import this row. Try again";
+
+/// Takes the locks and marks the changes that follow as source `import`. `employees::add` takes
+/// the same Company lock, so no other add slips in under the limit.
+async fn lock_for_adding(c: &mut PgConnection) -> sqlx::Result<()> {
+    sqlx::query("select from company for update")
+        .execute(&mut *c)
+        .await?;
+    sqlx::query("select set_config('app.change_source', 'import', true)")
+        .execute(c)
+        .await
+        .map(|_| ())
+}
+
+/// Adds one checked row as an Employee, with its pay. None when it no longer passes, which only a
+/// race we missed can cause, since the row was checked under the same lock.
+async fn add_row(
+    c: &mut PgConnection,
+    user: &str,
+    r: &Row,
+    ctx: &Ctx,
+) -> sqlx::Result<Option<String>> {
+    let get = |k: &str| r.get(k).cloned().unwrap_or_default();
+    let start = day(&get("start_date"), ctx).expect("checked");
+    let department = ctx
+        .departments
+        .iter()
+        .find(|d| d.1.to_lowercase() == get("department").to_lowercase())
+        .map_or(String::new(), |d| d.0.clone());
+    let new = NewEmployee {
+        first_name: get("first_name"),
+        last_name: get("last_name"),
+        work_email: get("work_email"),
+        job_title: get("job_title"),
+        department_id: department,
+        manager_id: String::new(),
+        start_date: date(&start, &ctx.date_format),
+        employment_type: pick(&get("employment_type"), &EMPLOYMENT)
+            .unwrap_or("")
+            .to_owned(),
+        pay: String::new(),
+        pay_from: String::new(),
+    };
+    let Ok(id) = employees::add(c, user, new).await? else {
+        return Ok(None);
+    };
+    if let Some(amount) = parse_amount(&get("pay"), &ctx.currency, &ctx.number_format) {
+        let from = day(&get("pay_from"), ctx).unwrap_or(start);
+        let frequency = pick(&get("pay_frequency"), &FREQUENCY).unwrap_or("monthly");
+        if let Some(h) = employees::insert_rate(c, user, &id, amount, frequency, from).await? {
+            employees::history(c, user, &id, h).await?;
+        }
+    }
+    Ok(Some(id))
+}
+
+/// Links an added Employee to their manager, with its Field history.
+async fn set_manager(c: &mut PgConnection, user: &str, id: &str, boss: String) -> sqlx::Result<()> {
+    sqlx::query("update employee set manager_id = $2::uuid where id::text = $1")
+        .bind(id)
+        .bind(&boss)
+        .execute(&mut *c)
+        .await?;
+    let change: Change = (
+        "employee",
+        id.to_owned(),
+        "manager_id",
+        None,
+        Some(boss),
+        false,
+    );
+    employees::history(c, user, id, vec![change]).await
+}
+
 /// Imports a job's valid rows as Employees, all in the caller's transaction with Field history
 /// rows of source `import`, then links managers once every row is in. Error rows keep their
 /// messages. Returns how many Employees were added, or `Err`: `denied` or `gone` (no such job,
@@ -656,13 +731,7 @@ pub async fn run(
     let Some(found) = load(c, job).await? else {
         return Ok(Err("gone"));
     };
-    // employees::add takes the same lock, so no other add slips in under the limit
-    sqlx::query("select from company for update")
-        .execute(&mut *c)
-        .await?;
-    sqlx::query("select set_config('app.change_source', 'import', true)")
-        .execute(&mut *c)
-        .await?;
+    lock_for_adding(c).await?;
     let ctx = ctx(c).await?;
     let rows = found.by_field();
     let errors = check(&rows, &ctx);
@@ -676,45 +745,10 @@ pub async fn run(
         if !errors[i].is_empty() {
             continue;
         }
-        let start = day(&get(r, "start_date"), &ctx).expect("checked");
-        let department = ctx
-            .departments
-            .iter()
-            .find(|d| d.1.to_lowercase() == get(r, "department").to_lowercase())
-            .map_or(String::new(), |d| d.0.clone());
-        let new = NewEmployee {
-            first_name: get(r, "first_name"),
-            last_name: get(r, "last_name"),
-            work_email: get(r, "work_email"),
-            job_title: get(r, "job_title"),
-            department_id: department,
-            manager_id: String::new(),
-            start_date: date(&start, &ctx.date_format),
-            employment_type: pick(&get(r, "employment_type"), &EMPLOYMENT)
-                .unwrap_or("")
-                .to_owned(),
-            pay: String::new(),
-            pay_from: String::new(),
+        let Some(id) = add_row(c, user, r, &ctx).await? else {
+            bad.push((found.rows[i].0, String::new(), RACE.into()));
+            continue;
         };
-        let id = match employees::add(c, user, new).await? {
-            Ok(id) => id,
-            Err(_) => {
-                // checked above under the same lock, so only a race we missed gets here
-                bad.push((
-                    found.rows[i].0,
-                    String::new(),
-                    "Couldn't import this row. Try again".into(),
-                ));
-                continue;
-            }
-        };
-        if let Some(amount) = parse_amount(&get(r, "pay"), &ctx.currency, &ctx.number_format) {
-            let from = day(&get(r, "pay_from"), &ctx).unwrap_or(start);
-            let frequency = pick(&get(r, "pay_frequency"), &FREQUENCY).unwrap_or("monthly");
-            if let Some(h) = employees::insert_rate(c, user, &id, amount, frequency, from).await? {
-                employees::history(c, user, &id, h).await?;
-            }
-        }
         ids.insert(get(r, "work_email").to_lowercase(), id);
         added.push(i);
     }
@@ -730,20 +764,7 @@ pub async fn run(
             .expect("checked")
             .clone();
         let id = ids[&get(&rows[i], "work_email").to_lowercase()].clone();
-        sqlx::query("update employee set manager_id = $2::uuid where id::text = $1")
-            .bind(&id)
-            .bind(&boss)
-            .execute(&mut *c)
-            .await?;
-        let change: Change = (
-            "employee",
-            id.clone(),
-            "manager_id",
-            None,
-            Some(boss),
-            false,
-        );
-        employees::history(c, user, &id, vec![change]).await?;
+        set_manager(c, user, &id, boss).await?;
     }
     let numbers: Vec<i32> = added.iter().map(|&i| found.rows[i].0).collect();
     let emp_ids: Vec<&str> = added
@@ -776,6 +797,157 @@ pub async fn run(
         .execute(c)
         .await?;
     Ok(Ok(added.len()))
+}
+
+/// Each row's matched fields (key or "", one per column of the file) and its cells.
+const MATCHED_CELLS: &str = "array(select coalesce(h->>'field', '')
+        from jsonb_array_elements(j.header_matching) with ordinality t (h, o) order by o),
+    array(select jsonb_array_elements_text(r.data))";
+
+/// The HR inbox's import rows (#98): every row of a finished import that didn't become an
+/// Employee, oldest import first, in one query. None for anyone who may not import.
+pub async fn to_fix(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Vec<RowToFix>>> {
+    if !allowed(c, user).await? {
+        return Ok(None);
+    }
+    type R = (
+        String,
+        String,
+        i32,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    );
+    let rows: Vec<R> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select j.id::text, j.filename, r.row_number, {MATCHED_CELLS},
+                array(select e->>'field' from jsonb_array_elements(r.errors) e),
+                array(select e->>'message' from jsonb_array_elements(r.errors) e)
+         from import_row r join import_job j on j.id = r.job_id
+         where j.status = 'imported' and r.employee_id is null and r.errors <> '[]'
+         order by j.created_at, j.id, r.row_number"
+    )))
+    .fetch_all(c)
+    .await?;
+    Ok(Some(
+        rows.into_iter()
+            .map(|(job, filename, row, matched, cells, fs, ms)| {
+                let mut fields: Vec<(String, String, String, String)> = FIELDS
+                    .iter()
+                    .filter_map(|f| {
+                        let i = matched.iter().position(|m| m == f.0)?;
+                        let v = cells.get(i).map_or("", |v| v.trim()).to_owned();
+                        Some((f.0.to_owned(), f.1.to_owned(), v, String::new()))
+                    })
+                    .collect();
+                let mut other = vec![];
+                for (f, m) in fs.into_iter().zip(ms) {
+                    match fields.iter_mut().find(|x| x.0 == f) {
+                        Some(x) if x.3.is_empty() => x.3 = m,
+                        Some(x) => x.3 = format!("{}. {m}", x.3),
+                        None => other.push(m),
+                    }
+                }
+                // pay is Reveal (logged) (TRD §4): only a wrong one is shown, to be fixed
+                if let Some(p) = fields.iter_mut().find(|f| f.0 == "pay" && f.3.is_empty()) {
+                    p.2.clear();
+                }
+                let value = |k: &str| {
+                    fields
+                        .iter()
+                        .find(|f| f.0 == k)
+                        .map_or("", |f| f.2.as_str())
+                };
+                let who = format!("{} {}", value("first_name"), value("last_name"))
+                    .trim()
+                    .to_owned();
+                RowToFix {
+                    job,
+                    filename,
+                    row,
+                    who,
+                    fields,
+                    other,
+                }
+            })
+            .collect(),
+    ))
+}
+
+/// Saves HR's corrections to one inbox row and checks it again, in the caller's transaction.
+/// Valid, it becomes an Employee with Field history of source `import` and leaves the inbox:
+/// `Ok(Some(id))`. Still invalid, the corrections and the new problems are kept: `Ok(None)`.
+/// Only the file's matched columns take a value. `Err`: `denied`, or `gone` (no such row in a
+/// finished import, or it was fixed already).
+pub async fn fix(
+    c: &mut PgConnection,
+    user: &str,
+    job: &str,
+    row: i32,
+    values: &HashMap<String, String>,
+) -> sqlx::Result<Result<Option<String>, &'static str>> {
+    if !allowed(c, user).await? {
+        return Ok(Err("denied"));
+    }
+    // the lock makes a second submit wait, then find the row fixed
+    let found: Option<(Vec<String>, Vec<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select {MATCHED_CELLS}
+         from import_row r join import_job j on j.id = r.job_id
+         where r.job_id::text = $1 and r.row_number = $2
+           and j.status = 'imported' and r.employee_id is null and r.errors <> '[]'
+         for update of r"
+    )))
+    .bind(job)
+    .bind(row)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((matched, mut cells)) = found else {
+        return Ok(Err("gone"));
+    };
+    let mut r = Row::new();
+    for (f, cell) in matched.iter().zip(cells.iter_mut()) {
+        let Some(key) = FIELDS.iter().find(|x| x.0 == f).map(|x| x.0) else {
+            continue;
+        };
+        // pay is shown blank (TRD §4), so blank means "keep what the file had"
+        if let Some(v) = values
+            .get(key)
+            .filter(|v| key != "pay" || !v.trim().is_empty())
+        {
+            v.clone_into(cell);
+        }
+        r.insert(key, cell.trim().to_owned());
+    }
+    lock_for_adding(c).await?;
+    let ctx = ctx(c).await?;
+    let mut errors: Vec<(&str, String)> = check(std::slice::from_ref(&r), &ctx).remove(0);
+    let mut id = None;
+    if errors.is_empty() {
+        id = add_row(c, user, &r, &ctx).await?;
+        match (&id, r.get("manager").map(|m| m.to_lowercase())) {
+            (None, _) => errors.push(("", RACE.into())),
+            (Some(id), Some(m)) if !m.is_empty() => {
+                let boss = ctx.emails.get(&m).expect("checked").clone();
+                set_manager(c, user, id, boss).await?;
+            }
+            _ => {}
+        }
+    }
+    sqlx::query(
+        "update import_row set data = to_jsonb($3::text[]), employee_id = $4::uuid,
+            errors = coalesce((select jsonb_agg(jsonb_build_object('field', f, 'message', m))
+                               from unnest($5::text[], $6::text[]) t (f, m)), '[]')
+         where job_id::text = $1 and row_number = $2",
+    )
+    .bind(job)
+    .bind(row)
+    .bind(&cells)
+    .bind(&id)
+    .bind(errors.iter().map(|e| e.0).collect::<Vec<_>>())
+    .bind(errors.iter().map(|e| e.1.as_str()).collect::<Vec<_>>())
+    .execute(c)
+    .await?;
+    Ok(Ok(id))
 }
 
 #[cfg(test)]

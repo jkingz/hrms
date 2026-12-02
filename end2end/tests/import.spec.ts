@@ -46,4 +46,30 @@ test("S5 imports the valid rows of a CSV and lists the rest", async ({ page }, i
   await noAxeViolations(page);
   await page.getByRole("link", { name: "Open People" }).click();
   await expect(page.getByText("Ruth Alvarez")).toBeVisible();
+
+  // #98: the bad row waits in the HR inbox, fixed inline; a still-wrong save keeps it there
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Inbox");
+  await expect(page.getByText("1 row to fix from imports")).toBeVisible();
+  const row = page.getByRole("region", { name: "Row 4 · Bad Row" });
+  await expect(row.getByText("Not an email address")).toBeVisible();
+  await noAxeViolations(page);
+  // the setup checklist stays one click away
+  await page.getByRole("link", { name: /Setup checklist/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up Brightwell ${id}`);
+  await page.goBack();
+  await expect(row.getByLabel("Work email")).toBeVisible();
+  await row.getByLabel("Work email").fill("still wrong");
+  await row.getByRole("button", { name: "Save and add" }).click();
+  await expect(page.getByRole("status")).toContainText("still has problems");
+  await expect(row.getByLabel("Work email")).toHaveValue("still wrong");
+  await row.getByLabel("Work email").fill(`bad-${id}@e2e.test`);
+  await row.getByRole("button", { name: "Save and add" }).click();
+  await expect(page.getByRole("status")).toContainText("Bad Row is added.");
+  await noAxeViolations(page);
+  await page.getByRole("link", { name: "Open profile" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bad Row");
+  // nothing left to fix, so home is the setup checklist again
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Set up Brightwell ${id}`);
 });

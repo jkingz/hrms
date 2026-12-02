@@ -10,14 +10,21 @@ pub type JobFn =
 // shortcut: Offboarding, Purge and the rest arrive with their milestones.
 const JOBS: &[(&str, JobFn)] = &[("clean-up", CLEAN_UP)];
 
-/// Clean-up (TRD §10): deletes this Company's expired sessions. Repeating it finds nothing new.
-// shortcut: expired invites and unfinished import jobs join this once those tables are used (M4).
+/// Clean-up (TRD §10): deletes this Company's expired sessions, and its imports left unfinished
+/// for 30 days (their rows go with them). Repeating it finds nothing new.
+// shortcut: expired invites join this once that table is used (M4).
 const CLEAN_UP: JobFn = |c| {
     Box::pin(async move {
         sqlx::query(
             "delete from session s using app_user u
              where u.id = s.user_id and s.expires_at <= now()
                and u.company_id = current_setting('app.company_id')::uuid",
+        )
+        .execute(&mut *c)
+        .await?;
+        sqlx::query(
+            "delete from import_job where status <> 'imported' and created_at < now() - interval '30 days'
+               and company_id = current_setting('app.company_id')::uuid",
         )
         .execute(c)
         .await
@@ -208,5 +215,27 @@ mod tests {
             assert!(run_round(&pool, JOBS).await.unwrap());
             assert_eq!(left().await, [vec![2u8]]);
         }
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn clean_up_deletes_imports_left_unfinished_for_30_days(owner: PgPool) {
+        seed(&owner).await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "insert into import_job (company_id, filename, status, created_at) values
+                ('{A}', 'old draft', 'previewed', now() - interval '31 days'),
+                ('{B}', 'old draft', 'mapping', now() - interval '31 days'),
+                ('{A}', 'new draft', 'mapping', now() - interval '29 days'),
+                ('{A}', 'old import', 'imported', now() - interval '31 days')"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        assert!(run_round(&pool, JOBS).await.unwrap());
+        let left: Vec<String> = sqlx::query_scalar("select filename from import_job order by 1")
+            .fetch_all(&owner)
+            .await
+            .unwrap();
+        assert_eq!(left, ["new draft", "old import"]);
     }
 }
