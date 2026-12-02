@@ -63,6 +63,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
                     // shortcut: Leave and Payroll show the 404 until their screens are built (M2+).
                     <Route path=StaticSegment("people") view=PeoplePage/>
+                    <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
@@ -996,22 +997,23 @@ pub async fn save_profile(
     }
 }
 
-/// S8 People directory (#68): everyone in the Company, for an HR admin (`ViewDirectory` of
-/// the whole Company; a Manager's own team is #77).
+/// S8 People directory (#68): everyone in the Company for an HR admin (`ViewDirectory` of the
+/// whole Company), otherwise only the signed-in Manager's Direct reports (#77); empty for
+/// anyone with none.
 #[server]
 pub async fn people() -> Result<Vec<Person>, ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
-        match authorize(&me, Action::ViewDirectory, &Target::Company) {
-            Ok(()) => employees::directory(c).await.map(Some),
-            Err(_) => Ok(None),
-        }
+        let hr = authorize(&me, Action::ViewDirectory, &Target::Company).is_ok();
+        employees::directory(c, hr, &me.employee_id.to_string())
+            .await
+            .map(Some)
     })
     .await
     .map_err(|e| internal("people", e))?;
     r.flatten()
-        .ok_or_else(|| ServerFnError::new("Only HR admins can see everyone in the company."))
+        .ok_or_else(|| ServerFnError::new("Sign in to see your people."))
 }
 
 /// One row of S19's Departments or Document kinds as the form sends it: an empty `id` is a new
@@ -2763,14 +2765,16 @@ fn PeoplePage() -> impl IntoView {
         <Title text="People — HRMS"/>
         <Suspense fallback=loading>
             {move || Suspend::new(async move {
+                let me = me.await;
+                let hr = matches!(me, Ok(Some((_, true, _))));
                 let page = match list.await {
-                    Ok(rows) => view! { <Directory rows/> }.into_any(),
+                    Ok(rows) => view! { <Directory rows hr/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                         view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
                     }
                 };
-                signed_in_page(me.await, page)
+                signed_in_page(me, page)
             })}
         </Suspense>
     }
@@ -2778,7 +2782,7 @@ fn PeoplePage() -> impl IntoView {
 
 /// S8's table, filtered in the browser: the page has everyone already (at most 200 current).
 #[component]
-fn Directory(rows: Vec<Person>) -> impl IntoView {
+fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
     let status = RwSignal::new("");
     let query = RwSignal::new(String::new());
     let count = |s: &str| {
@@ -2829,10 +2833,10 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
     };
     view! {
         <div class="flex flex-wrap items-center gap-3">
-            <h1 class="text-xl font-semibold text-ink">"People"</h1>
+            <h1 class="text-xl font-semibold text-ink">{if hr { "People" } else { "My team" }}</h1>
             <span class="text-lg text-ink-3 tabular-nums">{current}</span>
             // shortcut: no Import button until CSV import (S5) is built
-            <a class="btn pri ml-auto" href="/people/new">"Add employee"</a>
+            {hr.then(|| view! { <a class="btn pri ml-auto" href="/people/new">"Add employee"</a> })}
         </div>
         <div class="rounded-lg border border-line bg-surface">
             <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -2875,8 +2879,8 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
                     let (_, _, title) = STATUSES.into_iter().find(|(k, ..)| *k == s).unwrap_or(STATUSES[0]);
                     return empty(
                         title.to_owned(),
-                        "Add people one by one. Each person gets a record with history from day one.",
-                        view! { <a class="btn pri" href="/people/new">"Add employee"</a> }.into_any(),
+                        if hr { "Add people one by one. Each person gets a record with history from day one." } else { "People who report to you appear here." },
+                        if hr { view! { <a class="btn pri" href="/people/new">"Add employee"</a> }.into_any() } else { ().into_any() },
                     ).into_any();
                 }
                 let n = list.len();
@@ -2920,7 +2924,7 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
                     </div>
                     <div class="flex justify-between gap-4 border-t border-line px-4 py-3 text-sm text-ink-3">
                         <span>{format!("Showing {n} of {of}")}</span>
-                        <span>"Incomplete first, then by name"</span>
+                        <span>{if hr { "Incomplete first, then by name" } else { "By name" }}</span>
                     </div>
                 }.into_any()
             }}

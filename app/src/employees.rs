@@ -1218,12 +1218,18 @@ pub async fn recent(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>>
 
 /// S8: every Employee in the Company with their Employment status, read from their dates
 /// in the Company's time zone (TRD §9), in one query (§13), incomplete first then by name.
-pub async fn directory(c: &mut PgConnection) -> sqlx::Result<Vec<crate::Person>> {
+/// Not `hr`: only the Direct reports of `manager` (the same relation `authorize` reads), and
+/// never "incomplete", since what is missing would name Pay and Bank & ID.
+pub async fn directory(
+    c: &mut PgConnection,
+    hr: bool,
+    manager: &str,
+) -> sqlx::Result<Vec<crate::Person>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         // MISSING is a constant
         "select e.id::text, e.first_name || ' ' || e.last_name, e.work_email::text, e.job_title,
                 d.name, m.first_name || ' ' || m.last_name, t.status,
-                t.status <> 'archived' and cardinality({MISSING}) > 0 as incomplete
+                $1 and t.status <> 'archived' and cardinality({MISSING}) > 0 as incomplete
          from employee e
          join company co on co.id = e.company_id
          cross join lateral (select (now() at time zone co.time_zone)::date as today) d0
@@ -1234,8 +1240,11 @@ pub async fn directory(c: &mut PgConnection) -> sqlx::Result<Vec<crate::Person>>
          left join employee_sensitive s on s.employee_id = e.id
          left join department d on d.id = e.department_id
          left join employee m on m.id = e.manager_id
+         where $1 or e.manager_id::text = $2
          order by incomplete desc, e.first_name, e.last_name"
     )))
+    .bind(hr)
+    .bind(manager)
     .fetch_all(c)
     .await
 }
