@@ -21,7 +21,6 @@ async function expectRail(page: Page, links: string[]) {
 }
 
 test("HR admins, managers and Employees each get their own rail", async ({ page, context }, info) => {
-  test.skip(info.project.name !== "desktop", "the phone shell comes in M4");
   // Users other than the first HR admin can't be added yet (M2), so they go in with SQL
   test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL, a superuser, to add a manager and an Employee");
 
@@ -35,6 +34,7 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   await page.getByLabel("Company name").fill(`Brightwell ${id}`);
   await page.getByRole("button", { name: "Create account" }).click();
   await expectRail(page, ["Inbox", "People", "Leave", "Payroll", "Settings"]);
+  await expect(page.locator(".tabbar")).toHaveCount(0);
 
   // Mia manages Sam; both reuse Jordan's password hash
   execFileSync("psql", [process.env.DATABASE_URL!, "-v", "ON_ERROR_STOP=1", "-qc", `
@@ -50,12 +50,17 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   await context.clearCookies();
   await signIn(page, mia);
   await expectRail(page, ["Inbox", "My team", "Leave", "Me"]);
+  await expect(page.locator(".tabbar")).toHaveCount(0);
   // the setup checklist (S3) is for HR admins only
   await expect(page.getByRole("progressbar", { name: "Setup progress" })).toHaveCount(0);
 
   await context.clearCookies();
   await signIn(page, sam);
   await expectRail(page, ["Home", "Leave", "Profile", "Notifications"]);
+  // an Employee's phone has the tab bar in place of the rail
+  const phone = info.project.name === "phone";
+  await expect(page.locator(".tabbar")).toBeVisible({ visible: phone });
+  await expect(page.locator("nav.nav")).toBeVisible({ visible: !phone });
   // the setup checklist (S3) is for HR admins only
   await expect(page.getByRole("progressbar", { name: "Setup progress" })).toHaveCount(0);
 

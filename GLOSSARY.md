@@ -21,7 +21,7 @@ Where an Employee is in their employment, read from their dates: upcoming, emplo
 _Avoid_: Status (alone), active, draft
 
 **Completeness**:
-How much of an Employee's record HR has filled in, counted over 11 items: Job title, Department, Employment type, Phone, Address, Date of birth, Pay, Bank account, National ID, Tax ID and an Emergency contact. Read from the data, never stored. An Employee with any item missing is incomplete, which is not an Employment status.
+How much of an Employee's record HR has filled in, counted over 11 items: Job title, Department, Employment type, Phone, Address, Date of birth, Pay, Bank account, National ID, Tax ID and an Emergency contact. Read from the data, never stored. An Employee with any item missing is incomplete, which is not an Employment status. The Employee's own "Complete your profile" task (E1) counts only the seven items they fill in themselves: Phone, Address, Date of birth, Bank account, National ID, Tax ID and an Emergency contact. The other four are set by HR.
 _Avoid_: Profile status, progress
 
 **Offboard**:
