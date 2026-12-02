@@ -204,7 +204,7 @@ pub async fn add(
 
 /// Adds one rate to `employee`'s pay series, by `user`, and returns its Field history rows, or
 /// None, writing nothing, when a rate already starts on `from`.
-async fn insert_rate(
+pub(crate) async fn insert_rate(
     c: &mut PgConnection,
     user: &str,
     employee: &str,
@@ -294,7 +294,8 @@ pub(crate) type Change<'a> = (
     bool,
 );
 
-/// Writes `rows` to one Employee's Field history as a manual change by `user`.
+/// Writes `rows` to one Employee's Field history as a manual change by `user`, or an import when
+/// the transaction set `app.change_source`.
 pub(crate) async fn history(
     c: &mut PgConnection,
     user: &str,
@@ -320,7 +321,7 @@ pub(crate) async fn history(
         "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value,
                                    new_value, overwrote_newer, source, changed_by, changed_by_name)
          select u.company_id, $2::uuid, f.entity, f.entity_id::uuid, f.field, f.old, f.new, f.o,
-                'manual', u.id, e.first_name || ' ' || e.last_name
+                coalesce(nullif(current_setting('app.change_source', true), ''), 'manual')::change_source, u.id, e.first_name || ' ' || e.last_name
          from app_user u left join employee e on e.id = u.employee_id,
               unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::bool[])
                 as f (entity, entity_id, field, old, new, o)

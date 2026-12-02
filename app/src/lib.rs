@@ -13,6 +13,9 @@ pub mod documents;
 pub mod employees;
 pub mod format;
 mod home;
+#[cfg(feature = "ssr")]
+pub mod import;
+mod import_page;
 pub mod invites;
 #[cfg(feature = "ssr")]
 pub mod settings;
@@ -69,6 +72,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
+                    <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
                 </ParentRoute>
             </Routes>
@@ -1752,7 +1756,11 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                     (Ok(Some(_)), Some(s @ ("departments" | "document_kinds"))) if settings => {
                                         view! { <ListStep kinds=s == "document_kinds"/> }.into_any()
                                     }
-                                    // shortcut: Import people and Invite your team say so until M4 builds them
+                                    (Ok(Some(_)), Some("import")) if !settings => view! {
+                                        <p class="text-ink-2">"Upload your staff spreadsheet. "
+                                            <a class="link" href="/people/import">"Import people"</a></p>
+                                    }.into_any(),
+                                    // shortcut: Invite your team says so until M4 builds it
                                     (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
@@ -2837,8 +2845,10 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
         <div class="flex flex-wrap items-center gap-3">
             <h1 class="text-xl font-semibold text-ink">{if hr { "People" } else { "My team" }}</h1>
             <span class="text-lg text-ink-3 tabular-nums">{current}</span>
-            // shortcut: no Import button until CSV import (S5) is built
-            {hr.then(|| view! { <a class="btn pri ml-auto" href="/people/new">"Add employee"</a> })}
+            {hr.then(|| view! {
+                <a class="btn ml-auto" href="/people/import">"Import"</a>
+                <a class="btn pri" href="/people/new">"Add employee"</a>
+            })}
         </div>
         <div class="rounded-lg border border-line bg-surface">
             <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">

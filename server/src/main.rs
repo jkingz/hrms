@@ -15,6 +15,7 @@ mod db;
 mod documents;
 mod files;
 mod http;
+mod import;
 mod jobs;
 
 /// Database URLs come from the environment only (TRD §15).
@@ -67,6 +68,38 @@ async fn main() {
             })
             // room for the largest file and the form around it; `documents::read` holds the line
             .layer(DefaultBodyLimit::max(app::documents::MAX + 64 * 1024)),
+        )
+        .route(
+            "/api/import",
+            post({
+                let pool = pool.clone();
+                move |headers, form| import::upload(pool.clone(), headers, form)
+            })
+            // room for the largest file and the form around it; `import::upload` holds the line
+            .layer(DefaultBodyLimit::max(app::import::MAX_BYTES + 64 * 1024)),
+        )
+        .route(
+            "/api/import/{job}",
+            post({
+                let pool = pool.clone();
+                move |job: axum::extract::Path<String>, headers, form| {
+                    import::matching(pool.clone(), job.0, headers, form)
+                }
+            }),
+        )
+        .route(
+            "/api/import/{job}/run",
+            post({
+                let pool = pool.clone();
+                move |job, headers| import::run(pool.clone(), job, headers)
+            }),
+        )
+        .route(
+            "/import-template.csv",
+            get({
+                let pool = pool.clone();
+                move |headers| import::template(pool.clone(), headers)
+            }),
         )
         .route(
             "/access-log.csv",
