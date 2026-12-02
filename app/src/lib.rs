@@ -73,6 +73,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
+                    <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
                 </ParentRoute>
             </Routes>
@@ -596,8 +597,10 @@ pub async fn new_employee_form() -> Result<NewForm, ServerFnError> {
     r.flatten().ok_or_else(|| ServerFnError::new(NOT_HR))
 }
 
-/// S11 Add employee (#67): saves, then opens the new profile. A refusal comes back as lines
-/// the form reads (see `employees::add`).
+/// S11 Add employee (#67): saves, then opens the new profile; with Save & invite (#97) it stays
+/// on S11 and returns the id, name and one-time link to copy (never in a URL, TRD §4). A refusal
+/// comes back as lines the form reads (see `employees::add`).
+// shortcut: without JavaScript, Save & invite lands back on an empty S11; the profile's Resend gives a link.
 #[server]
 #[allow(clippy::too_many_arguments)] // one per S11 field, as the form posts them
 pub async fn add_employee(
@@ -611,8 +614,10 @@ pub async fn add_employee(
     #[server(default)] employment_type: String,
     #[server(default)] pay: String,
     #[server(default)] pay_from: String,
-) -> Result<(), ServerFnError> {
+    #[server(default)] invite: String,
+) -> Result<Option<(String, String, String)>, ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
+    let name = format!("{} {}", first_name.trim(), last_name.trim());
     let new = employees::NewEmployee {
         first_name,
         last_name,
@@ -625,6 +630,7 @@ pub async fn add_employee(
         pay,
         pay_from,
     };
+    let origin = invites::origin().await;
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
         let hr = authorize(&me, Action::EditPersonal, &Target::Company).and(authorize(
@@ -635,14 +641,23 @@ pub async fn add_employee(
         if hr.is_err() {
             return Ok(Err(NOT_HR.to_owned()));
         }
-        employees::add(c, &user, new).await
+        Ok(match employees::add(c, &user, new).await? {
+            // Save & invite: if the invite is refused (say the email has a login) the Employee is
+            // saved and S9's Invite says why
+            Ok(id) if !invite.is_empty() => {
+                let link = invites::issue(c, &user, &id).await?.ok();
+                Ok((id, link.map(|t| format!("{origin}/invite/{t}"))))
+            }
+            r => r.map(|id| (id, None)),
+        })
     })
     .await
     .map_err(|e| internal("add employee", e))?;
     match r {
-        Some(Ok(id)) => {
+        Some(Ok((id, Some(link)))) => Ok(Some((id, name, link))),
+        Some(Ok((id, None))) => {
             leptos_axum::redirect(&format!("/people/{id}"));
-            Ok(())
+            Ok(None)
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
         None => Err(ServerFnError::new(NOT_HR)),
@@ -1383,7 +1398,7 @@ fn Checklist(
     ),
 ) -> impl IntoView {
     let (company, currency, date_format, retention, by, on, leave, holidays) = setup;
-    // shortcut: Import people and Invite your team stay open until their screens land in M4
+    // shortcut: Import people and Invite your team stay open until the data says when they're done
     let done = [by.is_some(), leave, holidays, false, false];
     let count = done.iter().filter(|d| **d).count();
     let next = done.iter().position(|d| !d);
@@ -1760,7 +1775,10 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                         <p class="text-ink-2">"Upload your staff spreadsheet. "
                                             <a class="link" href="/people/import">"Import people"</a></p>
                                     }.into_any(),
-                                    // shortcut: Invite your team says so until M4 builds it
+                                    (Ok(Some(_)), Some("invite")) if !settings => view! {
+                                        <p class="text-ink-2">"Copy a link for each person. "
+                                            <a class="link" href="/people/invite">"Invite team"</a></p>
+                                    }.into_any(),
                                     (Ok(Some(_)), Some(s)) if s != "company" && !settings => view! {
                                         <p class="text-ink-2">"This step isn't ready yet. "
                                             <a class="link" href="/">"Back to setup"</a></p>
@@ -2846,7 +2864,8 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
             <h1 class="text-xl font-semibold text-ink">{if hr { "People" } else { "My team" }}</h1>
             <span class="text-lg text-ink-3 tabular-nums">{current}</span>
             {hr.then(|| view! {
-                <a class="btn ml-auto" href="/people/import">"Import"</a>
+                <a class="btn ml-auto" href="/people/invite">"Invite team"</a>
+                <a class="btn" href="/people/import">"Import"</a>
                 <a class="btn pri" href="/people/new">"Add employee"</a>
             })}
         </div>
@@ -2999,7 +3018,7 @@ fn Checked(
 
 /// S11 Add employee (#67): the HR-owned fields and the first salary. Personal, bank and ID
 /// details are the Employee's to add once invited.
-// shortcut: no "When you save" panel and no live header; their content (invite, payroll) arrives with M4 and M6.
+// shortcut: no "When you save" panel and no live header; their content (invite, payroll) arrives with M6.
 #[component]
 fn AddForm(form: NewForm) -> impl IntoView {
     let (date_format, number_format, currency, departments, people) = form;
@@ -3038,9 +3057,20 @@ fn AddForm(form: NewForm) -> impl IntoView {
     let example = format::date("2026-01-05", &date_format);
     let amount = format::number("3900.00", &number_format);
     let options = EMPLOYMENT.map(|(v, l)| (v, l.to_owned())).into();
+    // a Memo, so a refusal doesn't re-render the success panel
+    let invited = Memo::new(move |_| action.value().get().and_then(Result::ok).flatten());
     view! {
         <h1 class="text-xl font-semibold text-ink">"Add employee"</h1>
-        <ActionForm action attr:class="max-w-250 rounded-lg border border-line bg-surface" attr:novalidate=true>
+        {move || invited.get().map(|(id, name, link)| view! {
+            <section class="grid max-w-250 gap-3 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="invited-h">
+                <h2 id="invited-h" class="text-lg font-semibold text-ink">{format!("{name} is saved and invited")}</h2>
+                <p class="text-sm text-ink-3">"Shown once. Send them this link, valid for 7 days."</p>
+                <invites::LinkRow name link/>
+                <a class="btn pri justify-self-start" href=format!("/people/{id}")>"Open profile"</a>
+            </section>
+        })}
+        <ActionForm action attr:class="max-w-250 rounded-lg border border-line bg-surface" attr:novalidate=true
+            attr:hidden=move || invited.get().is_some()>
             <div class="grid gap-6 px-6 pt-5 pb-6">
                 <Alert message=alert/>
                 <section class="grid gap-4" aria-labelledby="person-h">
@@ -3117,9 +3147,7 @@ fn AddForm(form: NewForm) -> impl IntoView {
                     aria-busy=move || action.pending().get().to_string()>
                     {move || if action.pending().get() { "Saving" } else { "Save without invite" }}
                 </button>
-                // shortcut: inviting arrives with M4; until then the button says so and does nothing
-                <button type="button" class="btn pri" disabled aria-describedby="invite-later">"Save & invite"</button>
-                <span id="invite-later" class="w-full text-right text-xs text-ink-3">"Inviting isn't ready yet"</span>
+                <button type="submit" name="invite" value="1" class="btn pri" disabled=move || action.pending().get()>"Save & invite"</button>
             </div>
         </ActionForm>
     }
