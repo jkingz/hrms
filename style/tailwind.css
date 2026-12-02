@@ -26,6 +26,7 @@
   --text-xl--line-height: var(--leading-xl);
 }
 @import "../designs/shell.css" layer(components);
+@import "../designs/phone.css" layer(components);
 @import "./home.css" layer(components);
 
 @source "../app/src";

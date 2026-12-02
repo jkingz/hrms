@@ -18,6 +18,7 @@ pub mod import;
 mod import_page;
 pub mod inbox;
 pub mod invites;
+mod phone;
 #[cfg(feature = "ssr")]
 pub mod settings;
 
@@ -72,6 +73,8 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
+                    <Route path=StaticSegment("me") view=NotFound/>
+                    <Route path=StaticSegment("notifications") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
@@ -1237,14 +1240,20 @@ fn SignedIn() -> impl IntoView {
         },
     );
     view! {
-        <div class="app [&:not(:has(>nav))]:contents">
+        <div class="app [&:not(:has(>nav))]:contents max-md:[&:has(>.tabbar)]:block">
             // a Transition, so a refetched count doesn't blank the rail
             <Transition fallback=|| ()>
                 {move || Suspend::new(async move {
                     match me.await {
                         Ok(Some((_, hr, manager))) => {
                             let badge = count.await.filter(|n| *n > 0);
-                            Some(view! { <Rail links=destinations(hr, manager) badge/> })
+                            let links = destinations(hr, manager);
+                            // an Employee's phone gets the tab bar instead (design-system §11)
+                            let phone = !hr && !manager;
+                            Some(view! {
+                                <Rail links badge phone/>
+                                {phone.then(|| view! { <phone::TabBar links/> })}
+                            })
                         }
                         _ => None,
                     }
@@ -1288,9 +1297,9 @@ fn SignedIn() -> impl IntoView {
 }
 
 #[component]
-fn Rail(links: &'static [Destination], badge: Option<i64>) -> impl IntoView {
+fn Rail(links: &'static [Destination], badge: Option<i64>, phone: bool) -> impl IntoView {
     view! {
-        <nav class="nav" aria-label="Main">
+        <nav class=if phone { "nav max-md:hidden" } else { "nav" } aria-label="Main">
             <div class="logo" aria-hidden="true">"H"</div>
             {links.iter().map(|&(label, href, icon)| view! {
                 <A href=href exact=true>
@@ -1353,6 +1362,8 @@ fn HomePage() -> impl IntoView {
         <Suspense fallback=|| view! { <main class="p-6"><Skeleton/></main> }>
             {move || Suspend::new(async move {
                 match me.await {
+                    // E1 is the Employee's home; HR admins and managers are unchanged
+                    Ok(Some((_, false, false))) => view! { <phone::Home/> }.into_any(),
                     Ok(Some((name, ..))) => {
                         let page = match setup.await {
                             Ok(Some(s)) => {
