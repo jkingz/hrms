@@ -1,7 +1,6 @@
 //! S5 CSV import (#95): the page at `/people/import`. Upload, Match columns and Review rows are
 //! plain forms posted to `/api/import…` routes, which come back here with `?job=` (and `?tab=`,
 //! or `?problem=` when they refuse). The rules are in `import.rs`.
-// shortcut: no setup queue beside the card and no inline fix of error rows (Inbox, M5); fix the file and upload it again
 
 use crate::{Alert, INTERNAL, LABEL, SELECT, Skeleton, failure, signed_in, signed_in_page};
 use leptos::prelude::*;
@@ -173,14 +172,17 @@ fn Job(job: JobView) -> impl IntoView {
             }
         })
         .collect_view();
-    let rest = (more > 0).then(|| view! { <p class="py-3 text-sm text-ink-2">{format!("and {more} more rows. Fix the file and upload it again.")}</p> });
+    let rest = (more > 0).then(
+        || view! { <p class="py-3 text-sm text-ink-2">{format!("and {more} more rows.")}</p> },
+    );
     let body = if imported {
         view! {
             <div role="status" class="grid gap-2 py-4">
                 <h2 class="text-lg font-semibold text-ink">{format!("{ready} {} imported", if ready == 1 { "person" } else { "people" })}</h2>
                 <p class="text-ink-2">"Their records are in People, with \"import\" in each history."
-                    {(fix > 0).then(|| format!(" {fix} {} didn't import. Fix them in your file and upload it again.", if fix == 1 { "row" } else { "rows" }))}</p>
+                    {(fix > 0).then(|| format!(" {fix} {} didn't import. They wait in your inbox to fix.", if fix == 1 { "row" } else { "rows" }))}</p>
                 <div class="flex gap-2"><a class="btn pri" href="/people">"Open People"</a>
+                    {(fix > 0).then(|| view! { <a class="btn" href="/">"Open inbox"</a> })}
                     <a class="btn" href="/people/import">"Import another file"</a></div>
             </div>
             <ul>{list}</ul>{rest}
@@ -213,10 +215,10 @@ fn Job(job: JobView) -> impl IntoView {
             <div class="flex gap-8 border-b border-line-2 py-4">
                 {count(total, "Rows in the file", "")}{count(ready, "Will import", "")}{count(fix, "To fix", if fix > 0 { "text-pending" } else { "" })}
             </div>
-            {(fix > 0).then(|| view! { <p class="mt-4 mb-1 text-sm font-medium text-ink-3">"Rows that won't import. Fix them in your file and upload it again, or import the rest now"</p> })}
+            {(fix > 0).then(|| view! { <p class="mt-4 mb-1 text-sm font-medium text-ink-3">"Rows that won't import. Import the rest and fix these later from your inbox"</p> })}
             <ul>{list}</ul>{rest}
             <form method="post" action=format!("/api/import/{id}/run") class="mt-4 flex items-center justify-end gap-2 border-t border-line pt-4">
-                <span class="mr-auto text-sm">{format!("{fix} rows won't be imported")}</span>
+                <span class="mr-auto text-sm">{format!("{fix} rows will wait in your inbox")}</span>
                 <a class="btn" href=format!("/people/import?job={id}")>"Back"</a>
                 <button type="submit" class="btn pri" disabled=ready == 0>{format!("Import {ready} {}", if ready == 1 { "person" } else { "people" })}</button>
             </form>

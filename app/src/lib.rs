@@ -16,6 +16,7 @@ mod home;
 #[cfg(feature = "ssr")]
 pub mod import;
 mod import_page;
+pub mod inbox;
 pub mod invites;
 #[cfg(feature = "ssr")]
 pub mod settings;
@@ -1314,13 +1315,24 @@ fn NotFound() -> impl IntoView {
 fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let setup = Resource::new(|| (), |_| setup_status());
+    let fix = ServerAction::<inbox::FixImportRow>::new();
+    // only HR (who sees the checklist) has an inbox
+    let rows = Resource::new(
+        move || fix.version().get(),
+        move |_| async move {
+            match setup.await {
+                Ok(Some(_)) => Some(inbox::rows_to_fix().await),
+                _ => None,
+            }
+        },
+    );
     view! {
-        <Suspense fallback=|| ()>
+        <Suspense fallback=|| view! { <main class="p-6"><Skeleton/></main> }>
             {move || Suspend::new(async move {
                 match me.await {
                     Ok(Some((name, ..))) => {
                         let page = match setup.await {
-                            Ok(Some(s)) => view! { <Checklist setup=s/> }.into_any(),
+                            Ok(Some(s)) => inbox::home(rows.await, fix, view! { <Checklist setup=s/> }.into_any()),
                             _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
                         };
                         view! {
