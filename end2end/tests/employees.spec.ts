@@ -553,3 +553,43 @@ test("S20 Access log lists each reveal, filters by person, and exports a CSV wit
   expect(body).not.toMatch(/3,?987/);
   expect(body.trim().split("\n")).toHaveLength(2);
 });
+
+test("S9 and S8 show what is missing, put incomplete people first and dot recent changes", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-complete`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  // only what S11 asks for (Employment type): 9%, and the dot waits for a change
+  await expect(page.getByRole("progressbar", { name: "Profile completeness" })).toHaveAttribute("aria-valuenow", "9");
+  await expect(page.getByText(/^Profile 9% complete\. Missing: Job title, Department/)).toBeVisible();
+  await expect(page.getByText("changed recently")).toHaveCount(0);
+
+  const job = page.getByRole("region", { name: "Job" });
+  await job.getByRole("link", { name: "Edit job" }).click();
+  await page.getByLabel("Job title").fill("Payroll lead");
+  await page.getByRole("button", { name: "Save job" }).click();
+  await expect(job.getByRole("status")).toHaveText("Saved");
+  await expect(page.getByText(/^Profile 18% complete\. Missing: Department/)).toBeVisible();
+  await expect(job.getByText("changed recently")).toHaveCount(1);
+  await noAxeViolations(page);
+
+  // both are incomplete: by name, with the flag on each row
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+  await expect(page.getByRole("row", { name: /Jordan Lee/ })).toContainText("Incomplete");
+  await expect(page.getByRole("row", { name: /Ruth Alvarez/ })).toContainText("Incomplete");
+  await noAxeViolations(page);
+});

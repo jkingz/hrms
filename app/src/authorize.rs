@@ -51,6 +51,8 @@ pub enum Action {
     ViewSensitiveFieldHistory,
     /// A Rehire's "previously employed" link (ADR 0004)
     ViewRehireLink,
+    /// S9 Completeness: which items of an Employee are missing, which includes Pay and Bank & ID
+    ViewCompleteness,
     /// S20: who revealed which sensitive value of whom
     ViewAccessLog,
     ManageSettings,
@@ -100,8 +102,8 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
         | DownloadOwnData => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
-        | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewAccessLog | ManageSettings
-        | Import | PayrollExport | Invite | Offboard => hr,
+        | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
+        | ManageSettings | Import | PayrollExport | Invite | Offboard => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -184,6 +186,8 @@ mod tests {
         (ViewSensitiveFieldHistory, "YYY .Y. Y."),
         // A Rehire's "previously employed" link: HR admin only
         (ViewRehireLink, "YYY ... .."),
+        // Completeness (what is missing, including Pay and Bank & ID): HR admin only
+        (ViewCompleteness, "YYY ... .."),
         // The Access log: HR admin only
         (ViewAccessLog, "YYY ... .."),
         // Settings, import, export, invites, offboarding: HR admin only

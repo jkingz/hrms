@@ -3,9 +3,9 @@
 // it refuses with nothing written.
 use app::documents;
 use app::employees::{
-    FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, history_of, pay,
-    previously, profile, reveal_pay, reveal_sensitive, save, save_contact, save_sensitive,
-    sensitive,
+    FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, history_of, missing,
+    pay, previously, profile, recent, reveal_pay, reveal_sensitive, save, save_contact,
+    save_sensitive, sensitive,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -163,7 +163,7 @@ async fn the_directory_reads_each_employment_status_from_the_dates(pool: PgPool)
         .await
         .unwrap()
         .into_iter()
-        .map(|(_, name, .., manager, status)| (name, manager, status))
+        .map(|(_, name, .., manager, status, _)| (name, manager, status))
         .collect();
     let hana = || Some("Hana Rao".to_owned());
     assert_eq!(
@@ -171,10 +171,98 @@ async fn the_directory_reads_each_employment_status_from_the_dates(pool: PgPool)
         [
             ("Abe Lee".to_owned(), hana(), "upcoming".to_owned()),
             ("Bo Lee".to_owned(), hana(), "leaving".to_owned()),
-            ("Cy Lee".to_owned(), hana(), "archived".to_owned()),
             ("Hana Rao".to_owned(), None, "employed".to_owned()),
+            ("Cy Lee".to_owned(), hana(), "archived".to_owned()),
         ]
     );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_complete_employee_sorts_after_incomplete_ones_and_missing_names_what_is_absent(
+    pool: PgPool,
+) {
+    hr(&pool).await;
+    // Zed has all 11 items; Hana (set up above) has none; Cy is archived, so never incomplete
+    sqlx::query("insert into department (company_id, name) select id, 'Eng' from company")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "with z as (insert into employee (company_id, first_name, last_name, work_email, start_date,
+                        job_title, department_id, employment_type, phone, address, date_of_birth)
+                    select c.id, 'Zed', 'Lee', 'zed@acme.test', '2025-01-01', 'Dev', d.id, 'full_time',
+                           '1', 'Here', '1990-01-01'
+                    from company c, department d
+                    returning id, company_id),
+              p as (insert into pay_rate (company_id, employee_id, amount, frequency, effective_date)
+                    select company_id, id, 1, 'monthly', '2025-01-01' from z),
+              s as (insert into employee_sensitive (company_id, employee_id, bank_account_number, national_id, tax_id)
+                    select company_id, id, '1', '2', '3' from z)
+         insert into emergency_contact (company_id, employee_id, name, phone)
+         select company_id, id, 'Kin', '1' from z",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into employee (company_id, first_name, last_name, work_email, start_date, end_date)
+         select id, 'Cy', 'Lee', 'cy@acme.test', '2024-01-01', '2024-06-01' from company",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    let rows: Vec<(String, bool)> = directory(&mut c)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, name, .., incomplete)| (name, incomplete))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Hana Rao".to_owned(), true),
+            ("Cy Lee".to_owned(), false),
+            ("Zed Lee".to_owned(), false)
+        ]
+    );
+    let id = |first: &'static str| {
+        sqlx::query_scalar::<_, String>("select id::text from employee where first_name = $1")
+            .bind(first)
+            .fetch_one(&pool)
+    };
+    assert_eq!(
+        missing(&mut c, &id("Zed").await.unwrap()).await.unwrap(),
+        Some(vec![])
+    );
+    assert_eq!(
+        missing(&mut c, &id("Cy").await.unwrap()).await.unwrap(),
+        None
+    );
+    // a change counts only after the record was created (an add writes its rows at creation)
+    sqlx::query("update employee set created_at = now() - interval '30 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into field_change (company_id, employee_id, entity, field, source, changed_at)
+         select company_id, id, 'employee', f, 'manual', now() - ago
+         from employee, (values ('phone', '1 day'::interval), ('address', '10 days')) v (f, ago)
+         where first_name = 'Zed'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        recent(&mut c, &id("Zed").await.unwrap()).await.unwrap(),
+        ["phone"]
+    );
+    let hana = missing(&mut c, &id("Hana").await.unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hana.len(), 11);
+    assert_eq!(hana[0], "Job title");
 }
 
 /// A form's fields, from (field, value) pairs.
