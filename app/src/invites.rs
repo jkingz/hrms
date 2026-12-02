@@ -1,6 +1,7 @@
 //! Invites (#94, TRD §3, F2): HR issues a one-time link from S9, the Employee accepts it on S2.
 //! The token is shown once; only its SHA-256 is stored. An Invite is an `app_user` with no
-//! password yet (Login status "invited") plus an `invite` row.
+//! password yet (Login status "invited") plus an `invite` row. A reset link (#96) is the same
+//! row for a User who has a password: accepting it sets a new one and ends their other sessions.
 // shortcut: no audit of who issued a link until M8, and issuing writes no `field_change` row.
 
 use crate::{Alert, INTERNAL, PasswordField, Skeleton, failure};
@@ -63,8 +64,9 @@ mod ssr {
         }))
     }
 
-    /// Invites an Employee, or resends: a new token valid 7 days, the old ones revoked. Returns
-    /// the token, shown to HR once; or why not. The login is the work email, Role Employee.
+    /// Invites an Employee, or resends, or resets the password of one who has a login: a new
+    /// token valid 7 days, the old ones revoked. Returns the token, shown to HR once; or why not.
+    /// The login is the work email, Role Employee.
     pub async fn issue(
         c: &mut PgConnection,
         user: &str,
@@ -75,14 +77,14 @@ mod ssr {
             return Ok(Err(DENIED_INVITE));
         }
         let existing: Option<bool> = sqlx::query_scalar(
-            "select password_hash is null and disabled_at is null from app_user where employee_id = $1::uuid",
+            "select disabled_at is null from app_user where employee_id = $1::uuid",
         )
         .bind(id)
         .fetch_optional(&mut *c)
         .await?;
         match existing {
             Some(true) => {}
-            Some(false) => return Ok(Err("This person already has a login.")),
+            Some(false) => return Ok(Err("This person's login is disabled.")),
             None => {
                 // a conflict is the work email belonging to an enabled User, here or in another
                 // Company: the same refusal either way, so it never names the other Company
@@ -139,14 +141,18 @@ mod ssr {
         .await
     }
 
-    /// S2's content for a live invite: the Company's name and who invited. None when its User is
-    /// disabled or has a password, or its Employee is archived.
-    pub async fn info(c: &mut PgConnection, token: &str) -> sqlx::Result<Option<(String, String)>> {
+    /// S2's content for a live link: the Company's name, who sent it and whether it resets a
+    /// password. None when its User is disabled or its Employee is archived.
+    pub async fn info(
+        c: &mut PgConnection,
+        token: &str,
+    ) -> sqlx::Result<Option<(String, String, bool)>> {
         sqlx::query_as(
-            "select co.name, coalesce(nullif(trim(ie.first_name || ' ' || ie.last_name), ''), 'your HR team')
+            "select co.name, coalesce(nullif(trim(ie.first_name || ' ' || ie.last_name), ''), 'your HR team'),
+                    u.password_hash is not null
              from invite i
              join employee e on e.id = i.employee_id and e.delete_after is null
-             join app_user u on u.employee_id = e.id and u.password_hash is null and u.disabled_at is null
+             join app_user u on u.employee_id = e.id and u.disabled_at is null
              join company co on co.id = e.company_id
              left join app_user iu on iu.id = i.created_by
              left join employee ie on ie.id = iu.employee_id
@@ -157,8 +163,8 @@ mod ssr {
         .await
     }
 
-    /// Sets the password for a live invite's User and uses the invite up, returning the User's
-    /// id; None, with nothing written, when the invite or its User can't be accepted.
+    /// Sets the password for a live link's User, ends their other sessions and uses the link up,
+    /// returning the User's id; None, with nothing written, when it can't be accepted.
     pub async fn accept(
         c: &mut PgConnection,
         token: &str,
@@ -169,7 +175,7 @@ mod ssr {
             "update app_user u set password_hash = $2
              where u.employee_id = (select employee_id from invite
                                     where token_hash = $1 and used_at is null and expires_at > now() for update)
-               and u.password_hash is null and u.disabled_at is null
+               and u.disabled_at is null
                and exists (select from employee e where e.id = u.employee_id and e.delete_after is null)
              returning u.id::text",
         )
@@ -177,9 +183,13 @@ mod ssr {
         .bind(password_hash)
         .fetch_optional(&mut *c)
         .await?;
-        if user.is_some() {
+        if let Some(u) = &user {
             sqlx::query("update invite set used_at = now() where token_hash = $1")
                 .bind(&hash)
+                .execute(&mut *c)
+                .await?;
+            sqlx::query("delete from session where user_id = $1::uuid")
+                .bind(u)
                 .execute(c)
                 .await?;
         }
@@ -196,7 +206,7 @@ pub async fn invite_state(id: String) -> Result<Option<Login>, ServerFnError> {
         .map_err(|e| crate::internal("invite state", e))
 }
 
-/// Invite or Resend (`Invite`): returns the full one-time link, which is never stored.
+/// Invite, Resend or Reset password (`Invite`): returns the full one-time link, which is never stored.
 #[server]
 pub async fn issue_invite(id: String) -> Result<String, ServerFnError> {
     // the Origin header is always on a server-function call (CSRF check), so it names this site
@@ -218,7 +228,7 @@ pub async fn issue_invite(id: String) -> Result<String, ServerFnError> {
 /// S2's Company and inviter for a live invite; None is the "Ask HR for a new link" screen.
 /// No session: the token is the credential.
 #[server]
-pub async fn invite_info(token: String) -> Result<Option<(String, String)>, ServerFnError> {
+pub async fn invite_info(token: String) -> Result<Option<(String, String, bool)>, ServerFnError> {
     use crate::db::in_company;
     let pool = expect_context::<sqlx::PgPool>();
     let Some(company) = ssr::company_of(&pool, &token)
@@ -299,9 +309,11 @@ pub fn InviteSection(id: String) -> impl IntoView {
                         "disabled" => "Login disabled".to_owned(),
                         _ => "Active".to_owned(),
                     };
+                    // an active User gets a reset link; the link is the same kind of thing as an invite
                     let label = match s.login.as_str() {
                         "none" => Some(("Invite", "Inviting")),
                         "invited" => Some(("Resend", "Sending")),
+                        "active" => Some(("Reset password", "Sending")),
                         _ => None,
                     };
                     view! {
@@ -385,10 +397,12 @@ pub fn InvitePage() -> impl IntoView {
                 <Suspense fallback=|| view! { <Skeleton bare=true/> }>
                     {move || Suspend::new(async move {
                         match info.await {
-                            Ok(Some((company, by))) => view! {
+                            Ok(Some((company, by, reset))) => view! {
                                 <p class="text-sm font-semibold text-ink-2">{company}</p>
-                                <h1 class="mb-1 text-xl font-semibold text-ink">"Set your password"</h1>
-                                <p class="mb-6 text-ink-2">{format!("Invited by {by}")}</p>
+                                <h1 class="mb-1 text-xl font-semibold text-ink">
+                                    {if reset { "Set a new password" } else { "Set your password" }}
+                                </h1>
+                                <p class="mb-6 text-ink-2">{if reset { format!("Sent by {by}") } else { format!("Invited by {by}") }}</p>
                                 <ActionForm action=accept attr:class="grid gap-4" attr:novalidate=true>
                                     <Alert message=Signal::derive(move || failure(accept.value().get()))/>
                                     <input type="hidden" name="token" value=token()/>

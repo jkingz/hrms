@@ -66,10 +66,25 @@ test("HR invites an Employee on S9, the link works once, and Resend revokes the 
   // used once: the same link now asks for a new one, and the Employee is no longer invited
   await phone.goto(second);
   await expect(phone.getByRole("heading", { level: 1 })).toHaveText("Ask HR for a new link");
-  await ctx.close();
   await page.reload();
   await expect(login).toContainText("Active");
-  await expect(login.getByRole("button")).toHaveCount(0);
+
+  // Reset password: a new link, a new password, and the Employee's other session ends
+  await login.getByRole("button", { name: "Reset password" }).click();
+  const reset = await login.getByLabel("One-time link").inputValue();
+  const other = await browser.newContext(info.project.use);
+  const fresh = await other.newPage();
+  await fresh.goto(reset);
+  await expect(fresh.getByRole("heading", { level: 1 })).toHaveText("Set a new password");
+  await expect(fresh.getByText("Sent by Jordan Lee")).toBeVisible();
+  await noAxeViolations(fresh);
+  await fresh.getByLabel("Password", { exact: true }).fill("copper-kettle-77");
+  await fresh.getByRole("button", { name: "Set password & continue" }).click();
+  await expect(fresh.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await phone.goto("/");
+  await expect(phone.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await other.close();
+  await ctx.close();
 });
 
 test("an unknown invite link asks for a new one", async ({ page }) => {
