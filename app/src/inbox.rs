@@ -8,7 +8,7 @@ use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// A row of a finished import that didn't become an Employee. `fields` are the file's matched
 /// fields as (key, label, value, problem or ""); `other` are problems no field shows.
@@ -41,7 +41,7 @@ pub async fn rows_to_fix() -> Result<Vec<RowToFix>, ServerFnError> {
 pub async fn fix_import_row(
     job: String,
     row: i32,
-    #[server(default)] values: HashMap<String, String>,
+    #[server(default)] values: BTreeMap<String, String>,
 ) -> Result<Option<(String, String)>, ServerFnError> {
     let r = crate::auth::in_session(async |c, user| {
         crate::import::fix(c, &user, &job, row, &values).await

@@ -54,3 +54,5 @@ bin-default-features = false
 lib-features = []
 lib-default-features = false
 lib-profile-release = "wasm-release"
+# erased component types: smaller wasm (TRD §13 budget), at a little runtime cost
+always-erase-components = true

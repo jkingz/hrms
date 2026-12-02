@@ -2,7 +2,6 @@
 // transaction with Field history of source `import`, and error rows keep their messages.
 use app::import::{create, fix, run, save_matching, to_fix, view};
 use sqlx::PgPool;
-use std::collections::HashMap;
 
 async fn hr(pool: &PgPool) -> String {
     sqlx::query_scalar(
@@ -98,7 +97,7 @@ async fn imported(c: &mut sqlx::PgConnection, user: &str) -> String {
     job
 }
 
-fn values(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+fn values(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
     pairs
         .iter()
         .map(|(k, v)| ((*k).into(), (*v).into()))

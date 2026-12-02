@@ -884,7 +884,7 @@ pub async fn fix(
     user: &str,
     job: &str,
     row: i32,
-    values: &HashMap<String, String>,
+    values: &BTreeMap<String, String>,
 ) -> sqlx::Result<Result<Option<String>, &'static str>> {
     if !allowed(c, user).await? {
         return Ok(Err("denied"));
