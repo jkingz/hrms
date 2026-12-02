@@ -18,7 +18,7 @@ test("S11 Add employee refuses every problem at once, then opens the new profile
 
   await page.goto("/people/new");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add employee");
-  await expect(page.getByRole("button", { name: "Save & invite" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save & invite" })).toBeEnabled();
   await noAxeViolations(page);
 
   // no start date, and an email someone already has (in another case): both named, nothing saved

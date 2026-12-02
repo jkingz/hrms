@@ -3,6 +3,7 @@
 //! password yet (Login status "invited") plus an `invite` row. A reset link (#96) is the same
 //! row for a User who has a password: accepting it sets a new one and ends their other sessions.
 // shortcut: no audit of who issued a link until M8, and issuing writes no `field_change` row.
+// shortcut: S6 has no select-all.
 
 use crate::{Alert, INTERNAL, PasswordField, Skeleton, failure};
 use leptos::form::ActionForm;
@@ -62,6 +63,60 @@ mod ssr {
             login,
             expired,
         }))
+    }
+
+    /// People who can't sign in yet, for an HR admin (`Invite`): no login, or invited and not
+    /// yet accepted. None for anyone else.
+    pub async fn team(
+        c: &mut PgConnection,
+        user: &str,
+    ) -> sqlx::Result<Option<Vec<(String, String, Login)>>> {
+        let me = actor(c, user).await?;
+        if authorize(&me, Action::Invite, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let rows: Vec<(String, String, String, Option<String>, bool, String)> = sqlx::query_as(
+            "select e.id::text, trim(e.first_name || ' ' || e.last_name),
+                    case when u.id is null then 'none' else 'invited' end,
+                    i.expires_at::date::text, coalesce(i.expires_at <= now(), false), c.date_format
+             from employee e
+             join company c on c.id = e.company_id
+             left join app_user u on u.employee_id = e.id
+             left join lateral (select expires_at from invite
+                                where employee_id = e.id and used_at is null
+                                order by expires_at desc limit 1) i on true
+             where e.delete_after is null and (u.id is null or (u.disabled_at is null and u.password_hash is null))
+             order by e.last_name, e.first_name, e.id",
+        )
+        .fetch_all(c)
+        .await?;
+        Ok(Some(
+            rows.into_iter()
+                .map(|(id, name, login, expires, expired, fmt)| {
+                    let expires = expires
+                        .filter(|_| login == "invited")
+                        .map(|d| format::date(&d, &fmt));
+                    (
+                        id,
+                        name,
+                        Login {
+                            login,
+                            expires,
+                            expired,
+                        },
+                    )
+                })
+                .collect(),
+        ))
+    }
+
+    /// This site's origin, from the Origin header every server-function call carries (CSRF check).
+    pub async fn origin() -> String {
+        leptos_axum::extract::<axum::http::HeaderMap>()
+            .await
+            .ok()
+            .and_then(|h| Some(h.get(axum::http::header::ORIGIN)?.to_str().ok()?.to_owned()))
+            .unwrap_or_default()
     }
 
     /// Invites an Employee, or resends, or resets the password of one who has a login: a new
@@ -209,12 +264,7 @@ pub async fn invite_state(id: String) -> Result<Option<Login>, ServerFnError> {
 /// Invite, Resend or Reset password (`Invite`): returns the full one-time link, which is never stored.
 #[server]
 pub async fn issue_invite(id: String) -> Result<String, ServerFnError> {
-    // the Origin header is always on a server-function call (CSRF check), so it names this site
-    let origin = leptos_axum::extract::<axum::http::HeaderMap>()
-        .await
-        .ok()
-        .and_then(|h| Some(h.get(axum::http::header::ORIGIN)?.to_str().ok()?.to_owned()))
-        .unwrap_or_default();
+    let origin = ssr::origin().await;
     let r = crate::auth::in_session(async |c, user| ssr::issue(c, &user, &id).await)
         .await
         .map_err(|e| crate::internal("invite", e))?;
@@ -223,6 +273,49 @@ pub async fn issue_invite(id: String) -> Result<String, ServerFnError> {
         Some(Err(m)) => Err(ServerFnError::new(m)),
         None => Err(ServerFnError::new(DENIED_INVITE)),
     }
+}
+
+/// S6's list (`Invite`): who has no login yet or hasn't accepted; None for anyone else.
+#[server]
+pub async fn invite_team_list() -> Result<Option<Vec<(String, String, Login)>>, ServerFnError> {
+    crate::auth::in_session(async |c, user| ssr::team(c, &user).await)
+        .await
+        .map(Option::flatten)
+        .map_err(|e| crate::internal("invite team", e))
+}
+
+/// S6's Invite selected (`Invite`): for each id, its one-time link or why not; links are never stored.
+/// `ids[]` is the name the checkboxes post under.
+#[server]
+pub async fn invite_team(
+    #[server(default)] ids: Vec<String>,
+) -> Result<Vec<(String, Result<String, String>)>, ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let origin = ssr::origin().await;
+    let none = ids.is_empty();
+    let r = crate::auth::in_session(async |c, user| {
+        if authorize(&actor(c, &user).await?, Action::Invite, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        for id in ids {
+            let r = ssr::issue(c, &user, &id).await?;
+            out.push((
+                id,
+                r.map(|t| format!("{origin}/invite/{t}"))
+                    .map_err(str::to_owned),
+            ));
+        }
+        Ok(Some(out))
+    })
+    .await
+    .map_err(|e| crate::internal("invite team", e))?
+    .flatten()
+    .ok_or_else(|| ServerFnError::new(DENIED_INVITE))?;
+    if none {
+        return Err(ServerFnError::new("Select at least one person to invite."));
+    }
+    Ok(r)
 }
 
 /// S2's Company and inviter for a live invite; None is the "Ask HR for a new link" screen.
@@ -357,6 +450,118 @@ pub fn InviteSection(id: String) -> impl IntoView {
                 }
             })}
         </Suspense>
+    }
+}
+
+/// S6 Invite team (#97): the people who can't sign in yet, pick several, one link each to copy.
+#[component]
+pub fn InviteTeamPage() -> impl IntoView {
+    let me = Resource::new(|| (), |_| crate::signed_in());
+    let send = ServerAction::<InviteTeam>::new();
+    let team = Resource::new(move || send.version().get(), |_| invite_team_list());
+    view! {
+        <Title text="Invite team — HRMS"/>
+        <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+            {move || Suspend::new(async move {
+                let page = match team.await {
+                    Ok(Some(rows)) => view! { <TeamList rows send/> }.into_any(),
+                    Ok(None) => view! { <Alert message=Signal::stored(Some(DENIED_PAGE.to_owned()))/> }.into_any(),
+                    Err(e) => {
+                        let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                    }
+                };
+                crate::signed_in_page(me.await, page)
+            })}
+        </Suspense>
+    }
+}
+
+const DENIED_PAGE: &str = "Only HR admins can invite people.";
+
+#[component]
+fn TeamList(rows: Vec<(String, String, Login)>, send: ServerAction<InviteTeam>) -> impl IntoView {
+    let names: Vec<(String, String)> = rows
+        .iter()
+        .map(|(id, n, _)| (id.clone(), n.clone()))
+        .collect();
+    view! {
+        <h1 class="text-xl font-semibold text-ink">"Invite team"</h1>
+        {if rows.is_empty() {
+            view! { <p class="text-ink-2">"Everyone's invited"</p> }.into_any()
+        } else {
+            view! {
+                <ActionForm action=send attr:class="grid max-w-200 gap-4 rounded-lg border border-line bg-surface px-6 py-5">
+                    <p class="text-sm text-ink-3">"Select the people to invite. Selecting someone already invited sends a new link and ends the old one."</p>
+                    <ul class="grid divide-y divide-line-2">
+                        {rows.into_iter().map(|(id, name, l)| {
+                            let status = match l.login.as_str() {
+                                "invited" if l.expired => format!("Invite expired {}", l.expires.unwrap_or_default()),
+                                "invited" => format!("Invited, expires {}", l.expires.unwrap_or_default()),
+                                _ => "Not invited".to_owned(),
+                            };
+                            let (id2, name2) = (id.clone(), name.clone());
+                            view! {
+                                <li class="flex items-center gap-3"><label class="flex min-h-11 flex-1 items-center gap-3">
+                                    <input type="checkbox" name="ids[]" value=id class="size-4 accent-action"/>
+                                    <span class="text-ink">{name}</span>
+                                    <span class="ml-auto text-sm text-ink-3">{status}</span>
+                                </label>
+                                // Resend: a new link for this one person, the old one revoked (JavaScript only, like Copy)
+                                {(l.login == "invited").then(|| {
+                                    let (rid, rname) = (id2.clone(), name2.clone());
+                                    view! {
+                                        <button type="button" class="btn" aria-label=format!("Resend to {rname}")
+                                            on:click=move |_| { send.dispatch(InviteTeam { ids: vec![rid.clone()] }); }>"Resend"</button>
+                                    }
+                                })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                    <Alert message=Signal::derive(move || failure(send.value().get()))/>
+                    <button type="submit" class="btn pri justify-self-start" disabled=move || send.pending().get()
+                        aria-busy=move || send.pending().get().to_string()>
+                        {move || if send.pending().get() { "Inviting" } else { "Invite selected" }}
+                    </button>
+                </ActionForm>
+            }.into_any()
+        }}
+        {move || send.value().get().and_then(Result::ok).map(|sent| view! {
+            <section class="grid max-w-200 gap-3 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="links-h">
+                <h2 id="links-h" class="text-lg font-semibold text-ink">"One-time links"</h2>
+                <p class="text-sm text-ink-3">"Shown once. Send each to its person, valid for 7 days."</p>
+                {sent.into_iter().map(|(id, r)| {
+                    let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
+                    match r {
+                        Ok(link) => view! { <LinkRow name link/> }.into_any(),
+                        Err(m) => view! { <p class="text-sm text-danger">{format!("{name}: {m}")}</p> }.into_any(),
+                    }
+                }).collect_view()}
+            </section>
+        })}
+    }
+}
+
+/// One person's link in a read-only box with Copy.
+#[component]
+pub fn LinkRow(name: String, link: String) -> impl IntoView {
+    let copied = RwSignal::new(false);
+    let shown = link.clone();
+    view! {
+        <div class="grid gap-1">
+            <label class="text-sm font-medium text-ink-2">{name.clone()}
+                <input readonly class="mt-1 block h-(--size-input) w-full min-w-0 rounded-sm border border-line-input px-2.5 text-sm font-regular text-ink" value=shown/>
+            </label>
+            <div class="flex items-center gap-2">
+                <button type="button" class="btn" aria-label=format!("Copy link for {name}") on:click=move |_| {
+                    #[cfg(feature = "hydrate")]
+                    copy(&link);
+                    copied.set(true);
+                }>"Copy"</button>
+                <span class="text-sm text-ink-3" role="status">{move || if copied.get() { "Copied" } else { "" }}</span>
+            </div>
+        </div>
     }
 }
 

@@ -92,3 +92,93 @@ test("an unknown invite link asks for a new one", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ask HR for a new link");
   await noAxeViolations(page);
 });
+
+test("S6: HR invites several people at once, copies each link, and S11's Save & invite issues one", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-team`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  // the founding HR admin has a login, so there's no one to invite yet
+  await page.goto("/people/invite");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invite team");
+  await expect(page.getByText("Everyone's invited")).toBeVisible();
+  await noAxeViolations(page);
+
+  for (const [first, last] of [["Ruth", "Alvarez"], ["Sam", "Okafor"]]) {
+    await page.goto("/people/new");
+    await page.getByLabel("First name").fill(first);
+    await page.getByLabel("Last name").fill(last);
+    await page.getByLabel("Work email").fill(`${first.toLowerCase()}-${id}@e2e.test`);
+    await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+    await page.getByRole("button", { name: "Save without invite" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${first} ${last}`);
+  }
+
+  await page.goto("/people/invite");
+  await expect(page.getByRole("checkbox", { name: /Ruth Alvarez/ })).toBeVisible();
+  await expect(page.getByText("Not invited")).toHaveCount(2);
+  await noAxeViolations(page);
+  await page.getByRole("checkbox", { name: /Ruth Alvarez/ }).check();
+  await page.getByRole("checkbox", { name: /Sam Okafor/ }).check();
+  await page.getByRole("button", { name: "Invite selected" }).click();
+  const links = page.getByRole("region", { name: "One-time links" });
+  await expect(links.getByLabel("Ruth Alvarez", { exact: true })).toHaveValue(/\/invite\/[0-9a-f]{64}$/);
+  await expect(links.getByLabel("Sam Okafor", { exact: true })).toHaveValue(/\/invite\/[0-9a-f]{64}$/);
+  await links.getByRole("button", { name: "Copy link for Sam Okafor" }).click();
+  await expect(links.getByRole("status").filter({ hasText: "Copied" })).toHaveCount(1);
+  await expect(page.getByText(/Invited, expires/)).toHaveCount(2);
+  await noAxeViolations(page);
+
+  // Resend on one row: a fresh link for that person only
+  await page.getByRole("button", { name: "Resend to Sam Okafor" }).click();
+  await expect(page.getByRole("region", { name: "One-time links" }).getByLabel("Sam Okafor", { exact: true })).toHaveValue(/\/invite\/[0-9a-f]{64}$/);
+  await expect(page.getByRole("region", { name: "One-time links" }).getByLabel("Ruth Alvarez", { exact: true })).toHaveCount(0);
+
+  // S11 Save & invite: saved, and the link shows once on S11 (never in a URL)
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ana");
+  await page.getByLabel("Last name").fill("Diaz");
+  await page.getByLabel("Work email").fill(`ana-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save & invite" }).click();
+  const invited = page.getByRole("region", { name: "Ana Diaz is saved and invited" });
+  await expect(invited.getByLabel("Ana Diaz", { exact: true })).toHaveValue(/\/invite\/[0-9a-f]{64}$/);
+  expect(page.url()).not.toContain("invite/");
+  await noAxeViolations(page);
+  await invited.getByRole("link", { name: "Open profile" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ana Diaz");
+  await expect(page.getByRole("region", { name: "Login" })).toContainText(/Invited, expires/);
+});
+
+test("S6 is for HR admins only", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-team-emp`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save & invite" }).click();
+  const link = await page.getByRole("region", { name: "Ruth Alvarez is saved and invited" }).getByLabel("Ruth Alvarez", { exact: true }).inputValue();
+
+  await page.context().clearCookies();
+  await page.goto(link);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByRole("button", { name: "Set password & continue" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/invite");
+  await expect(page.getByRole("alert")).toHaveText("Only HR admins can invite people.");
+});
