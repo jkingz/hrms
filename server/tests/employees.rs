@@ -159,7 +159,7 @@ async fn the_directory_reads_each_employment_status_from_the_dates(pool: PgPool)
     .await
     .unwrap();
     let mut c = pool.acquire().await.unwrap();
-    let rows: Vec<(String, Option<String>, String)> = directory(&mut c)
+    let rows: Vec<(String, Option<String>, String)> = directory(&mut c, true, "")
         .await
         .unwrap()
         .into_iter()
@@ -212,7 +212,7 @@ async fn a_complete_employee_sorts_after_incomplete_ones_and_missing_names_what_
     .await
     .unwrap();
     let mut c = pool.acquire().await.unwrap();
-    let rows: Vec<(String, bool)> = directory(&mut c)
+    let rows: Vec<(String, bool)> = directory(&mut c, true, "")
         .await
         .unwrap()
         .into_iter()
@@ -263,6 +263,38 @@ async fn a_complete_employee_sorts_after_incomplete_ones_and_missing_names_what_
         .unwrap();
     assert_eq!(hana.len(), 11);
     assert_eq!(hana[0], "Job title");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_manager_lists_only_their_direct_reports_and_never_as_incomplete(pool: PgPool) {
+    hr(&pool).await;
+    sqlx::query(
+        "with m as (insert into employee (company_id, first_name, last_name, work_email, start_date)
+                    select company_id, 'Mia', 'Ward', 'mia@acme.test', '2025-01-01' from employee returning company_id, id)
+         insert into employee (company_id, first_name, last_name, work_email, start_date, manager_id)
+         select company_id, f, 'Lee', f || '@acme.test', '2025-01-01', case f when 'Sam' then id end
+         from m, (values ('Sam'), ('Kim')) v (f)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mia: String = sqlx::query_scalar("select id::text from employee where first_name = 'Mia'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    let rows = directory(&mut c, false, &mia).await.unwrap();
+    // Sam only (not Kim, not Mia, not Hana), and nothing says what is missing
+    assert_eq!(
+        rows.iter().map(|r| (r.1.as_str(), r.7)).collect::<Vec<_>>(),
+        [("Sam Lee", false)]
+    );
+    // someone with no reports sees no one
+    let sam: String = sqlx::query_scalar("select id::text from employee where first_name = 'Sam'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(directory(&mut c, false, &sam).await.unwrap().is_empty());
 }
 
 /// A form's fields, from (field, value) pairs.
