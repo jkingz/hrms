@@ -73,7 +73,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
-                    <Route path=StaticSegment("me") view=NotFound/>
+                    <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("notifications") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
