@@ -32,6 +32,15 @@ Coding mode: Ponytail (full), the smallest complete change; known limits get a `
 | Post on a PR or issue | `/leaving-pr-comment` |
 | Design (resume) | `/uxui-workflow` |
 
+**PR body.** An AI-written PR body starts with this note, before "Closes #n". Get `<login>` from `gh api user -q .login` when you open the PR (never hardcode it; plain link, no `@`):
+
+```markdown
+> [!NOTE]
+> Written by Claude Code for the PR Author: [<img src="https://github.com/<login>.png?size=20" width="20" height="20" align="absmiddle" alt=""> <login>](https://github.com/<login>). Verify independently.
+```
+
+For another tool, change the tool name.
+
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
 
 ## Status

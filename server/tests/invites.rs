@@ -68,10 +68,6 @@ async fn a_link_works_once_and_resend_revokes_the_old_one(pool: PgPool) {
         state(&mut c, &hr, &ruth).await.unwrap().unwrap().login,
         "active"
     );
-    assert!(
-        issue(&mut c, &hr, &ruth).await.unwrap().is_err(),
-        "already has a login"
-    );
     let changes: i64 = sqlx::query_scalar("select count(*) from field_change")
         .fetch_one(&pool)
         .await
@@ -157,4 +153,57 @@ async fn only_hr_admins_invite_and_an_email_in_use_is_refused(pool: PgPool) {
     .unwrap();
     assert!(issue(&mut c, &emp, &ruth).await.unwrap().is_err());
     assert!(state(&mut c, &emp, &ruth).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_reset_link_sets_a_new_password_and_ends_other_sessions(pool: PgPool) {
+    let (hr, ruth) = setup(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let first = issue(&mut c, &hr, &ruth).await.unwrap().unwrap();
+    let user = accept(&mut c, &first, "old").await.unwrap().unwrap();
+    sqlx::query(
+        "insert into session (token_hash, user_id, expires_at) values ('\\x01', $1::uuid, now() + interval '1 hour')",
+    )
+    .bind(&user)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // HR can reset an active User; the link says it resets, and an old invite link stays dead
+    let reset = issue(&mut c, &hr, &ruth).await.unwrap().unwrap();
+    assert!(info(&mut c, &reset).await.unwrap().unwrap().2);
+    assert!(info(&mut c, &first).await.unwrap().is_none());
+    accept(&mut c, &reset, "new").await.unwrap().unwrap();
+    let (hash, sessions): (String, i64) = sqlx::query_as(
+        "select (select password_hash from app_user where id = $1::uuid),
+                (select count(*) from session where user_id = $1::uuid)",
+    )
+    .bind(&user)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((&hash[..], sessions), ("new", 0));
+    assert!(
+        accept(&mut c, &reset, "again").await.unwrap().is_none(),
+        "used"
+    );
+
+    // HR admins reset each other; an Employee can't; a disabled login can't be reset
+    assert!(
+        issue(&mut c, &hr, &user).await.unwrap().is_err(),
+        "no such Employee id"
+    );
+    assert!(
+        issue(&mut c, &user, &ruth).await.unwrap().is_err(),
+        "Employee"
+    );
+    sqlx::query("update app_user set disabled_at = now() where id = $1::uuid")
+        .bind(&user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        issue(&mut c, &hr, &ruth).await.unwrap().is_err(),
+        "disabled"
+    );
 }
