@@ -438,6 +438,8 @@ pub async fn profile(
             documents: None,
             upload: None,
             history: None,
+            completeness: None,
+            recent: vec![],
         },
     )))
 }
@@ -1171,23 +1173,69 @@ pub async fn history_of(
     })
 }
 
+/// Completeness (GLOSSARY): the names of the items missing from employee `e`, joined to
+/// `employee_sensitive` as `s`. The one definition, for the S8 directory and the S9 meter.
+// shortcut: Documents aren't counted, `document_kind` has no required flag; add when it does
+const MISSING: &str = "array_remove(array[
+    case when coalesce(e.job_title, '') = '' then 'Job title' end,
+    case when e.department_id is null then 'Department' end,
+    case when e.employment_type is null then 'Employment type' end,
+    case when coalesce(e.phone, '') = '' then 'Phone' end,
+    case when coalesce(e.address, '') = '' then 'Address' end,
+    case when e.date_of_birth is null then 'Date of birth' end,
+    case when not exists (select from pay_rate x where x.employee_id = e.id) then 'Pay' end,
+    case when coalesce(s.bank_account_number, '') = '' then 'Bank account' end,
+    case when coalesce(s.national_id, '') = '' then 'National ID' end,
+    case when coalesce(s.tax_id, '') = '' then 'Tax ID' end,
+    case when not exists (select from emergency_contact x where x.employee_id = e.id) then 'Emergency contact' end
+], null)";
+
+/// What an Employee is missing (None once archived), for `ViewCompleteness`.
+pub async fn missing(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<Vec<String>>> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select {MISSING} from employee e
+         join company co on co.id = e.company_id
+         left join employee_sensitive s on s.employee_id = e.id
+         where e.id::text = $1 and (e.end_date is null or e.end_date >= (now() at time zone co.time_zone)::date)"
+    )))
+    .bind(id)
+    .fetch_optional(c)
+    .await
+}
+
+/// The JOB and PERSONAL fields changed in the last 7 days, for the S9 dot.
+pub async fn recent(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        // `add` writes its rows in the transaction that sets `created_at`, so they're not changes
+        "select distinct fc.field from field_change fc join employee e on e.id = fc.employee_id
+         where e.id::text = $1 and fc.entity = 'employee' and fc.changed_at > e.created_at
+           and fc.changed_at > now() - interval '7 days'",
+    )
+    .bind(id)
+    .fetch_all(c)
+    .await
+}
+
 /// S8: every Employee in the Company with their Employment status, read from their dates
-/// in the Company's time zone (TRD §9), in one query (§13), ordered by name.
+/// in the Company's time zone (TRD §9), in one query (§13), incomplete first then by name.
 pub async fn directory(c: &mut PgConnection) -> sqlx::Result<Vec<crate::Person>> {
-    sqlx::query_as(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        // MISSING is a constant
         "select e.id::text, e.first_name || ' ' || e.last_name, e.work_email::text, e.job_title,
-                d.name, m.first_name || ' ' || m.last_name,
-                case when e.end_date < t.today then 'archived'
-                     when e.end_date is not null then 'leaving'
-                     when e.start_date > t.today then 'upcoming'
-                     else 'employed' end
+                d.name, m.first_name || ' ' || m.last_name, t.status,
+                t.status <> 'archived' and cardinality({MISSING}) > 0 as incomplete
          from employee e
          join company co on co.id = e.company_id
-         cross join lateral (select (now() at time zone co.time_zone)::date as today) t
+         cross join lateral (select (now() at time zone co.time_zone)::date as today) d0
+         cross join lateral (select case when e.end_date < d0.today then 'archived'
+                                         when e.end_date is not null then 'leaving'
+                                         when e.start_date > d0.today then 'upcoming'
+                                         else 'employed' end as status) t
+         left join employee_sensitive s on s.employee_id = e.id
          left join department d on d.id = e.department_id
          left join employee m on m.id = e.manager_id
-         order by e.first_name, e.last_name",
-    )
+         order by incomplete desc, e.first_name, e.last_name"
+    )))
     .fetch_all(c)
     .await
 }

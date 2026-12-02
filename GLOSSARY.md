@@ -20,6 +20,10 @@ _Avoid_: Staff member, worker, person, profile
 Where an Employee is in their employment, read from their dates: upcoming, employed, leaving or archived.
 _Avoid_: Status (alone), active, draft
 
+**Completeness**:
+How much of an Employee's record HR has filled in, counted over 11 items: Job title, Department, Employment type, Phone, Address, Date of birth, Pay, Bank account, National ID, Tax ID and an Emergency contact. Read from the data, never stored. An Employee with any item missing is incomplete, which is not an Employment status.
+_Avoid_: Profile status, progress
+
 **Offboard**:
 HR setting an Employee's end date and reason, which makes their Employment status leaving.
 _Avoid_: Terminate, fire, deactivate

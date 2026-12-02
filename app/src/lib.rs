@@ -491,6 +491,10 @@ pub struct Record {
     pub upload: Option<Vec<(String, String)>>,
     /// For whoever may see it (`ViewFieldHistory`): the Field history, newest first.
     pub history: Option<History>,
+    /// For HR (`ViewCompleteness`), unless archived: the names of the items missing.
+    pub completeness: Option<Vec<String>>,
+    /// The JOB and PERSONAL fields changed in the last 7 days that this viewer sees.
+    pub recent: Vec<String>,
 }
 
 /// S10's Field history for one Employee: when the record was created, and each change after.
@@ -556,6 +560,7 @@ pub type Person = (
     Option<String>,
     Option<String>,
     String,
+    bool,
 );
 
 #[cfg(feature = "ssr")]
@@ -686,6 +691,14 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
                 .await?,
             );
         }
+        if authorize(&me, Action::ViewCompleteness, &target).is_ok() {
+            record.completeness = employees::missing(c, &id).await?;
+        }
+        // only fields this viewer sees, so a manager can't tell a Personal field changed
+        record.recent = employees::recent(c, &id).await?;
+        record
+            .recent
+            .retain(|f| record.fields.iter().any(|(k, ..)| k == f));
         record.documents = documents::list(c, &user, &id).await?;
         record.upload = documents::kinds(c, &user, &id).await?;
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
@@ -2724,7 +2737,7 @@ fn signed_in_page(
 
 /// S8's status filters: (Employment status, button label, what an empty filter says).
 /// "All" is everyone not archived, as in the design.
-// shortcut: no Incomplete, Needs attention (#76) or Invited (M4) filters yet, and no Department filter.
+// shortcut: no Invited (M4) filter yet, and no Department filter.
 const STATUSES: [(&str, &str, &str); 5] = [
     ("", "All", "No one here yet"),
     ("upcoming", "Upcoming", "No one is about to start"),
@@ -2879,7 +2892,7 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
                                 <th class=th>"Status"</th>
                             </tr></thead>
                             <tbody>
-                                {list.into_iter().map(|(id, name, email, title, department, manager, status)| {
+                                {list.into_iter().map(|(id, name, email, title, department, manager, status, incomplete)| {
                                     let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
                                     let label = STATUSES.iter().find(|(k, ..)| *k == status).map_or("", |(_, l, _)| l);
                                     let chip = if status == "employed" { "chip ok" } else { "chip" };
@@ -2898,7 +2911,7 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
                                             <td class=td>{title}</td>
                                             <td class=td.to_owned() + " max-[1099px]:hidden">{department}</td>
                                             <td class=td.to_owned() + " max-[1279px]:hidden">{manager.map_or_else(|| none().into_any(), |m| m.into_any())}</td>
-                                            <td class=td><span class=chip>{label}</span></td>
+                                            <td class=td><span class=chip>{label}</span>{incomplete.then(|| view! { " "<span class="chip">"Incomplete"</span> })}</td>
                                         </tr>
                                     }
                                 }).collect_view()}
@@ -2907,7 +2920,7 @@ fn Directory(rows: Vec<Person>) -> impl IntoView {
                     </div>
                     <div class="flex justify-between gap-4 border-t border-line px-4 py-3 text-sm text-ink-3">
                         <span>{format!("Showing {n} of {of}")}</span>
-                        <span>"By name"</span>
+                        <span>"Incomplete first, then by name"</span>
                     </div>
                 }.into_any()
             }}
@@ -3134,6 +3147,20 @@ fn ProfilePage() -> impl IntoView {
                                 <div>
                                     <h1 class="text-xl font-semibold text-ink">{name}</h1>
                                     <p class="text-sm text-ink-2">{meta}</p>
+                                    {record.completeness.clone().map(|missing| {
+                                        // rounds down, so 100% only when nothing is missing
+                                        let pct = (11 - missing.len()) * 100 / 11;
+                                        view! {
+                                            <p class="flex items-center gap-2.5 text-sm text-ink-2">
+                                                <span class="h-1.5 w-24 overflow-hidden rounded-full bg-line-2" role="progressbar"
+                                                    aria-label="Profile completeness" aria-valuenow=pct aria-valuemin="0" aria-valuemax="100">
+                                                    <span class="block h-full bg-ok" style=format!("width:{pct}%")></span>
+                                                </span>
+                                                {if missing.is_empty() { "Profile complete".to_owned() }
+                                                 else { format!("Profile {pct}% complete. Missing: {}", missing.join(", ")) }}
+                                            </p>
+                                        }
+                                    })}
                                     {record.previously.clone().map(|end| view! {
                                         <p class="text-sm text-ink-3">{format!("Previously employed until {end}")}</p>
                                     })}
@@ -3735,6 +3762,7 @@ fn Section(
     let saved = move || query.read().get("saved").as_deref() == Some(section);
     let heading = format!("{section}-h");
     let lower = title.to_lowercase();
+    let recent = record.recent.clone();
     let values: Vec<(&'static str, &'static str, String, Option<String>)> = fields
         .iter()
         .filter_map(|(f, label)| {
@@ -3754,18 +3782,21 @@ fn Section(
     let body = if editing && record.edit.is_some() {
         view! { <SectionForm id section lower values record save/> }.into_any()
     } else {
-        let mut rows: Vec<(&str, Option<String>)> = values
+        let mut rows: Vec<(&str, Option<String>, bool)> = values
             .into_iter()
-            .map(|(_, label, _, shown)| (label, shown))
+            .map(|(f, label, _, shown)| (label, shown, recent.iter().any(|r| r == f)))
             .collect();
         if section == "job" {
-            rows.insert(0, ("Work email", Some(record.work_email.clone())));
+            rows.insert(0, ("Work email", Some(record.work_email.clone()), false));
         }
         view! {
             <dl>
-                {rows.into_iter().map(|(label, value)| view! {
+                {rows.into_iter().map(|(label, value, changed)| view! {
                     <div class=ROW>
-                        <dt class="text-sm text-ink-3">{label}</dt>
+                        <dt class="text-sm text-ink-3">{label}{changed.then(|| view! {
+                            <i class="ml-1.5 inline-block size-1.5 rounded-full bg-action align-middle" aria-hidden="true"></i>
+                            <span class="sr-only">" changed recently"</span>
+                        })}</dt>
                         <dd>{match value {
                             Some(v) => v.into_any(),
                             None => view! { <span class="text-ink-3">"Not set"</span> }.into_any(),
