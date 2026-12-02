@@ -32,15 +32,14 @@ Coding mode: Ponytail (full), the smallest complete change; known limits get a `
 | Post on a PR or issue | `/leaving-pr-comment` |
 | Design (resume) | `/uxui-workflow` |
 
-**PR body.** An AI-written PR body starts with the author note, before "Closes #n". Get `<login>` from `gh api user -q .login` when you open the PR (never hardcode it; plain link, no `@`), and name the tool and model that wrote it:
+**PR body.** An AI-written PR body starts with this note, before "Closes #n". Get `<login>` from `gh api user -q .login` when you open the PR (never hardcode it; plain link, no `@`):
 
 ```markdown
 > [!NOTE]
-> <img src="https://github.com/<login>.png?size=20" width="20" height="20" align="absmiddle" alt=""> Author: [<login>](https://github.com/<login>) · ![Claude Code · Sonnet 5.5](https://img.shields.io/badge/Claude_Code-Sonnet_5.5-D97757?logo=claude&logoColor=white)
-> Written by Claude Code for the PR author. Verify independently.
+> Written by Claude Code for the PR Author: [<login>](https://github.com/<login>). Verify independently.
 ```
 
-For another tool, change the badge text and `logo=` (Codex: `logo=openai`).
+For another tool, change the tool name.
 
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
 
