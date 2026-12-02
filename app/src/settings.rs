@@ -150,6 +150,8 @@ pub type Setup = (
     Option<String>,
     bool,
     bool,
+    bool,
+    bool,
 );
 
 pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
@@ -161,7 +163,14 @@ pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
                  from field_change f where f.entity = 'company' order by f.id desc limit 1),
                 exists (select from leave_type where archived_at is null),
                 exists (select from holiday
-                        where extract(year from day) = extract(year from current_date))
+                        where extract(year from day) = extract(year from current_date)),
+                -- Import people: an import finished, or anyone besides the signed-in HR admin
+                exists (select from import_job where status = 'imported')
+                  or exists (select from employee e
+                             where e.id is distinct from
+                                   (select employee_id from app_user where id = $1::uuid)),
+                -- Invite your team: any invite sent (invite has no RLS: filter by company)
+                exists (select from invite i where i.company_id = c.id)
          from company c",
     )
     .bind(user)

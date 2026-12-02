@@ -1,6 +1,6 @@
 // CSV import (S5, #95): nothing is written before Import, then the valid rows go in as one
 // transaction with Field history of source `import`, and error rows keep their messages.
-use app::import::{create, fix, run, save_matching, to_fix, view};
+use app::import::{create, fix, run, save_matching, to_fix, to_fix_count, view};
 use sqlx::PgPool;
 
 async fn hr(pool: &PgPool) -> String {
@@ -206,17 +206,20 @@ async fn the_inbox_has_no_rows_from_unfinished_imports_and_only_hr_sees_them(poo
         .unwrap()
         .unwrap();
     assert!(to_fix(&mut tx, &user).await.unwrap().unwrap().is_empty());
+    assert_eq!(to_fix_count(&mut tx, &user).await.unwrap(), Some(0));
     assert_eq!(
         fix(&mut tx, &user, &draft, 4, &values(&[])).await.unwrap(),
         Err("gone")
     );
     let job = imported(&mut tx, &user).await;
+    assert_eq!(to_fix_count(&mut tx, &user).await.unwrap(), Some(1));
 
     sqlx::query("update app_user set role = 'employee'")
         .execute(&mut *tx)
         .await
         .unwrap();
     assert!(to_fix(&mut tx, &user).await.unwrap().is_none());
+    assert_eq!(to_fix_count(&mut tx, &user).await.unwrap(), None);
     assert_eq!(
         fix(
             &mut tx,
