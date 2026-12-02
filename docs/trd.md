@@ -177,7 +177,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 | Area | Requirement |
 |---|---|
 | Performance | With 200 employees, server time at p95 under 300 ms for pages and server functions. Directory and inbox load in one query each, with no N+1 queries. |
-| First load | Pages are readable and links work before WebAssembly finishes loading. WebAssembly bundle under 1 MB compressed. |
+| First load | Pages are readable and links work before WebAssembly finishes loading. WebAssembly bundle under 1 MB compressed. Release builds erase component types to stay under it ([ADR 0006](adr/0006-erase-components-in-release.md)). |
 | Phones | Employee screens are usable on a mid-range phone on a slow 4G connection |
 | Browsers | Last two versions of Chrome, Edge, Firefox and Safari (including iOS Safari) |
 | Accessibility | WCAG 2.2 AA: automated axe checks in end-to-end tests, plus a manual keyboard and screen-reader pass for every key screen (design-system.md §8) |
