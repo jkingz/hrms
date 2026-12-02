@@ -804,6 +804,23 @@ const MATCHED_CELLS: &str = "array(select coalesce(h->>'field', '')
         from jsonb_array_elements(j.header_matching) with ordinality t (h, o) order by o),
     array(select jsonb_array_elements_text(r.data))";
 
+/// Which import rows are in the HR inbox: a finished import's rows that didn't become Employees.
+const TO_FIX: &str = "j.status = 'imported' and r.employee_id is null and r.errors <> '[]'";
+
+/// The HR inbox's item count for the rail (#104): imports with rows to fix. None for anyone
+/// who may not import.
+pub async fn to_fix_count(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<i64>> {
+    if !allowed(c, user).await? {
+        return Ok(None);
+    }
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select count(distinct j.id) from import_row r join import_job j on j.id = r.job_id where {TO_FIX}"
+    )))
+    .fetch_one(c)
+    .await
+    .map(Some)
+}
+
 /// The HR inbox's import rows (#98): every row of a finished import that didn't become an
 /// Employee, oldest import first, in one query. None for anyone who may not import.
 pub async fn to_fix(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Vec<RowToFix>>> {
@@ -824,7 +841,7 @@ pub async fn to_fix(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Vec
                 array(select e->>'field' from jsonb_array_elements(r.errors) e),
                 array(select e->>'message' from jsonb_array_elements(r.errors) e)
          from import_row r join import_job j on j.id = r.job_id
-         where j.status = 'imported' and r.employee_id is null and r.errors <> '[]'
+         where {TO_FIX}
          order by j.created_at, j.id, r.row_number"
     )))
     .fetch_all(c)

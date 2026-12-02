@@ -1114,6 +1114,8 @@ pub async fn setup_status() -> Result<
         Option<String>,
         bool,
         bool,
+        bool,
+        bool,
     )>,
     ServerFnError,
 > {
@@ -1221,16 +1223,33 @@ fn SignedIn() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let path = leptos_router::hooks::use_location().pathname;
     let sign_out = ServerAction::<SignOut>::new();
+    // shared by HR's home and the rail's Inbox count, which a fix changes
+    let fix = ServerAction::<inbox::FixImportRow>::new();
+    provide_context(fix);
+    // HR's only; refetched after a fix and on each navigation (an import adds rows)
+    let count = Resource::new(
+        move || (fix.version().get(), path.get()),
+        move |_| async move {
+            match me.await {
+                Ok(Some((_, true, _))) => inbox::inbox_count().await.ok(),
+                _ => None,
+            }
+        },
+    );
     view! {
         <div class="app [&:not(:has(>nav))]:contents">
-            <Suspense fallback=|| ()>
+            // a Transition, so a refetched count doesn't blank the rail
+            <Transition fallback=|| ()>
                 {move || Suspend::new(async move {
                     match me.await {
-                        Ok(Some((_, hr, manager))) => Some(view! { <Rail links=destinations(hr, manager)/> }),
+                        Ok(Some((_, hr, manager))) => {
+                            let badge = count.await.filter(|n| *n > 0);
+                            Some(view! { <Rail links=destinations(hr, manager) badge/> })
+                        }
                         _ => None,
                     }
                 })}
-            </Suspense>
+            </Transition>
             <div>
                 <Suspense fallback=|| ()>
                     {move || Suspend::new(async move {
@@ -1269,7 +1288,7 @@ fn SignedIn() -> impl IntoView {
 }
 
 #[component]
-fn Rail(links: &'static [Destination]) -> impl IntoView {
+fn Rail(links: &'static [Destination], badge: Option<i64>) -> impl IntoView {
     view! {
         <nav class="nav" aria-label="Main">
             <div class="logo" aria-hidden="true">"H"</div>
@@ -1278,6 +1297,10 @@ fn Rail(links: &'static [Destination]) -> impl IntoView {
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                         aria-hidden="true" inner_html=icon></svg>
                     {label}
+                    {badge.filter(|_| href == "/").map(|n| view! {
+                        <span class="sr-only">{format!(", {n} need you")}</span>
+                        <span class="badge" aria-hidden="true">{n}</span>
+                    })}
                 </A>
             }).collect_view()}
         </nav>
@@ -1315,7 +1338,7 @@ fn NotFound() -> impl IntoView {
 fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let setup = Resource::new(|| (), |_| setup_status());
-    let fix = ServerAction::<inbox::FixImportRow>::new();
+    let fix = expect_context::<ServerAction<inbox::FixImportRow>>();
     // only HR (who sees the checklist) has an inbox
     let rows = Resource::new(
         move || fix.version().get(),
@@ -1332,7 +1355,10 @@ fn HomePage() -> impl IntoView {
                 match me.await {
                     Ok(Some((name, ..))) => {
                         let page = match setup.await {
-                            Ok(Some(s)) => inbox::home(rows.await, fix, view! { <Checklist setup=s/> }.into_any()),
+                            Ok(Some(s)) => {
+                                let done = steps_done(&s).iter().all(|d| *d);
+                                inbox::home(rows.await, fix, view! { <Checklist setup=s/> }.into_any(), done)
+                            }
                             _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
                         };
                         view! {
@@ -1392,26 +1418,34 @@ const STEPS: [(&str, &str, i32, &str, &str, &str); 5] = [
     ),
 ];
 
+/// Which of S3's steps are done, from `setup_status`.
+fn steps_done(s: &Setup) -> [bool; 5] {
+    [s.4.is_some(), s.6, s.7, s.8, s.9]
+}
+
+/// `setup_status`'s data: company, currency, date format, retention months, formats saved by
+/// and on, leave policy set, holidays added, people imported, team invited.
+type Setup = (
+    String,
+    String,
+    String,
+    i32,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+    bool,
+    bool,
+);
+
 const CHECK: &str = r#"<path d="M5 12l4 4 10-10"/>"#;
 
 /// S3, the HR inbox's day-one state (#36). Each step's status comes from the data; skipping
 /// only moves the selection, so a skipped step stays open.
 #[component]
-fn Checklist(
-    setup: (
-        String,
-        String,
-        String,
-        i32,
-        Option<String>,
-        Option<String>,
-        bool,
-        bool,
-    ),
-) -> impl IntoView {
-    let (company, currency, date_format, retention, by, on, leave, holidays) = setup;
-    // shortcut: Import people and Invite your team stay open until the data says when they're done
-    let done = [by.is_some(), leave, holidays, false, false];
+fn Checklist(setup: Setup) -> impl IntoView {
+    let done = steps_done(&setup);
+    let (company, currency, date_format, retention, by, on, ..) = setup;
     let count = done.iter().filter(|d| **d).count();
     let next = done.iter().position(|d| !d);
     let minutes: i32 = STEPS

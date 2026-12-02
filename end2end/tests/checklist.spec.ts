@@ -37,12 +37,45 @@ test("S3 works out each step's status from the data and skipping leaves a step o
   await expect(page.getByText("1 of 5 done · about 23 minutes left")).toBeVisible();
   await expect(page.getByRole("button", { name: /Company and formats/ })).toContainText("Done");
   await expect(page.getByRole("button", { name: /Leave policy/ })).toContainText("Next · about 5 min");
-  // Import people and Invite team stay open until M4
   await expect(page.getByRole("button", { name: /Import people/ })).toContainText("About 10 min");
   await expect(page.getByRole("button", { name: /Invite your team/ })).toContainText("About 5 min");
   await page.getByRole("button", { name: /Company and formats/ }).click();
   await expect(page.getByText(/^Done\. USD · dates like 2025-11-22/)).toBeVisible();
   await expect(page.getByText(/^You, \d{4}-\d{2}-\d{2}$/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Change company and formats" })).toBeVisible();
+  await noAxeViolations(page);
+
+  // all done: leave policy and holidays saved, someone added (Import people) and invited
+  await page.goto("/setup?step=leave");
+  await page.getByRole("button", { name: "Save & continue" }).click();
+  await expect(page).toHaveURL("/setup?step=holidays");
+  await page.getByRole("button", { name: "Add a holiday" }).click();
+  await page.getByRole("textbox", { name: "Date" }).fill(`${new Date().getFullYear()}-12-25`);
+  await page.getByRole("textbox", { name: "Name" }).fill("Christmas Day");
+  await page.getByRole("button", { name: "Save & continue" }).click();
+  await expect(page).toHaveURL("/setup?step=import");
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ana");
+  await page.getByLabel("Last name").fill("Diaz");
+  await page.getByLabel("Work email").fill(`ana-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ana Diaz");
+  await page.goto("/");
+  await expect(page.getByText("4 of 5 done")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Import people/ })).toContainText("Done");
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Sam");
+  await page.getByLabel("Last name").fill("Okafor");
+  await page.getByLabel("Work email").fill(`sam-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save & invite" }).click();
+  await expect(page.getByRole("region", { name: "Sam Okafor is saved and invited" })).toBeVisible();
+
+  // S7 empty state takes over once setup is done
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("You're up to date");
+  await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Setup checklist/ })).toHaveCount(0);
   await noAxeViolations(page);
 });
