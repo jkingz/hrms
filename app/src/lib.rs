@@ -13,6 +13,7 @@ pub mod documents;
 pub mod employees;
 pub mod format;
 mod home;
+pub mod invites;
 #[cfg(feature = "ssr")]
 pub mod settings;
 
@@ -55,6 +56,7 @@ pub fn App() -> impl IntoView {
                 <Route path=StaticSegment("terms") view=home::Terms/>
                 <Route path=StaticSegment("sign-up") view=SignUpPage/>
                 <Route path=StaticSegment("sign-in") view=SignInPage/>
+                <Route path=(StaticSegment("invite"), ParamSegment("token")) view=invites::InvitePage/>
                 // one Shell for every signed-in page, so moving between them redraws only <main>
                 <ParentRoute path=StaticSegment("") view=SignedIn>
                     // in order, so P1 arrives complete without JavaScript
@@ -3183,6 +3185,7 @@ fn ProfilePage() -> impl IntoView {
                             {record.contacts.clone().map(|contacts| view! {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
                             })}
+                            <invites::InviteSection id=id.clone()/>
                             {record.history.clone().map(|history| view! { <HistorySection history/> })}
                             {record.documents.clone().map(|docs| view! {
                                 <DocumentsSection id=id.clone() docs kinds=record.upload.clone()

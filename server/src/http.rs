@@ -102,7 +102,7 @@ impl Limit {
     }
 }
 
-/// Rate limits on server functions (TRD §3), per address: sign-in and sign-up 100 an hour each,
+/// Rate limits on server functions (TRD §3), per address: sign-in (and accepting an invite) and sign-up 100 an hour each,
 /// anything else 600 a minute (high, as a whole office can share one address).
 async fn rate_limit(req: Request<Body>, next: Next) -> Response {
     static SIGN_IN: LazyLock<Limit> = LazyLock::new(|| Limit::new(100, Duration::from_secs(3600)));
@@ -120,7 +120,8 @@ async fn rate_limit(req: Request<Body>, next: Next) -> Response {
         // behind the proxy the address is never loopback
         let ok = ip.is_loopback()
             || ANY.allows(ip, now)
-                && (!path.starts_with("/api/sign_in") || SIGN_IN.allows(ip, now))
+                && (!(path.starts_with("/api/sign_in") || path.starts_with("/api/accept_invite"))
+                    || SIGN_IN.allows(ip, now))
                 && (!path.starts_with("/api/sign_up") || SIGN_UP.allows(ip, now));
         if !ok {
             return (
@@ -289,7 +290,8 @@ mod tests {
         let app = layers(
             Router::new()
                 .route("/api/sign_in", axum::routing::post(ok))
-                .route("/api/sign_up", axum::routing::post(ok)),
+                .route("/api/sign_up", axum::routing::post(ok))
+                .route("/api/accept_invite", axum::routing::post(ok)),
         );
         let call = |path: &'static str, from: &'static str| {
             let req = Request::post(path)
@@ -298,15 +300,16 @@ mod tests {
                 .header("x-forwarded-for", from);
             app.clone().oneshot(req.body(Body::empty()).unwrap())
         };
-        for path in ["/api/sign_in", "/api/sign_up"] {
+        // accepting an invite shares sign-in's count, so it gets an address of its own here
+        for (path, ip) in [
+            ("/api/sign_in", "203.0.113.7"),
+            ("/api/sign_up", "203.0.113.7"),
+            ("/api/accept_invite", "203.0.113.9"),
+        ] {
             for _ in 0..100 {
-                assert_eq!(call(path, "203.0.113.7").await.unwrap().status(), 200);
+                assert_eq!(call(path, ip).await.unwrap().status(), 200);
             }
-            assert_eq!(
-                call(path, "203.0.113.7").await.unwrap().status(),
-                429,
-                "{path}"
-            );
+            assert_eq!(call(path, ip).await.unwrap().status(), 429, "{path}");
             assert_eq!(call(path, "198.51.100.1").await.unwrap().status(), 200);
             for _ in 0..101 {
                 assert_eq!(call(path, "127.0.0.1").await.unwrap().status(), 200);

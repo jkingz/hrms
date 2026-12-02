@@ -34,7 +34,7 @@ pub fn password_problem(password: &str) -> Option<&'static str> {
 static HASHING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 /// argon2id with the crate defaults, which are OWASP's: 19 MiB, 2 passes, 1 lane.
-async fn hash_password(password: String) -> Option<String> {
+pub async fn hash_password(password: String) -> Option<String> {
     let _turn = HASHING.acquire().await.ok()?;
     tokio::task::spawn_blocking(move || {
         Some(
@@ -52,11 +52,16 @@ pub fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-/// Starts a session and returns its `Set-Cookie` value. Only the token's SHA-256 is stored.
-pub async fn start_session(c: &mut PgConnection, user_id: &str) -> sqlx::Result<String> {
+/// 32 random bytes as hex, for a session cookie or an invite link.
+pub fn new_token() -> sqlx::Result<String> {
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| sqlx::Error::Protocol(format!("randomness: {e}")))?;
-    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(raw.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Starts a session and returns its `Set-Cookie` value. Only the token's SHA-256 is stored.
+pub async fn start_session(c: &mut PgConnection, user_id: &str) -> sqlx::Result<String> {
+    let token = new_token()?;
     sqlx::query(
         "insert into session (token_hash, user_id, expires_at)
          values ($1, $2::uuid, now() + interval '8 hours')",
