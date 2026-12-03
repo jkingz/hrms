@@ -10,6 +10,14 @@ codegen-units = 1
 lto = true
 opt-level = "z"
 
+# Dev builds: debug info only as line tables for our crates and none for dependencies,
+# which roughly halves target/debug. Full debugging for one run: CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Exact versions, per TRD §1. Bump deliberately; Leptos changes API between minors.
 [workspace.dependencies]
 leptos = "=0.8.23"

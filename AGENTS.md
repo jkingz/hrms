@@ -117,12 +117,12 @@ Then cut the branch. If `main` can't fast-forward or the tree isn't clean, stop 
 
 - `git worktree list`: any worktree whose branch is in `git branch --merged main` is stale.
 - `git branch --merged main`: merged local branches still around.
-- `du -sh target ../HRMS-*/target 2>/dev/null`: due when a `target/` passes 5 GB, or any worktree `target/` belongs to a stale worktree.
+- `du -sh target ../HRMS-*/target 2>/dev/null`: due when a `target/` passes 10 GB, or any worktree `target/` belongs to a stale worktree.
 - `pgrep -fl "target/release/server|postgres -D|cargo"` and `lsof -i :3000 -i :54329`: leftover dev server, database or build from an earlier session (rule 5).
 
 
 Feature work often happens in a git worktree beside this checkout (`../HRMS-<feature>`), and each worktree has its own multi-GB `target/`. When a feature branch has been merged into `main`:
 
 1. If it was built in a worktree, check `git -C <worktree> status --short` is empty, then from this checkout run `git worktree remove <worktree>` and `git branch -d <branch>`. Removing the worktree deletes its `target/` too.
-2. In this checkout, run `cargo sweep --time 7` (install once with `cargo install cargo-sweep`) to delete build files unused for 7 days. Don't run `cargo clean` unless asked: it forces a full rebuild.
+2. In this checkout, run `cargo sweep --maxsize 10GB` (install once with `cargo install cargo-sweep`) to delete the oldest build files until `target/` is under 10 GB. A size cap, not an age: a day of builds can fill the disk. Don't run `cargo clean` unless asked: it forces a full rebuild.
 3. Never remove a worktree with uncommitted changes, or one whose branch isn't merged (`git branch --merged main` must list it).
