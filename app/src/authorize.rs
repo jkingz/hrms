@@ -56,6 +56,8 @@ pub enum Action {
     /// S20: who revealed which sensitive value of whom
     ViewAccessLog,
     ManageSettings,
+    /// S7: approve or decline an Employee's proposed change, or undo that
+    DecideChange,
     Import,
     PayrollExport,
     Invite,
@@ -103,7 +105,7 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         | DownloadOwnData => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
-        | ManageSettings | Import | PayrollExport | Invite | Offboard => hr,
+        | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -192,6 +194,7 @@ mod tests {
         (ViewAccessLog, "YYY ... .."),
         // Settings, import, export, invites, offboarding: HR admin only
         (ManageSettings, "YYY ... .."),
+        (DecideChange, "YYY ... .."),
         (Import, "YYY ... .."),
         (PayrollExport, "YYY ... .."),
         (Invite, "YYY ... .."),
@@ -236,7 +239,7 @@ mod tests {
             role: Role::Employee,
             employee_id: ME,
         };
-        for action in [ManageSettings, Import, PayrollExport, Invite] {
+        for action in [ManageSettings, DecideChange, Import, PayrollExport, Invite] {
             assert_eq!(
                 authorize(&hr, action, &Target::Company),
                 Ok(()),

@@ -15,12 +15,12 @@ const GONE: &str = "That contact was removed. Reload to see the current list.";
 
 /// What `field` is about: `Personal(column)`, or `Contact(id or "new", column)` for
 /// `contact:<id>.<column>`.
-enum Field<'a> {
+pub(crate) enum Field<'a> {
     Personal(&'static str),
     Contact(&'a str, &'static str),
 }
 
-fn parse(field: &str) -> Option<Field<'_>> {
+pub(crate) fn parse(field: &str) -> Option<Field<'_>> {
     if let Some(f) = PERSONAL.iter().find(|f| **f == field) {
         return Some(Field::Personal(f));
     }
@@ -264,6 +264,21 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
     .bind(id)
     .fetch_all(&mut *c)
     .await?;
+    // the last decision on each field, for a fortnight; the Employee sees it until it ages out
+    // shortcut: no "seen" state, so a decision stays on its field for 14 days
+    let decided = sqlx::query_as(
+        "select distinct on (i.field) i.field, i.status::text, i.decline_note,
+                (i.decided_at at time zone co.time_zone)::date::text
+         from change_request_item i
+         join change_request r on r.id = i.request_id
+         join company co on co.id = r.company_id
+         where r.employee_id::text = $1 and i.status in ('approved', 'declined')
+           and i.decided_at > now() - interval '14 days'
+         order by i.field, i.decided_at desc",
+    )
+    .bind(id)
+    .fetch_all(&mut *c)
+    .await?;
     let (date_format, hr): (String, Option<String>) = sqlx::query_as(
         "select co.date_format,
                 (select e.first_name from app_user u join employee e on e.id = u.employee_id
@@ -275,6 +290,7 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
     Ok(Changes {
         draft,
         pending,
+        decided,
         date_format,
         hr,
     })

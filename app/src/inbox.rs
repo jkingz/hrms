@@ -1,8 +1,8 @@
 //! S7 Inbox, HR's home (#98, TRD §11): computed on each load, nothing stored. For now its only
-//! items are rows of finished imports that didn't become Employees, fixed here one at a time.
+//! items are proposed changes to approve (#108) and rows of finished imports that didn't become Employees, fixed here one at a time.
 //! With nothing to fix, home is the S3 setup checklist until setup is done, then "You're up to date";
 //! `?item=setup` opens the checklist from the queue. Chips and groups follow S7 (#104).
-// shortcut: import rows are the only items; change requests and reminders join in M5
+// shortcut: imports and proposed changes are the only items; leave and reminders join in M5
 
 use crate::{Alert, INPUT, INTERNAL, LABEL, failure};
 use leptos::form::ActionForm;
@@ -23,8 +23,24 @@ pub struct RowToFix {
     pub other: Vec<String>,
 }
 
+/// One proposed change waiting for HR, as S7 shows it: whose, what and when, `was` and `new` as
+/// shown (dates in the Company's format), and the last change to that record ("" when none).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Approval {
+    pub id: String,
+    pub employee: String,
+    pub who: String,
+    pub first: String,
+    pub title: String,
+    pub label: String,
+    pub was: Option<String>,
+    pub new: Option<String>,
+    pub sent: String,
+    pub last: String,
+}
+
 #[cfg(feature = "ssr")]
-const ONLY_HR: &str = "Only HR admins can fix imported rows.";
+const ONLY_HR: &str = "Only HR admins can use the inbox.";
 
 /// The rows to fix, for whoever may import; an error for anyone else.
 #[server]
@@ -62,29 +78,83 @@ pub async fn fix_import_row(
     }
 }
 
-/// The item count on the rail's Inbox link, for whoever may import; an error for anyone else.
+/// The item count on the rail's Inbox link, for HR admins; an error for anyone else.
 #[server]
 pub async fn inbox_count() -> Result<i64, ServerFnError> {
-    crate::auth::in_session(async |c, user| crate::import::to_fix_count(c, &user).await)
+    crate::auth::in_session(async |c, user| {
+        let imports = crate::import::to_fix_count(c, &user).await?;
+        let changes = crate::decide::count(c, &user).await?;
+        Ok(imports.zip(changes).map(|(a, b)| a + b))
+    })
+    .await
+    .map_err(|e| crate::internal("inbox count", e))?
+    .flatten()
+    .ok_or_else(|| ServerFnError::new(ONLY_HR))
+}
+
+/// The proposed changes waiting for HR, for HR admins; an error for anyone else.
+#[server]
+pub async fn approvals() -> Result<Vec<Approval>, ServerFnError> {
+    crate::auth::in_session(async |c, user| crate::decide::pending(c, &user).await)
         .await
-        .map_err(|e| crate::internal("inbox count", e))?
+        .map_err(|e| crate::internal("approvals", e))?
         .flatten()
         .ok_or_else(|| ServerFnError::new(ONLY_HR))
 }
 
-/// Item types in chip order: the `?type=` value, its chip label and its queue group.
-// shortcut: imports are the only type; Pinned, Approvals and Reminders join with their items (M4–M7)
-const KINDS: [(&str, &str, &str); 1] = [("imports", "Imports", "Blocking")];
+/// HR's decision on one proposed change: `verdict` is "approve", "decline" (with the `note` the
+/// Employee will see) or "undo". Returns (the item, what happened, whether it can be undone).
+#[server]
+pub async fn decide_change(
+    item: String,
+    verdict: String,
+    #[server(default)] note: String,
+) -> Result<(String, String, bool), ServerFnError> {
+    let failed = |why: &str| {
+        let verb = if verdict == "undo" { "undo" } else { &verdict };
+        ServerFnError::new(format!(
+            "Couldn't {verb}: {why} Nothing was changed. Select {} to try again.",
+            match verdict.as_str() {
+                "decline" => "Decline",
+                "undo" => "Undo",
+                _ => "Approve",
+            }
+        ))
+    };
+    let r = crate::auth::in_session(async |c, user| {
+        crate::decide::decide(c, &user, &item, &verdict, &note).await
+    })
+    .await
+    .map_err(|e| {
+        crate::internal("decide change", e);
+        failed("something went wrong on our side.")
+    })?;
+    match r.flatten() {
+        Some(Ok((text, undoable))) => Ok((item, text, undoable)),
+        Some(Err(m)) => Err(failed(&m)),
+        None => Err(ServerFnError::new(ONLY_HR)),
+    }
+}
 
-/// The split queue and pane: chips, then one queue item per import with rows to fix, grouped,
-/// then the setup checklist while it's unfinished. `rows` is never empty.
+/// Item types in chip order: the `?type=` value, its chip label and its queue group.
+// shortcut: Pinned and Reminders join with their items (M5–M7)
+const KINDS: [(&str, &str, &str); 2] = [
+    ("imports", "Imports", "Blocking"),
+    ("approvals", "Approvals", "Approvals"),
+];
+
+/// The split queue and pane: chips, then the queue (imports with rows to fix, then proposed
+/// changes), then the setup checklist while it's unfinished. `rows` and `approvals` are never
+/// both empty.
 #[component]
 pub fn Inbox(
     rows: Vec<RowToFix>,
+    approvals: Vec<Approval>,
     item: Option<String>,
     kind: Option<String>,
     setup_done: bool,
     fix: ServerAction<FixImportRow>,
+    decide: ServerAction<DecideChange>,
 ) -> impl IntoView {
     let mut jobs: Vec<(String, String, usize)> = vec![];
     for r in &rows {
@@ -93,14 +163,27 @@ pub fn Inbox(
             None => jobs.push((r.job.clone(), r.filename.clone(), 1)),
         }
     }
-    // every item is an import for now, so a type filter either keeps them all or is unknown
     let kind = kind.filter(|k| KINDS.iter().any(|(t, ..)| t == k));
-    let selected = jobs
+    let (imports, changes) = (jobs.len(), approvals.len());
+    // a type filter hides the other kind's items, and the pane follows the first one left
+    let (show_jobs, show_changes) = match kind.as_deref() {
+        Some("imports") => (true, false),
+        Some("approvals") => (false, true),
+        _ => (true, true),
+    };
+    let ids = jobs
         .iter()
-        .find(|j| Some(&j.0) == item.as_ref())
-        .unwrap_or(&jobs[0])
-        .clone();
-    let n = jobs.len();
+        .filter(|_| show_jobs)
+        .map(|j| &j.0)
+        .chain(approvals.iter().filter(|_| show_changes).map(|a| &a.id))
+        .collect::<Vec<_>>();
+    let selected = ids
+        .iter()
+        .find(|id| Some(**id) == item.as_ref())
+        .or(ids.first())
+        .map(|id| (*id).clone())
+        .unwrap_or_default();
+    let n = imports + changes;
     let summary = if n == 1 {
         "1 thing needs you.".to_owned()
     } else {
@@ -108,24 +191,28 @@ pub fn Inbox(
     };
     let chip = "inline-flex min-h-7 items-center rounded-sm border border-line bg-surface px-2.5 text-sm font-medium \
         text-ink-2 aria-[current=true]:border-ink aria-[current=true]:bg-ink aria-[current=true]:text-surface";
-    let chips = std::iter::once(("", "All"))
-        .chain(KINDS.iter().map(|(t, label, _)| (*t, *label)))
-        .map(|(t, label)| {
+    let chips = std::iter::once(("", "All", n))
+        .chain(KINDS.iter().zip([imports, changes]).map(|((t, label, _), c)| (*t, *label, c)))
+        .filter(|(_, _, count)| *count > 0)
+        .map(|(t, label, count)| {
             let href = if t.is_empty() { "/".to_owned() } else { format!("/?type={t}") };
             let current = kind.as_deref().unwrap_or("") == t;
-            view! { <a class=chip href=href aria-current=current.then_some("true")>{format!("{label} {n}")}</a> }
+            view! { <a class=chip href=href aria-current=current.then_some("true")>{format!("{label} {count}")}</a> }
         })
         .collect_view();
     let prefix = kind
         .as_ref()
         .map_or(String::new(), |k| format!("type={k}&"));
-    let failed = move || matches!(fix.value().get(), Some(Err(_)));
+    let failed = move || {
+        matches!(fix.value().get(), Some(Err(_))) || matches!(decide.value().get(), Some(Err(_)))
+    };
     let item_class = "grid w-full gap-0.5 border-t border-line-2 px-5 py-3 hover:bg-surface-hover \
         aria-[current=true]:bg-action-tint aria-[current=true]:shadow-[inset_0_0_0_1.5px_var(--color-action)]";
     let queue = jobs
         .iter()
+        .filter(|_| show_jobs)
         .map(|(id, filename, rows)| {
-            let current = *id == selected.0;
+            let current = *id == selected;
             view! {
                 <li><a class=item_class href=format!("/?{prefix}item={id}") aria-current=current.then_some("true")
                     class=("!bg-danger-tint", move || current && failed()) on:click=move |_| fix.clear()>
@@ -136,11 +223,44 @@ pub fn Inbox(
             }
         })
         .collect_view();
-    let cards = rows
-        .into_iter()
-        .filter(|r| r.job == selected.0)
-        .map(|r| view! { <RowCard r fix/> })
+    let approval_queue = approvals
+        .iter()
+        .filter(|_| show_changes)
+        .map(|a| {
+            let current = a.id == selected;
+            let sub = format!("{} → {}", a.was.as_deref().unwrap_or("not set"), a.new.as_deref().unwrap_or("not set"));
+            view! {
+                <li><a class=item_class href=format!("/?{prefix}item={}", a.id) aria-current=current.then_some("true")
+                    class=("!bg-danger-tint", move || current && failed()) on:click=move |_| decide.clear()>
+                    <b class="font-medium">{format!("{} changed {}", a.who, a.label.to_lowercase())}</b>
+                    <span class="text-sm text-ink-2">{sub}</span>
+                    {move || (current && failed()).then(|| view! { <span class="chip danger mt-1.5 justify-self-start">"Couldn't decide"</span> })}
+                </a></li>
+            }
+        })
         .collect_view();
+    let pane = match jobs.iter().find(|j| j.0 == selected) {
+        Some(job) => {
+            let cards = rows
+                .into_iter()
+                .filter(|r| r.job == selected)
+                .map(|r| view! { <RowCard r fix/> })
+                .collect_view();
+            view! {
+                <div>
+                    <h2 id="pane-h" class="text-xl font-semibold text-ink">{format!("Import · {}", job.1)}</h2>
+                    <p class="mt-1 text-ink-2">"These rows didn't import. Fix each one here: when it passes, the person is added."</p>
+                </div>
+                <Alert message=Signal::derive(move || failure(fix.value().get()))/>
+                {cards}
+            }
+            .into_any()
+        }
+        None => match approvals.into_iter().find(|a| a.id == selected) {
+            Some(a) => view! { <ApprovalPane a decide/> }.into_any(),
+            None => ().into_any(),
+        },
+    };
     view! {
         <div class="-m-6 grid min-[900px]:grid-cols-[300px_minmax(0,1fr)] min-[1100px]:grid-cols-[340px_minmax(0,1fr)] min-[1280px]:grid-cols-[400px_minmax(0,1fr)]">
             <section class="border-line bg-surface min-[900px]:border-r" aria-label="Items that need you">
@@ -149,8 +269,14 @@ pub fn Inbox(
                     <p class="mt-1 mb-3 text-ink-2">{summary}</p>
                     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">{chips}</div>
                 </div>
-                <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[0].2}</h2>
-                <ul>{queue}</ul>
+                {(show_jobs && imports > 0).then(|| view! {
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[0].2}</h2>
+                    <ul>{queue}</ul>
+                })}
+                {(show_changes && changes > 0).then(|| view! {
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[1].2}</h2>
+                    <ul>{approval_queue}</ul>
+                })}
                 {(!setup_done && kind.is_none()).then(|| view! {
                     <ul><li><a class=item_class href="/?item=setup">
                         <b class="font-medium">"Setup checklist"</b>
@@ -158,15 +284,70 @@ pub fn Inbox(
                     </a></li></ul>
                 })}
             </section>
-            <section class="grid content-start gap-4 p-6" aria-labelledby="pane-h">
-                <div>
-                    <h2 id="pane-h" class="text-xl font-semibold text-ink">{format!("Import · {}", selected.1)}</h2>
-                    <p class="mt-1 text-ink-2">"These rows didn't import. Fix each one here: when it passes, the person is added."</p>
-                </div>
-                <Alert message=Signal::derive(move || failure(fix.value().get()))/>
-                {cards}
-            </section>
+            <section class="grid content-start gap-4 p-6" aria-labelledby="pane-h">{pane}</section>
         </div>
+    }
+}
+
+/// S7's pane for one proposed change: before → after, who sent it and the last change to the
+/// record, then Approve and Decline with a note. Each button is its own form, so it works
+/// without JavaScript.
+#[component]
+fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoView {
+    let pending = move || decide.pending().get();
+    let form = |verdict: &'static str, id: String| {
+        view! {
+            <input type="hidden" name="item" value=id/>
+            <input type="hidden" name="verdict" value=verdict/>
+        }
+    };
+    let approve_id = a.id.clone();
+    let (was, new) = (
+        a.was.unwrap_or_else(|| "not set".into()),
+        a.new.unwrap_or_else(|| "not set".into()),
+    );
+    view! {
+        <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="pane-h">
+            <div class="border-b border-line px-6 py-4">
+                <h2 id="pane-h" class="text-xl font-semibold text-ink">{format!("{} · {}", a.who, a.label)}</h2>
+                <p class="mt-1 text-ink-2">
+                    {(!a.title.is_empty()).then(|| format!("{} · ", a.title))}{format!("sent {}", a.sent)}
+                    " · "<a class="font-medium underline" href=format!("/people/{}", a.employee)>"Open profile"</a>
+                </p>
+            </div>
+            <dl class="grid gap-3 px-6 py-4">
+                <div class="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)]">
+                    <dt class="text-ink-2">{a.label.clone()}</dt>
+                    <dd class="grid gap-0.5 font-medium text-ink">
+                        <span><s class="font-normal text-ink-3">{was}</s>" "<span aria-label="changed to">"→"</span>" "{new}</span>
+                        <span class="text-sm font-normal text-ink-2">{format!("Changed by {} from their phone", a.first)}</span>
+                    </dd>
+                </div>
+                {(!a.last.is_empty()).then(|| view! {
+                    <div class="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)]">
+                        <dt class="text-ink-2">"Last change"</dt><dd>{a.last.clone()}</dd>
+                    </div>
+                })}
+            </dl>
+            <Alert message=Signal::derive(move || failure(decide.value().get()))/>
+            <div class="flex flex-wrap items-start gap-2 border-t border-line px-6 py-4">
+                <ActionForm action=decide attr:novalidate=true>
+                    {form("approve", approve_id)}
+                    <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>"Approve"</button>
+                </ActionForm>
+                <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
+                    {form("decline", a.id)}
+                    <details class="grid gap-2">
+                        <summary class="btn cursor-pointer">"Decline…"</summary>
+                        <label class=LABEL>
+                            {format!("Note for {}, who will see it", a.first)}
+                            <textarea class=INPUT name="note" rows="3"></textarea>
+                        </label>
+                        <button type="submit" class="btn justify-self-start" disabled=pending>"Decline"</button>
+                    </details>
+                </ActionForm>
+            </div>
+        </article>
     }
 }
 
@@ -232,11 +413,18 @@ fn RowCard(r: RowToFix, fix: ServerAction<FixImportRow>) -> impl IntoView {
     }
 }
 
+/// The import rows and the proposed changes, as loaded.
+pub type Queue = (
+    Result<Vec<RowToFix>, ServerFnError>,
+    Result<Vec<Approval>, ServerFnError>,
+);
+
 /// HR home: the inbox when something needs HR; with nothing, the checklist until setup is done
-/// (and at `?item=setup`), then "You're up to date".
+/// (and at `?item=setup`), then "You're up to date". A decision's result, with Undo, sits above.
 pub fn home(
-    rows: Option<Result<Vec<RowToFix>, ServerFnError>>,
+    rows: Option<Queue>,
     fix: ServerAction<FixImportRow>,
+    decide: ServerAction<DecideChange>,
     checklist: AnyView,
     setup_done: bool,
 ) -> AnyView {
@@ -254,6 +442,21 @@ pub fn home(
             }.into_any(),
         })
     };
+    // the toast outlives the item that left the queue; Undo is one more decision
+    let toast = move || {
+        decide.value().get().and_then(Result::ok).map(|(item, text, undoable)| view! {
+            <div role="status" class="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-4 rounded-md bg-ink px-4 py-3 text-sm text-surface">
+                <span>{text}</span>
+                {undoable.then(|| view! {
+                    <ActionForm action=decide>
+                        <input type="hidden" name="item" value=item/>
+                        <input type="hidden" name="verdict" value="undo"/>
+                        <button type="submit" class="font-medium underline">"Undo"</button>
+                    </ActionForm>
+                })}
+            </div>
+        })
+    };
     // tracked, so picking a queue item re-renders the page
     let (item, kind) = {
         let q = use_query_map().read();
@@ -262,15 +465,15 @@ pub fn home(
     let setup = item.as_deref() == Some("setup");
     // the result sits above the view, so it outlives the last row leaving the inbox
     let page = match rows {
-        Some(Ok(rows)) if !rows.is_empty() && !setup => {
-            view! { <Inbox rows item kind setup_done fix/> }.into_any()
+        Some((Ok(rows), Ok(approvals))) if !(rows.is_empty() && approvals.is_empty()) && !setup => {
+            view! { <Inbox rows approvals item kind setup_done fix decide/> }.into_any()
         }
-        Some(Ok(_)) if setup_done && !setup => view! { <UpToDate/> }.into_any(),
-        Some(Err(e)) if !setup => {
+        Some((Ok(_), Ok(_))) if setup_done && !setup => view! { <UpToDate/> }.into_any(),
+        Some((Err(e), _) | (_, Err(e))) if !setup => {
             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
             view! { <Alert message=Signal::stored(Some(m))/> {checklist} }.into_any()
         }
         _ => checklist,
     };
-    view! { {done} {page} }.into_any()
+    view! { {done} {page} {toast} }.into_any()
 }
