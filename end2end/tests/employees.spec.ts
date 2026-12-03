@@ -495,8 +495,12 @@ test("S10 History lists changes newest first, filters by section, and never carr
   await history.getByLabel("Section").selectOption("Emergency");
   await expect(history.getByText("No changes in this section.")).toBeVisible();
 
-  // neither the pay amount nor the account number is in the page
-  const html = await (await page.request.get(profile)).text();
+  // neither the pay amount nor the account number is in the page. Ids are random hex, so one
+  // can hold "3987" by chance: strip them first
+  const html = (await (await page.request.get(profile)).text()).replace(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+    "",
+  );
   expect(html).toContain("History");
   for (const secret of ["3,987", "3987", "55519384412"]) expect(html).not.toContain(secret);
 });
