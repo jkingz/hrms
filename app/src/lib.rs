@@ -81,9 +81,8 @@ pub fn App() -> impl IntoView {
                 <ParentRoute path=StaticSegment("") view=SignedIn>
                     // in order, so P1 arrives complete without JavaScript
                     <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
-                    // HR-only pages render whole before sending, so their 403 is the response's status
-                    <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> } ssr=SsrMode::Async/>
-                    <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> } ssr=SsrMode::Async/>
+                    <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
+                    <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
                     // shortcut: Leave and Payroll show the 404 until their screens are built (M2+).
                     <Route path=StaticSegment("people") view=PeoplePage/>
                     <Route path=StaticSegment("team") view=PeoplePage/>
@@ -93,9 +92,9 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("account")) view=account::Account ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("notifications") view=NotFound/>
-                    <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage ssr=SsrMode::Async/>
-                    <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage ssr=SsrMode::Async/>
-                    <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage ssr=SsrMode::Async/>
+                    <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
+                    <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
+                    <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
                 </ParentRoute>
             </Routes>
@@ -1356,14 +1355,11 @@ fn NotFound() -> impl IntoView {
     }
 }
 
-/// The 403: an HR-only page opened by someone who isn't an HR admin. Those pages render whole
-/// before sending (`SsrMode::Async`), so this status is set before the headers go out.
+/// The 403: an HR-only page opened by someone who isn't an HR admin.
+// shortcut: this and the 500 (`Failed`) stream after the headers, so the response is still a
+// 200; set the status with a blocking resource if a client ever needs the code.
 #[component]
 fn Forbidden() -> impl IntoView {
-    #[cfg(feature = "ssr")]
-    if let Some(r) = use_context::<leptos_axum::ResponseOptions>() {
-        r.set_status(axum::http::StatusCode::FORBIDDEN);
-    }
     view! {
         <main class=STATUS_MAIN>
             <Status code=403 icon=LOCK title="This page is for HR admins"
@@ -1404,8 +1400,6 @@ fn Status(
 
 /// What a page or section shows when its data didn't load (design-system §13): why, that nothing
 /// was lost, and Retry. A whole `page` that failed on our side gets the 500 frame.
-// shortcut: the 500 frame streams after the headers, so the response is still a 200 (the failure
-// is logged by `internal`); render the page Async, as the HR-only ones are, if a client needs the code.
 #[component]
 fn Failed(
     message: String,
