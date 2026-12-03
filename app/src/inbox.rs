@@ -451,7 +451,7 @@ pub fn home(
                     <ActionForm action=decide>
                         <input type="hidden" name="item" value=item/>
                         <input type="hidden" name="verdict" value="undo"/>
-                        <button type="submit" class="font-medium underline">"Undo"</button>
+                        <button type="submit" class="font-medium underline" disabled=move || decide.pending().get()>"Undo"</button>
                     </ActionForm>
                 })}
             </div>

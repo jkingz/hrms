@@ -780,6 +780,20 @@ pub async fn save_contact(
         return Ok(Err(crate::NO_ONE.to_owned()));
     }
     if contact.is_empty() {
+        // the same contact sent twice (a double click before the page hydrates) is added once
+        let twice: bool = sqlx::query_scalar(
+            "select exists (select from emergency_contact where employee_id::text = $1
+                and name = $2 and coalesce(relationship, '') = $3 and phone = $4)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(relationship)
+        .bind(phone)
+        .fetch_one(&mut *c)
+        .await?;
+        if twice {
+            return Ok(Ok(()));
+        }
         let cid: String = sqlx::query_scalar(
             "insert into emergency_contact (company_id, employee_id, name, relationship, phone, sort_order)
              select company_id, id, $2, nullif($3, ''), $4,
@@ -823,14 +837,15 @@ pub async fn save_contact(
 
 const GONE: &str = "That contact was removed. Reload to see the current list.";
 
-/// Removes an Emergency contact, or moves it "up" or "down" one place. Moving renumbers the
-/// list 0.. so contacts that share a sort order still move.
+/// Removes an Emergency contact, or moves it "up" or "down" one place from `from`, where the
+/// page showed it. Moving renumbers the list 0.. so contacts that share a sort order still move.
 pub async fn change_contact(
     c: &mut PgConnection,
     user: &str,
     id: &str,
     contact: &str,
     change: &str,
+    from: Option<usize>,
 ) -> sqlx::Result<Result<(), String>> {
     if !lock(c, id).await? {
         return Ok(Err(crate::NO_ONE.to_owned()));
@@ -845,6 +860,10 @@ pub async fn change_contact(
     let Some(at) = list.iter().position(|(i, _)| i == contact) else {
         return Ok(Err(GONE.to_owned()));
     };
+    // a second Move (a double click before the page hydrates) finds it moved already
+    if change != "remove" && from.is_some_and(|f| f != at) {
+        return Ok(Ok(()));
+    }
     let to = match change {
         "remove" => {
             let (name, rel, phone): (String, String, String) = sqlx::query_as(

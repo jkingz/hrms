@@ -885,6 +885,18 @@ async fn emergency_contacts_add_edit_move_and_remove_each_with_their_history(poo
         ["Lucía Ortega", "Ben Alvarez", "Ana Ruiz"]
     );
     assert_eq!(list[0].2, "Sister");
+    // the same new contact sent twice (a double click) is added once
+    save_contact(
+        &mut c,
+        &user,
+        &id,
+        "",
+        ["Ana Ruiz", "Friend", "+1 650 555 0119"],
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(contacts(&mut c, &id).await.unwrap().len(), 3);
     let (v1, rows) = edits(&pool).await;
     // 3 fields, then 2 with no relationship, then 3
     assert_eq!(rows.len(), 8, "{rows:?}");
@@ -922,11 +934,13 @@ async fn emergency_contacts_add_edit_move_and_remove_each_with_their_history(poo
         )]
     );
 
-    // moving up swaps two places; the first can't move up
-    change_contact(&mut c, &user, &id, &list[2].0, "up")
-        .await
-        .unwrap()
-        .unwrap();
+    // moving up swaps two places; the same Move sent twice moves once
+    for _ in 0..2 {
+        change_contact(&mut c, &user, &id, &list[2].0, "up", Some(2))
+            .await
+            .unwrap()
+            .unwrap();
+    }
     assert_eq!(
         names(contacts(&mut c, &id).await.unwrap()),
         ["Lucía Ortega", "Ana Ruiz", "Ben Alvarez"]
@@ -950,14 +964,15 @@ async fn emergency_contacts_add_edit_move_and_remove_each_with_their_history(poo
             ),
         ]
     );
-    change_contact(&mut c, &user, &id, &list[0].0, "up")
+    // the first can't move up
+    change_contact(&mut c, &user, &id, &list[0].0, "up", Some(0))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(edits(&pool).await.0, v3);
 
     // removing keeps the old values in history
-    change_contact(&mut c, &user, &id, &list[0].0, "remove")
+    change_contact(&mut c, &user, &id, &list[0].0, "remove", None)
         .await
         .unwrap()
         .unwrap();
@@ -1001,7 +1016,7 @@ async fn an_emergency_contact_without_a_name_or_phone_or_already_removed_is_refu
             .is_err()
     );
     assert!(
-        change_contact(&mut c, &user, &id, gone, "remove")
+        change_contact(&mut c, &user, &id, gone, "remove", None)
             .await
             .unwrap()
             .is_err()

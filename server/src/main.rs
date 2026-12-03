@@ -18,7 +18,6 @@ mod files;
 mod http;
 mod import;
 mod jobs;
-mod session;
 
 /// Database URLs come from the environment only (TRD §15).
 fn required_env(name: &str) -> String {
@@ -94,21 +93,6 @@ async fn main() {
             post({
                 let pool = pool.clone();
                 move |job, headers| import::run(pool.clone(), job, headers)
-            }),
-        )
-        .route(
-            "/api/session/left",
-            // a POST, as `/api/` refuses a call without an Origin and a browser's GET has none
-            post({
-                let pool = pool.clone();
-                move |headers| session::left(pool.clone(), headers)
-            }),
-        )
-        .route(
-            "/api/session/keep",
-            post({
-                let pool = pool.clone();
-                move |headers| session::keep(pool.clone(), headers)
             }),
         )
         .route(

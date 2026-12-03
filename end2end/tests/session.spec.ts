@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// #125: the unsaved-changes guard and the session-timeout warning (public/session.js).
+// #125: the unsaved-changes guard and the session-timeout warning (app/src/session.rs).
 async function signUp(page: Page, tag: string) {
   const email = `jordan-${tag}@e2e.test`;
   await page.goto("/sign-up");
@@ -18,6 +18,7 @@ test("leaving a form with unsaved changes asks first", async ({ page }, info) =>
   test.skip(info.project.name !== "desktop", "the rail link is the desktop way out");
   await signUp(page, `${Date.now()}-guard`);
   await page.goto("/settings");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" }); // the guard is the app's
   await page.getByLabel("Company name").fill("Changed but not saved");
 
   const asked: string[] = [];
@@ -40,7 +41,7 @@ test("two minutes before the session ends a dialog offers Stay signed in", async
   let kept = 0;
   await page.route("**/api/session/keep", (r) => {
     kept++;
-    return r.fulfill({ status: 204 });
+    return r.fulfill({ json: true });
   });
   await page.goto("/settings");
   const dialog = page.getByRole("dialog", { name: "Still there?" });
@@ -57,9 +58,10 @@ test("when the session ends the person is sent to sign in and their draft comes 
   const email = await signUp(page, `${Date.now()}-expiry`);
   await page.clock.install();
   await page.goto("/settings");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" }); // the guard is the app's
   await page.getByLabel("Company name").fill("Draft Co");
 
-  await page.route("**/api/session/left", (r) => r.fulfill({ status: 401 }));
+  await page.route("**/api/session/left", (r) => r.fulfill({ json: { seconds: 0 } }));
   await page.context().clearCookies(); // as an expired session leaves it, or /sign-in sends a signed-in User home
   await page.clock.runFor(31_000);
   await expect(page).toHaveURL("/sign-in");

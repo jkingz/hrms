@@ -110,6 +110,7 @@ fn Upload() -> impl IntoView {
         .read_untracked()
         .get("problem")
         .map(|p| problem_text(&p));
+    let sent = crate::sending();
     view! {
         <div class=format!("mx-auto mt-8 grid max-w-160 justify-items-center gap-2 rounded-lg border-[1.5px] border-dashed p-10 text-center {}",
             if problem.is_some() { "border-danger-line bg-danger-tint" } else { "border-line-input bg-surface" })>
@@ -118,13 +119,14 @@ fn Upload() -> impl IntoView {
             <p class="max-w-115 text-ink-2">
                 "Save it as a CSV file first, up to 2 MB and 1,000 rows. Columns are matched for you, and you check them before anything imports."
             </p>
-            <form method="post" action="/api/import" enctype="multipart/form-data" class="mt-2 grid justify-items-center gap-3">
+            <form method="post" action="/api/import" enctype="multipart/form-data" class="mt-2 grid justify-items-center gap-3"
+                on:submit=move |_| sent.set(true)>
                 <label class=LABEL>
                     "CSV file"
                     <input class="text-md text-ink" type="file" name="file" accept=".csv,text/csv"/>
                 </label>
                 <div class="flex flex-wrap justify-center gap-2">
-                    <button type="submit" class="btn pri">"Upload"</button>
+                    <button type="submit" class="btn pri" disabled=move || sent.get()>"Upload"</button>
                     <a class="btn" href="/import-template.csv" download="people-template.csv">"Download template"</a>
                 </div>
             </form>
@@ -142,6 +144,7 @@ fn Job(job: JobView) -> impl IntoView {
         .get("problem")
         .map(|p| problem_text(&p));
     let id = job.id.clone();
+    let sent = crate::sending();
     let JobView {
         filename,
         imported,
@@ -190,7 +193,7 @@ fn Job(job: JobView) -> impl IntoView {
     } else if step == 1 {
         let n = columns.len();
         view! {
-            <form method="post" action=format!("/api/import/{id}")>
+            <form method="post" action=format!("/api/import/{id}") on:submit=move |_| sent.set(true)>
                 <p class="py-3 text-ink-2">{format!("{n} columns found. {matched} matched for you. Change any match below.")}</p>
                 <Alert message=Signal::stored(problem.map(str::to_owned))/>
                 <ul>{columns.into_iter().enumerate().map(|(i, (h, example, field))| {
@@ -205,7 +208,7 @@ fn Job(job: JobView) -> impl IntoView {
                 }).collect_view()}</ul>
                 <div class="mt-4 flex items-center justify-end gap-2 border-t border-line pt-4">
                     <a class="btn" href="/people/import">"Replace file"</a>
-                    <button type="submit" class="btn pri">"Continue to review"</button>
+                    <button type="submit" class="btn pri" disabled=move || sent.get()>"Continue to review"</button>
                 </div>
             </form>
         }.into_any()
@@ -217,10 +220,11 @@ fn Job(job: JobView) -> impl IntoView {
             </div>
             {(fix > 0).then(|| view! { <p class="mt-4 mb-1 text-sm font-medium text-ink-3">"Rows that won't import. Import the rest and fix these later from your inbox"</p> })}
             <ul>{list}</ul>{rest}
-            <form method="post" action=format!("/api/import/{id}/run") class="mt-4 flex items-center justify-end gap-2 border-t border-line pt-4">
+            <form method="post" action=format!("/api/import/{id}/run") class="mt-4 flex items-center justify-end gap-2 border-t border-line pt-4"
+                on:submit=move |_| sent.set(true)>
                 <span class="mr-auto text-sm">{format!("{fix} rows will wait in your inbox")}</span>
                 <a class="btn" href=format!("/people/import?job={id}")>"Back"</a>
-                <button type="submit" class="btn pri" disabled=ready == 0>{format!("Import {ready} {}", if ready == 1 { "person" } else { "people" })}</button>
+                <button type="submit" class="btn pri" disabled=move || ready == 0 || sent.get()>{format!("Import {ready} {}", if ready == 1 { "person" } else { "people" })}</button>
             </form>
         }.into_any()
     };

@@ -61,8 +61,8 @@ async fn nothing_is_written_until_import_then_valid_rows_go_in_with_import_histo
     .await
     .unwrap();
     assert_eq!(manager, "Ruth");
-    // a second press finds it done
-    assert_eq!(run(&mut tx, &user, &job).await.unwrap(), Err("gone"));
+    // a second press finds it done, and adds no one
+    assert_eq!(run(&mut tx, &user, &job).await.unwrap(), Err("done"));
 }
 
 #[sqlx::test(migrations = "../migrations")]
