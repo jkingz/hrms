@@ -19,12 +19,14 @@ pub type E1 = (String, String, String, String, Vec<String>);
 pub struct Changes {
     pub draft: Vec<(String, Option<String>)>,
     pub pending: Vec<(String, Option<String>, Option<String>, String)>,
+    /// HR's last decision on a field: (field, "approved" or "declined", HR's note, decided on)
+    pub decided: Vec<(String, String, Option<String>, String)>,
     pub date_format: String,
     pub hr: Option<String>,
 }
 
 /// What a field of the tray is called; contacts' fields are `contact:<id>.<part>`.
-fn label(field: &str) -> &'static str {
+pub(crate) fn label(field: &str) -> &'static str {
     match field.rsplit('.').next().unwrap_or(field) {
         "phone" if field.starts_with("contact:") => "Emergency phone",
         "phone" => "Mobile phone",
@@ -37,7 +39,7 @@ fn label(field: &str) -> &'static str {
 }
 
 /// A field's value as shown: dates in the Company's format.
-fn shown(field: &str, v: &str, date_format: &str) -> String {
+pub(crate) fn shown(field: &str, v: &str, date_format: &str) -> String {
     if field == "date_of_birth" {
         crate::format::date(v, date_format)
     } else {
@@ -265,13 +267,33 @@ fn FieldRow(
                 </a>
             }.into_any()
         }
-        None => view! {
-            <a class="prow" href=href>
-                <span><small>{label}</small>{value_view(value)}</span>
-                <span class="chev end" aria-hidden="true">"›"</span>
-            </a>
+        None => {
+            let decided =
+                changes
+                    .decided
+                    .iter()
+                    .find(|(f, ..)| *f == field)
+                    .map(|(_, status, note, on)| {
+                        let on = crate::format::date(on, fmt);
+                        match (status.as_str(), note) {
+                            ("declined", Some(n)) => (format!("Declined {on}. {n}"), "Declined"),
+                            _ => (format!("Approved {on}"), "Approved"),
+                        }
+                    });
+            let sub = decided
+                .clone()
+                .map(|(s, _)| view! { <small class="fsub">{s}</small> });
+            view! {
+                <a class="prow" href=href>
+                    <span><small>{label}</small>{value_view(value)}{sub}</span>
+                    <span class="end">
+                        {decided.map(|(_, chip)| view! { <span class="chip">{chip}</span> })}
+                        <span class="chev" aria-hidden="true">"›"</span>
+                    </span>
+                </a>
+            }
+            .into_any()
         }
-        .into_any(),
     }
 }
 
