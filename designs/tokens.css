@@ -67,6 +67,9 @@
   /* ---- elevation: flat by default; shadow only for things floating above the page ---- */
   --shadow-drawer: -8px 0 24px rgba(20,28,41,.12);
   --shadow-dialog: 0 12px 32px rgba(20,28,41,.18);
+  --motion-fast: 150ms;  /* hover, button pending */
+  --motion-base: 200ms;  /* toast, dialog, drawer, row expand, progress bar */
+  --ease-out: cubic-bezier(0,0,.2,1);
 
   /* ---- focus ---- */
   --focus-ring: 2px solid var(--color-action);

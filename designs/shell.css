@@ -52,7 +52,11 @@ body.kb kbd{display:inline-block}
 
 .sk{display:block;height:12px;border-radius:var(--radius-sm);background:linear-gradient(90deg,#EDF0F4,#F6F8FA,#EDF0F4);background-size:200% 100%;animation:sk 1.4s linear infinite}
 @keyframes sk{to{background-position:-200% 0}}
-@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:40;pointer-events:none;background:var(--color-action);transform:scaleX(0);transform-origin:left;opacity:0;transition:transform 10s var(--ease-out),opacity var(--motion-base) var(--ease-out)}
+.progress.on{transform:scaleX(.9);opacity:1}
+form[data-pending] :is(button:not([type=button]),input[type=submit]){opacity:.6;cursor:progress;transition:opacity var(--motion-fast) var(--ease-out)}
+/* one switch for every animation and transition (design-system §13) */
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--color-ink);color:#fff;border-radius:var(--radius-md);padding:10px 12px 10px 16px;display:flex;gap:16px;align-items:center;box-shadow:var(--shadow-dialog);z-index:30}
 .session-dialog{border:0;border-radius:var(--radius-lg);padding:20px 24px;box-shadow:var(--shadow-dialog);max-width:400px;color:var(--color-ink)}
