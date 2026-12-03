@@ -195,11 +195,11 @@ Homepage-only, not for reuse: the "View as" HR admin / Manager switch, the large
 - Dense lists (inbox, directory) become stacked cards. Wide tables (import, access log) keep horizontal scroll with a sticky first column.
 - 44px targets and 16px input text on phone.
 
-**Motion is functional only.** 150–200ms, ease-out, CSS only (Tailwind), no animation library. Allowed: toast, dialog, drawer, row expand, skeleton shimmer, button pending, top progress bar. No page transitions or decoration. `prefers-reduced-motion` disables all of it (shimmer becomes a static tint).
+**Motion is functional only.** 150–200ms, ease-out, CSS only (Tailwind), no animation library. Allowed: toast, dialog, drawer, row expand, skeleton shimmer, button pending. No page transitions or decoration. `prefers-reduced-motion` disables all of it (shimmer becomes a static tint).
 
 **Loading.**
 - Pages stream the shell at once and show a skeleton (§6 Loading) per slow region. No full-page spinner.
-- Thin top progress bar during navigation.
+- No top progress bar during navigation: the current page stays until the next one is ready.
 - A submit button shows a pending state and is disabled while pending.
 
 **Errors.**

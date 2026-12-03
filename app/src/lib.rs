@@ -58,7 +58,6 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
-    let (routing, set_routing) = signal(false);
     // effects run only in the browser, so this marks the page as hydrated for the end-to-end tests
     Effect::new(|| {
         _ = document()
@@ -69,9 +68,8 @@ pub fn App() -> impl IntoView {
     view! {
         <Stylesheet id="leptos" href="/pkg/hrms.css"/>
         <Title text="HRMS"/>
-        <div class="progress" class:on=routing aria-hidden="true"></div>
         <Offline/>
-        <Router set_is_routing=set_routing>
+        <Router>
             <Routes fallback=NotFound>
                 <Route path=StaticSegment("privacy") view=home::Privacy/>
                 <Route path=StaticSegment("terms") view=home::Terms/>

@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 // #122: every page shows its skeleton while loading, an error with Retry when its data fails,
 // and its content or empty state once loaded. The browser fetches a page's data only on a
 // client-side move, so the error is tested that way. A move to another page keeps the old one
-// up (under the top progress bar) until the new one is ready, so a page's skeleton is checked in
+// up until the new one is ready, so a page's skeleton is checked in
 // the HTML the server streams first; a Settings section's shows in the browser too. The pages
 // rendered in order (/, /me and its edits) arrive complete, with no skeleton to show.
 
