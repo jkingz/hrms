@@ -15,6 +15,7 @@ const GONE: &str = "That contact was removed. Reload to see the current list.";
 
 /// What `field` is about: `Personal(column)`, or `Contact(id or "new", column)` for
 /// `contact:<id>.<column>`.
+#[derive(Clone, Copy)]
 pub(crate) enum Field<'a> {
     Personal(&'static str),
     Contact(&'a str, &'static str),
