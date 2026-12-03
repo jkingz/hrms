@@ -2,9 +2,7 @@
 //! plain forms posted to `/api/import…` routes, which come back here with `?job=` (and `?tab=`,
 //! or `?problem=` when they refuse). The rules are in `import.rs`.
 
-use crate::{
-    Alert, Failed, INTERNAL, LABEL, SELECT, Skeleton, failure, hr_only_me, not_hr, signed_in_page,
-};
+use crate::{Alert, Failed, INTERNAL, LABEL, SELECT, Skeleton, failure, hr_page, signed_in};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
@@ -67,7 +65,7 @@ fn problem_text(p: &str) -> &'static str {
 
 #[component]
 pub fn ImportPage() -> impl IntoView {
-    let me = hr_only_me();
+    let me = Resource::new(|| (), |_| signed_in());
     let query = use_query_map();
     let job = Resource::new(
         move || query.read().get("job"),
@@ -83,9 +81,6 @@ pub fn ImportPage() -> impl IntoView {
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 let me = me.await;
-                if let Some(denied) = not_hr(&me) {
-                    return denied;
-                }
                 let page = match job.await {
                     Ok(Some(j)) => view! { <Job job=j/> }.into_any(),
                     Ok(None) => view! { <Upload/> }.into_any(),
@@ -94,7 +89,7 @@ pub fn ImportPage() -> impl IntoView {
                         view! { <Failed message=m retry=move |_| job.refetch() page=true/> }.into_any()
                     }
                 };
-                signed_in_page(me, view! {
+                hr_page(me, view! {
                     <h1 class="text-xl font-semibold text-ink">"Import people"</h1>
                     {page}
                 }.into_any())
