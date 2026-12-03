@@ -471,7 +471,8 @@ pub fn home(
         Some((Ok(_), Ok(_))) if setup_done && !setup => view! { <UpToDate/> }.into_any(),
         Some((Err(e), _) | (_, Err(e))) if !setup => {
             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
-            view! { <Alert message=Signal::stored(Some(m))/> {checklist} }.into_any()
+            // the rows come from HR's home page, so Retry reloads it
+            view! { <crate::Failed message=m retry=|_| { _ = window().location().reload(); }/> {checklist} }.into_any()
         }
         _ => checklist,
     };

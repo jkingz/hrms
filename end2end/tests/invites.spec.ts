@@ -180,5 +180,5 @@ test("S6 is for HR admins only", async ({ page }, info) => {
   await page.getByRole("button", { name: "Set password & continue" }).click();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await page.goto("/people/invite");
-  await expect(page.getByRole("alert")).toHaveText("Only HR admins can invite people.");
+  await expect(page.getByRole("heading", { name: "This page is for HR admins" })).toBeVisible();
 });

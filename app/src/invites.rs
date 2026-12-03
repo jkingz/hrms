@@ -392,7 +392,7 @@ pub fn InviteSection(id: String) -> impl IntoView {
                         Ok(None) => return ().into_any(),
                         Err(e) => {
                             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
-                            return view! { <Alert message=Signal::stored(Some(m))/> }.into_any();
+                            return view! { <crate::Failed message=m retry=move |_| state.refetch()/> }.into_any();
                         }
                     };
                     let status = match s.login.as_str() {
@@ -465,19 +465,17 @@ pub fn InviteTeamPage() -> impl IntoView {
             {move || Suspend::new(async move {
                 let page = match team.await {
                     Ok(Some(rows)) => view! { <TeamList rows send/> }.into_any(),
-                    Ok(None) => view! { <Alert message=Signal::stored(Some(DENIED_PAGE.to_owned()))/> }.into_any(),
+                    Ok(None) => view! { <crate::Forbidden/> }.into_any(),
                     Err(e) => {
                         let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <crate::Failed message=m retry=move |_| team.refetch() page=true/> }.into_any()
                     }
                 };
-                crate::signed_in_page(me.await, page)
+                crate::hr_page(me.await, page)
             })}
         </Suspense>
     }
 }
-
-const DENIED_PAGE: &str = "Only HR admins can invite people.";
 
 #[component]
 fn TeamList(rows: Vec<(String, String, Login)>, send: ServerAction<InviteTeam>) -> impl IntoView {
