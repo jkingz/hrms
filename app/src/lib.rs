@@ -1937,7 +1937,7 @@ fn count_save(ok: bool) {
 /// Settings (`/settings?section=`) with the same forms, each saving on its own.
 #[component]
 fn CompanyPage(settings: bool) -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = hr_only_me();
     let query = leptos_router::hooks::use_query_map();
     // fetched once, only to tell whether there is a Company: a refetch would blank the whole
     // page behind this Suspense (shell and section list too). Each form fetches its own data.
@@ -2972,9 +2972,34 @@ fn signed_in_page(
     }
 }
 
+/// What `signed_in` answers: the Company's name, and whether the User is an HR admin and a Manager.
+type Who = Result<Option<(String, bool, bool)>, ServerFnError>;
+
+/// The signed-in User, for a page only HR admins may open. Blocking, and on the server the 403
+/// status is set in the fetch itself: the server waits for a blocking resource before it sends
+/// the headers, but a Suspense reading it may still finish after them.
+fn hr_only_me() -> Resource<Who> {
+    #[cfg(feature = "ssr")]
+    let response = use_context::<leptos_axum::ResponseOptions>();
+    Resource::new_blocking(
+        || (),
+        move |_| {
+            #[cfg(feature = "ssr")]
+            let response = response.clone();
+            async move {
+                let me = signed_in().await;
+                #[cfg(feature = "ssr")]
+                if let (Some(r), Ok(Some((_, false, _)))) = (&response, &me) {
+                    r.set_status(axum::http::StatusCode::FORBIDDEN);
+                }
+                me
+            }
+        },
+    )
+}
+
 /// The 403 for a page only HR admins may open, when the signed-in User isn't one. Pages read
-/// `me` from a blocking resource and check this before awaiting their data, so the 403 is
-/// decided before the response's headers go out.
+/// `me` from `hr_only_me` and check this before awaiting their data.
 fn not_hr(me: &Result<Option<(String, bool, bool)>, ServerFnError>) -> Option<AnyView> {
     matches!(me, Ok(Some((_, false, _)))).then(|| view! { <Forbidden/> }.into_any())
 }
@@ -3179,7 +3204,7 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
 
 #[component]
 fn AddEmployeePage() -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = hr_only_me();
     let form = Resource::new(|| (), |_| new_employee_form());
     view! {
         <Title text="Add employee — HRMS"/>

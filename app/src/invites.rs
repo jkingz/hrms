@@ -456,7 +456,7 @@ pub fn InviteSection(id: String) -> impl IntoView {
 /// S6 Invite team (#97): the people who can't sign in yet, pick several, one link each to copy.
 #[component]
 pub fn InviteTeamPage() -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| crate::signed_in());
+    let me = crate::hr_only_me();
     let send = ServerAction::<InviteTeam>::new();
     let team = Resource::new(move || send.version().get(), |_| invite_team_list());
     view! {

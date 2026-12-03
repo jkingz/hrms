@@ -3,7 +3,7 @@
 //! or `?problem=` when they refuse). The rules are in `import.rs`.
 
 use crate::{
-    Alert, Failed, INTERNAL, LABEL, SELECT, Skeleton, failure, not_hr, signed_in, signed_in_page,
+    Alert, Failed, INTERNAL, LABEL, SELECT, Skeleton, failure, hr_only_me, not_hr, signed_in_page,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -67,7 +67,7 @@ fn problem_text(p: &str) -> &'static str {
 
 #[component]
 pub fn ImportPage() -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = hr_only_me();
     let query = use_query_map();
     let job = Resource::new(
         move || query.read().get("job"),
