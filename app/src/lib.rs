@@ -8,6 +8,8 @@ pub mod authorize;
 #[cfg(feature = "ssr")]
 pub mod db;
 #[cfg(feature = "ssr")]
+pub mod decide;
+#[cfg(feature = "ssr")]
 pub mod documents;
 #[cfg(feature = "ssr")]
 pub mod employees;
@@ -1232,9 +1234,11 @@ fn SignedIn() -> impl IntoView {
     // shared by HR's home and the rail's Inbox count, which a fix changes
     let fix = ServerAction::<inbox::FixImportRow>::new();
     provide_context(fix);
+    let decide = ServerAction::<inbox::DecideChange>::new();
+    provide_context(decide);
     // HR's only; refetched after a fix and on each navigation (an import adds rows)
     let count = Resource::new(
-        move || (fix.version().get(), path.get()),
+        move || (fix.version().get(), decide.version().get(), path.get()),
         move |_| async move {
             match me.await {
                 Ok(Some((_, true, _))) => inbox::inbox_count().await.ok(),
@@ -1351,12 +1355,13 @@ fn HomePage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let setup = Resource::new(|| (), |_| setup_status());
     let fix = expect_context::<ServerAction<inbox::FixImportRow>>();
+    let decide = expect_context::<ServerAction<inbox::DecideChange>>();
     // only HR (who sees the checklist) has an inbox
     let rows = Resource::new(
-        move || fix.version().get(),
+        move || (fix.version().get(), decide.version().get()),
         move |_| async move {
             match setup.await {
-                Ok(Some(_)) => Some(inbox::rows_to_fix().await),
+                Ok(Some(_)) => Some((inbox::rows_to_fix().await, inbox::approvals().await)),
                 _ => None,
             }
         },
@@ -1371,7 +1376,7 @@ fn HomePage() -> impl IntoView {
                         let page = match setup.await {
                             Ok(Some(s)) => {
                                 let done = steps_done(&s).iter().all(|d| *d);
-                                inbox::home(rows.await, fix, view! { <Checklist setup=s/> }.into_any(), done)
+                                inbox::home(rows.await, fix, decide, view! { <Checklist setup=s/> }.into_any(), done)
                             }
                             _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
                         };
