@@ -1,6 +1,7 @@
 // the homepage view (app/src/home.rs) is deeper than the default 128 allows
 #![recursion_limit = "256"]
 
+pub mod account;
 #[cfg(feature = "ssr")]
 pub mod auth;
 #[cfg(feature = "ssr")]
@@ -81,6 +82,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
+                    <Route path=(StaticSegment("me"), StaticSegment("account")) view=account::Account ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("notifications") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>

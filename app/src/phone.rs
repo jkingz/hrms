@@ -414,7 +414,8 @@ pub fn Profile() -> impl IntoView {
                                     <p class="mt-2 text-xs text-ink-3">"Only you and HR can see this."</p>
                                 </section>
                                 <section class="psec"><h2>"Documents"</h2><div class="pcard">{docs}</div></section>
-                                <section class="psec pb-6"><h2>"Set by HR"</h2><div class="pcard">{rows(&hr)}</div></section>
+                                <section class="psec"><h2>"Set by HR"</h2><div class="pcard">{rows(&hr)}</div></section>
+                                <section class="psec pb-6"><a class="pbtn" href="/me/account">"Account and your data"</a></section>
                                 {tray}
                             </main>
                         }.into_any()

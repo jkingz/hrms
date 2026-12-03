@@ -76,6 +76,11 @@ pub async fn start_session(c: &mut PgConnection, user_id: &str) -> sqlx::Result<
     ))
 }
 
+/// The stored hash of the session in a `Cookie` header, to keep it when the others end.
+pub(crate) fn session_hash(cookies: Option<&str>) -> Option<Vec<u8>> {
+    session_token(cookies).map(token_hash)
+}
+
 fn session_token(cookies: Option<&str>) -> Option<&str> {
     cookies?
         .split(';')
@@ -128,7 +133,7 @@ static NO_USER: LazyLock<String> = LazyLock::new(|| {
         .to_string()
 });
 
-async fn password_matches(password: String, hash: Option<String>) -> bool {
+pub(crate) async fn password_matches(password: String, hash: Option<String>) -> bool {
     let Ok(_turn) = HASHING.acquire().await else {
         return false;
     };

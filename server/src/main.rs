@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 
 mod access_log;
+mod account;
 mod db;
 mod documents;
 mod files;
@@ -122,6 +123,13 @@ async fn main() {
             get({
                 let pool = pool.clone();
                 move |q, headers| access_log::export(pool.clone(), q, headers)
+            }),
+        )
+        .route(
+            "/me/data.zip",
+            get({
+                let d = docs.clone();
+                move |headers| account::download(d.clone(), headers)
             }),
         )
         .route(

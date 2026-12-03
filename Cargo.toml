@@ -21,6 +21,9 @@ tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "
 console_error_panic_hook = "=0.1.7"
 # S3 backend via `aws`; `fs` is the local folder in development (TRD §12)
 object_store = { version = "=0.14.2", default-features = false, features = ["fs", "aws"] }
+# E6 own-data zip, streamed (#115); stored entries, so no compression crates
+zip = { version = "=9.9.0", default-features = false }
+tokio-stream = "=0.1.19"
 uuid = { version = "=1.29.3", features = ["v4"] }
 tower = "=0.5.3"
 tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-header"] }
