@@ -55,4 +55,9 @@ body.kb kbd{display:inline-block}
 @media (prefers-reduced-motion:reduce){.sk{animation:none}}
 
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--color-ink);color:#fff;border-radius:var(--radius-md);padding:10px 12px 10px 16px;display:flex;gap:16px;align-items:center;box-shadow:var(--shadow-dialog);z-index:30}
+.session-dialog{border:0;border-radius:var(--radius-lg);padding:20px 24px;box-shadow:var(--shadow-dialog);max-width:400px;color:var(--color-ink)}
+.session-dialog::backdrop{background:rgba(20,28,41,.4)}
+.session-dialog h2{font-size:16px;font-weight:600;margin:0 0 8px}
+.session-dialog p{margin:0 0 16px;color:var(--color-ink-2)}
+.session-dialog form{display:flex;justify-content:flex-end}
 .toast button{font:inherit;font-weight:600;color:#BFD0F5;background:none;border:0;cursor:pointer;padding:4px 6px;border-radius:var(--radius-xs)}

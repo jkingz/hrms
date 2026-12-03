@@ -1247,6 +1247,8 @@ fn SignedIn() -> impl IntoView {
         },
     );
     view! {
+        // unsaved-changes guard and session-timeout warning (#125); a plain file, so it needs no WebAssembly
+        <script src="/session.js" defer></script>
         <div class="app [&:not(:has(>nav))]:contents max-md:[&:has(>.tabbar)]:block">
             // a Transition, so a refetched count doesn't blank the rail
             <Transition fallback=|| ()>

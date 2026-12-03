@@ -103,6 +103,23 @@ pub async fn session(
     .await
 }
 
+/// Seconds until the session in a `Cookie` header ends, or None when it's missing or over.
+/// Unlike [`session`] it doesn't move the expiry, so the page can ask without keeping itself alive.
+pub async fn session_left(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<Option<i64>> {
+    let Some(token) = session_token(cookies) else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "select extract(epoch from s.expires_at - now())::int8
+         from session s join app_user u on u.id = s.user_id
+         where s.token_hash = $1 and s.expires_at > now() and s.created_at > now() - interval '14 days'
+           and u.disabled_at is null",
+    )
+    .bind(token_hash(token))
+    .fetch_optional(pool)
+    .await
+}
+
 /// Checked when no User matches, so a wrong email takes as long as a wrong password.
 static NO_USER: LazyLock<String> = LazyLock::new(|| {
     Argon2::default()

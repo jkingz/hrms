@@ -411,6 +411,35 @@ pub mod tests {
         assert!(!live().await);
     }
 
+    #[sqlx::test(migrations = "../migrations")]
+    async fn session_left_counts_down_without_extending_the_session(owner: PgPool) {
+        use app::auth::session_left;
+        let pool = app_pool(&owner, 2).await;
+        let t = signed_up(&pool).await;
+        sqlx::query("update session set expires_at = now() + interval '90 seconds'")
+            .execute(&owner)
+            .await
+            .unwrap();
+        let left = session_left(&pool, Some(&header(&t)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!((88..=90).contains(&left), "{left}");
+        // asking again didn't move the expiry
+        let again = session_left(&pool, Some(&header(&t)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(again <= left, "{again} > {left}");
+
+        assert_eq!(session_left(&pool, None).await.unwrap(), None);
+        sqlx::query("update session set expires_at = now() - interval '1 second'")
+            .execute(&owner)
+            .await
+            .unwrap();
+        assert_eq!(session_left(&pool, Some(&header(&t))).await.unwrap(), None);
+    }
+
     const HOME: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 7));
 
     /// Signs in as Jordan from `ip`; true when it gave a session.
