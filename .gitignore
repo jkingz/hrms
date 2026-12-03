@@ -1,5 +1,7 @@
 # Rust / cargo-leptos
 /target/
+# Local document uploads (FILES_DIR in development), kept out of target/ so a sweep or clean leaves them
+/files/
 # Node (Tailwind build)
 node_modules/
 # Playwright output (end2end/)

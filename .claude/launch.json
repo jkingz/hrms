@@ -30,7 +30,7 @@
       "runtimeExecutable": "zsh",
       "runtimeArgs": [
         "-c",
-        "export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH LEPTOS_TAILWIND_VERSION=v4.3.5 APP_DATABASE_URL=postgres://hrms_app@127.0.0.1/hrms FILES_DIR=target/files && cargo leptos watch"
+        "export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH LEPTOS_TAILWIND_VERSION=v4.3.5 APP_DATABASE_URL=postgres://hrms_app@127.0.0.1/hrms FILES_DIR=files && cargo leptos watch"
       ],
       "port": 3000
     }
