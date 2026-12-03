@@ -48,7 +48,7 @@ OWNER_DATABASE_URL=postgres://postgres@127.0.0.1/hrms cargo run -p server -- mig
 ```
 
 ```bash
-APP_DATABASE_URL=postgres://hrms_app@127.0.0.1/hrms FILES_DIR=target/files cargo leptos watch
+APP_DATABASE_URL=postgres://hrms_app@127.0.0.1/hrms FILES_DIR=files cargo leptos watch
 ```
 
 Opens on http://127.0.0.1:3000 and rebuilds on save. `/healthz` answers 200 while the database does, 503 otherwise. The server refuses to start if `APP_DATABASE_URL` is a role that owns tables or bypasses RLS.
