@@ -3,7 +3,7 @@
 //! and decides the whole request at once. One plain form, so it works without JavaScript.
 // shortcut: no document viewer (E4, #112) and no bank or ID fields (#111); the design's J/K keys are left out
 
-use crate::{Alert, Failed, INTERNAL, LABEL, Skeleton, failure, not_hr, signed_in, signed_in_page};
+use crate::{Alert, Failed, INTERNAL, LABEL, Skeleton, failure, hr_page, signed_in};
 use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -89,8 +89,7 @@ pub async fn decide_request(
 
 #[component]
 pub fn ReviewPage() -> impl IntoView {
-    // blocking, so a 403 is decided before the headers go out
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = Resource::new(|| (), |_| signed_in());
     let params = use_params_map();
     let decide = ServerAction::<DecideRequest>::new();
     let request = Resource::new(
@@ -106,10 +105,6 @@ pub fn ReviewPage() -> impl IntoView {
         // a Transition, so deciding doesn't blank the page while it reloads
         <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
-                let me = me.await;
-                if let Some(denied) = not_hr(&me) {
-                    return denied;
-                }
                 let page = match request.await {
                     Ok(Some(r)) if r.decided => view! { <Decided r/> }.into_any(),
                     Ok(Some(r)) => view! { <Sheet r decide/> }.into_any(),
@@ -124,7 +119,7 @@ pub fn ReviewPage() -> impl IntoView {
                         view! { <Failed message=m retry=move |_| request.refetch() page=true/> }.into_any()
                     }
                 };
-                signed_in_page(me, page)
+                hr_page(me.await, page)
             })}
         </Transition>
     }
