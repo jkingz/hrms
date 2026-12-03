@@ -1118,7 +1118,7 @@ pub async fn history_of(
                 (fc.changed_at at time zone co.time_zone)::date::text
          from field_change fc join company co on co.id = fc.company_id
          where fc.employee_id::text = $1
-           and fc.entity not in ('change_request', 'change_request_item')
+           and fc.entity not in ('change_request', 'change_request_item', 'app_user') -- shortcut: a password change shows only in the owner's export, give it a label to show it here
            and ($2 or fc.entity not in ('pay_rate', 'employee_sensitive'))
            and ($3 or fc.entity <> 'document')
            and ($2 or not exists (select 1 from document d join document_kind k on k.id = d.kind_id

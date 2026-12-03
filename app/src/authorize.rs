@@ -63,6 +63,7 @@ pub enum Action {
     Invite,
     Offboard,
     DownloadOwnData,
+    ChangeOwnPassword,
 }
 
 /// A refusal. It carries nothing, so it can't leak the target or its values.
@@ -102,7 +103,7 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
         RevealPay | RevealSensitive | ViewSensitiveFieldHistory | ViewDocuments => hr || own,
         ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
-        | DownloadOwnData => own,
+        | DownloadOwnData | ChangeOwnPassword => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
         | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard => hr,
@@ -201,6 +202,7 @@ mod tests {
         (Offboard, "YYY ... .."),
         // Download own data: everyone, for themselves
         (DownloadOwnData, ".Y. .Y. Y."),
+        (ChangeOwnPassword, ".Y. .Y. Y."),
     ];
 
     #[test]
