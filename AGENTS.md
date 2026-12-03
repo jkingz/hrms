@@ -12,6 +12,7 @@ HR system for small companies: employee records, leave and payroll export. Desig
 6. **Secrets stay secret.** Reference by name, never value. `.env*` never enters git.
 7. **Git actions need my go-ahead.** Commit, push, PR or merge only when asked. No `--no-verify`, no force-push to a shared branch.
 8. **Unknowns are labelled, not invented.** Once code exists it is the truth; when a doc disagrees, fix the doc.
+9. **Every screen ships its states.** Skeleton, empty and error states, and responsive at 360/768/1280 ([design-system §13](docs/design-system.md)).
 
 Coding mode: Ponytail (full), the smallest complete change; known limits get a `shortcut:` comment.
 

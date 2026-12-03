@@ -170,12 +170,29 @@ Not needed for internal use, but needed before the first paying client (§17).
 - Restore drill from backup (§13 recovery targets). Privacy notice that covers backup retention (§9).
 - An external penetration test, or at least a `security-audit` pass, focused on tenancy, `authorize()` and reveal.
 
+## M9 · UI polish and production hardening
+
+A cross-cutting track (design-system §13). New screens already ship their skeleton, empty and error states (AGENTS.md rule 9); this milestone brings the earlier screens up to it and adds the rest.
+
+- Responsive pass on every page at 360, 768 and 1280 and 200% zoom: bottom tab bar, card lists, sticky-column tables.
+- Motion tokens and `prefers-reduced-motion` handling; top progress bar; pending state on every submit.
+- Skeletons on every slow region; error boundaries, 403/404/500 pages, offline banner, unsaved-changes guard, session-timeout warning.
+- Signed-in footer (Privacy, Terms, Help, version).
+- Performance budgets in CI (WASM size, LCP, CLS).
+- Visual regression and axe checks in the end-to-end suite.
+- Dark mode tokens; print/PDF styles (leave reports, S9 record); command palette; "last updated by" stamps.
+- Locale-aware dates, numbers and currency (set per company).
+- Installable PWA (manifest, icons) and web push for the existing in-app notification events. No offline mode.
+
+**Done when:** every page passes axe and the visual baselines at three widths, the budgets hold in CI, and each page shows its skeleton, empty and error states in a test.
+
 ---
 
 ## Order and dependencies
 
 ```
 M0 → M1 → M2 → M3 → M4 → M5 → M6 → M7 → M8
+                                          M9 runs alongside from M4 on
                  │         └──────┘ payroll needs unpaid leave
                  └─ everything after needs the employee record
 
