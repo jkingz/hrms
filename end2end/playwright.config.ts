@@ -1,4 +1,4 @@
-// End-to-end tests against a running server (TRD §16): desktop and phone sizes, axe at each.
+// End-to-end tests against a running server (TRD §16): desktop, tablet and phone sizes, axe at each.
 // BASE_URL defaults to `cargo leptos watch`'s address.
 import { defineConfig, devices } from "@playwright/test";
 
@@ -15,5 +15,11 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     // Chromium at a phone size, so CI installs one browser only
     { name: "phone", use: { ...devices["Pixel 7"] } },
+    // 768 wide (M9, #126): only the page-level specs, to keep the suite's run time down
+    {
+      name: "tablet",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 768, height: 1024 } },
+      testMatch: /(homepage|legal|shell|perf)\.spec\.ts/,
+    },
   ],
 });
