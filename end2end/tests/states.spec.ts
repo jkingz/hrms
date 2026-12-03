@@ -54,7 +54,10 @@ async function go(page: Page, href: string) {
 /** Skeleton, then the error with Retry while `fn` fails, then `ready` once it answers. */
 async function states(page: Page, href: string, fn: string, ready: string, inOrder = false) {
   const html = await (await page.request.get(href)).text();
-  if (inOrder) expect(html).toContain(ready);
+  // an HR-only page waits for the signed-in check (blocking, so a 403 can be sent), by which time
+  // its data may be in too: then the first HTML is the content, not the skeleton
+  if (inOrder || (HR_ONLY.has(href.split("?")[0]) && !html.includes('aria-busy="true"')))
+    expect(html).toContain(ready);
   else expect(html).toContain('aria-busy="true"');
   // server function addresses end in a hash, so match the name and digits only
   const call = new RegExp(`/api/${fn}\\d+$`);
@@ -76,6 +79,8 @@ async function states(page: Page, href: string, fn: string, ready: string, inOrd
 
 // (address, server function it loads, what shows once loaded: the empty state where it has one;
 // the forms have none)
+const HR_ONLY = new Set(["/people/new", "/people/import", "/people/invite", "/setup", "/settings"]);
+
 const HR_PAGES: [string, string, string][] = [
   ["/people", "people", "Jordan Lee"],
   ["/people/new", "new_employee_form", "Work email"],
@@ -129,6 +134,18 @@ test("an HR-only page opened by someone else is the 403", async ({ page }, info)
   });
   await go(page, "/settings");
   await expect(page.getByRole("heading", { name: "This page is for HR admins" })).toBeVisible();
+});
+
+test("the server answers 403 for an HR-only page and 200 for HR", async ({ page }, info) => {
+  await signUp(page, `${Date.now()}-${info.project.name}-states-403-hr`);
+  for (const href of HR_ONLY) expect((await page.request.get(href)).status(), href).toBe(200);
+  await page.context().clearCookies();
+  await asEmployee(page, `${Date.now()}-${info.project.name}-states-403-employee`);
+  for (const href of HR_ONLY) {
+    const res = await page.request.get(href);
+    expect(res.status(), href).toBe(403);
+    expect(await res.text()).toContain("This page is for HR admins");
+  }
 });
 
 test("the offline banner shows while the connection is down", async ({ page, context }) => {

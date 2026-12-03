@@ -456,13 +456,17 @@ pub fn InviteSection(id: String) -> impl IntoView {
 /// S6 Invite team (#97): the people who can't sign in yet, pick several, one link each to copy.
 #[component]
 pub fn InviteTeamPage() -> impl IntoView {
-    let me = Resource::new(|| (), |_| crate::signed_in());
+    let me = Resource::new_blocking(|| (), |_| crate::signed_in());
     let send = ServerAction::<InviteTeam>::new();
     let team = Resource::new(move || send.version().get(), |_| invite_team_list());
     view! {
         <Title text="Invite team — HRMS"/>
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
+                let me = me.await;
+                if let Some(denied) = crate::not_hr(&me) {
+                    return denied;
+                }
                 let page = match team.await {
                     Ok(Some(rows)) => view! { <TeamList rows send/> }.into_any(),
                     Ok(None) => view! { <crate::Forbidden/> }.into_any(),
@@ -471,7 +475,7 @@ pub fn InviteTeamPage() -> impl IntoView {
                         view! { <crate::Failed message=m retry=move |_| team.refetch() page=true/> }.into_any()
                     }
                 };
-                crate::hr_page(me.await, page)
+                crate::signed_in_page(me, page)
             })}
         </Suspense>
     }
