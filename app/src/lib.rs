@@ -69,6 +69,7 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/hrms.css"/>
         <Title text="HRMS"/>
         <div class="progress" class:on=routing aria-hidden="true"></div>
+        <Offline/>
         <Router set_is_routing=set_routing>
             <Routes fallback=NotFound>
                 <Route path=StaticSegment("privacy") view=home::Privacy/>
@@ -1345,22 +1346,113 @@ fn NotFound() -> impl IntoView {
         r.set_status(axum::http::StatusCode::NOT_FOUND);
     }
     view! {
-        <main class="grid min-h-[calc(100vh-var(--size-topbar))] place-items-center p-6">
-            <div class="grid max-w-[400px] justify-items-center gap-4 text-center">
-                <div class="relative mb-2 grid size-24 place-items-center rounded-full bg-action-tint text-action">
-                    <svg class="size-10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                        <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5"/>
-                    </svg>
-                    <span class="absolute -right-1 -top-1 rounded-full border border-line bg-surface px-2 text-xs font-semibold text-ink-2 tabular-nums">"404"</span>
-                </div>
-                <h1 class="text-xl font-semibold text-ink">"This page isn't here"</h1>
-                <p class="text-md text-ink-2">
-                    "It may not be built yet, or the address may have changed. Nothing you saved is affected."
-                </p>
-                <a class="btn pri mt-2" href="/">"Back to home"</a>
-            </div>
+        <main class=STATUS_MAIN>
+            <Status code=404 icon=SEARCH title="This page isn't here"
+                text="It may not be built yet, or the address may have changed. Nothing you saved is affected.">
+                <a class="btn pri" href="/">"Back to home"</a>
+            </Status>
         </main>
+    }
+}
+
+/// The 403: an HR-only page opened by someone who isn't an HR admin.
+// shortcut: this and the 500 (`Failed`) stream after the headers, so the response is still a
+// 200; set the status with a blocking resource if a client ever needs the code.
+#[component]
+fn Forbidden() -> impl IntoView {
+    view! {
+        <main class=STATUS_MAIN>
+            <Status code=403 icon=LOCK title="This page is for HR admins"
+                text="Your account can't open it. If you need something here, ask your HR admin.">
+                <a class="btn pri" href="/">"Back to home"</a>
+            </Status>
+        </main>
+    }
+}
+
+const STATUS_MAIN: &str = "grid min-h-[calc(100vh-var(--size-topbar))] place-items-center p-6";
+const SEARCH: &str = r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5"/>"#;
+const LOCK: &str = r#"<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>"#;
+const ALERT: &str = r#"<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5v.01"/>"#;
+
+/// The 403, 404 and 500 frame: the code on an icon, what happened, and the way on.
+#[component]
+fn Status(
+    code: u16,
+    icon: &'static str,
+    title: &'static str,
+    text: &'static str,
+    children: Children,
+) -> impl IntoView {
+    view! {
+        <div class="mx-auto grid max-w-[400px] justify-items-center gap-4 text-center">
+            <div class="relative mb-2 grid size-24 place-items-center rounded-full bg-action-tint text-action">
+                <svg class="size-10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" inner_html=icon></svg>
+                <span class="absolute -right-1 -top-1 rounded-full border border-line bg-surface px-2 text-xs font-semibold text-ink-2 tabular-nums">{code}</span>
+            </div>
+            <h1 class="text-xl font-semibold text-ink">{title}</h1>
+            <p class="text-md text-ink-2">{text}</p>
+            <div class="mt-2 flex gap-2">{children()}</div>
+        </div>
+    }
+}
+
+/// What a page or section shows when its data didn't load (design-system §13): why, that nothing
+/// was lost, and Retry. A whole `page` that failed on our side gets the 500 frame.
+#[component]
+fn Failed(
+    message: String,
+    #[prop(into)] retry: Callback<()>,
+    #[prop(optional)] page: bool,
+) -> impl IntoView {
+    let m = message;
+    let ours = m == INTERNAL;
+    let again = move || view! { <button type="button" class="btn" on:click=move |_| retry.run(())>"Retry"</button> };
+    if page && ours {
+        return view! {
+            <Status code=500 icon=ALERT title="This page didn't load"
+                text="Something went wrong on our side. Nothing you saved is affected. Select Retry to try again.">
+                {again()}
+                <a class="btn" href="/">"Back to home"</a>
+            </Status>
+        }
+        .into_any();
+    }
+    let m = if ours {
+        "This didn't load: something went wrong on our side. Nothing you saved is affected."
+            .to_owned()
+    } else {
+        m
+    };
+    view! {
+        <div role="alert" class="flex flex-wrap items-center gap-3 rounded-md border border-danger-line bg-danger-tint px-4 py-3 text-sm font-medium text-danger">
+            <span class="flex-1">{m}</span>
+            {again()}
+        </div>
+    }
+    .into_any()
+}
+
+/// "You're offline" while the browser has no connection (§13). Nothing is queued to send later.
+#[component]
+fn Offline() -> impl IntoView {
+    let offline = RwSignal::new(false);
+    let off = window_event_listener_untyped("offline", move |_| offline.set(true));
+    let on = window_event_listener_untyped("online", move |_| offline.set(false));
+    on_cleanup(move || {
+        off.remove();
+        on.remove();
+    });
+    view! {
+        // a live region, not role="status", so it never stands in for a page's own status
+        <div aria-live="polite">
+            {move || offline.get().then(|| view! {
+                <p class="border-b border-pending-line bg-pending-tint px-4 py-2 text-center text-sm font-medium text-pending">
+                    "You're offline. Nothing can be saved until the connection is back."
+                </p>
+            })}
+        </div>
     }
 }
 
@@ -1392,7 +1484,11 @@ fn HomePage() -> impl IntoView {
                                 let done = steps_done(&s).iter().all(|d| *d);
                                 inbox::home(rows.await, fix, decide, view! { <Checklist setup=s/> }.into_any(), done)
                             }
-                            _ => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
+                            Ok(None) => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
+                            r => {
+                                let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                                view! { <Failed message=m retry=move |_| setup.refetch() page=true/> }.into_any()
+                            }
                         };
                         view! {
                             <main class="grid gap-2 p-6">
@@ -1400,7 +1496,11 @@ fn HomePage() -> impl IntoView {
                             </main>
                         }.into_any()
                     }
-                    _ => view! { <home::Homepage/> }.into_any(),
+                    Ok(None) => view! { <home::Homepage/> }.into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <main class="grid gap-2 p-6"><Failed message=m retry=move |_| me.refetch() page=true/></main> }.into_any()
+                    }
                 }
             })}
         </Suspense>
@@ -1849,11 +1949,12 @@ fn CompanyPage(settings: bool) -> impl IntoView {
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 match (me.await, company.await) {
-                    (Ok(Some((_, hr, _))), company) => {
+                    (Ok(Some((_, false, _))), _) => view! { <Forbidden/> }.into_any(),
+                    (Ok(Some((_, hr, _))), found) => {
                         // a move or a save rebuilds the open form, which refetches what it shows
                         let forms = move || {
                             saves.track();
-                            match (company.clone(), step().as_deref()) {
+                            match (found.clone(), step().as_deref()) {
                                     (Ok(Some(_)), Some("leave")) => view! { <LeaveStep settings/> }.into_any(),
                                     (Ok(Some(_)), Some("holidays")) => view! { <HolidaysStep settings/> }.into_any(),
                                     (Ok(Some(_)), Some("history")) if settings => view! { <HistoryStep/> }.into_any(),
@@ -1876,7 +1977,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                                     (Ok(Some(_)), _) => view! { <CompanyStep settings/> }.into_any(),
                                     (r, _) => {
                                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                                        view! { <Failed message=m retry=move |_| company.refetch()/> }.into_any()
                                     }
                             }
                         };
@@ -1898,6 +1999,10 @@ fn CompanyPage(settings: bool) -> impl IntoView {
                             forms.into_any()
                         };
                         view! { <main class="grid gap-2 p-6">{page}</main> }.into_any()
+                    }
+                    (Err(e), _) => {
+                        let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
+                        view! { <main class="grid gap-2 p-6"><Failed message=m retry=move |_| me.refetch() page=true/></main> }.into_any()
                     }
                     _ => view! {
                         <main class="grid gap-2 p-6">
@@ -2048,7 +2153,7 @@ fn CompanyStep(settings: bool) -> impl IntoView {
                     Ok(Some((c, zones))) => view! { <CompanyForm company=c zones settings/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| company.refetch()/> }.into_any()
                     }
                 }
             })}
@@ -2194,7 +2299,7 @@ fn LeaveStep(settings: bool) -> impl IntoView {
                     Ok(t) => view! { <LeaveForm types=t action settings/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| types.refetch()/> }.into_any()
                     }
                 }
             })}
@@ -2383,7 +2488,7 @@ fn HolidaysStep(settings: bool) -> impl IntoView {
                     }
                     (c, h) => {
                         let m = failure(Some(c)).or_else(|| failure(Some(h))).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| { company.refetch(); list.refetch(); }/> }.into_any()
                     }
                 }
             })}
@@ -2533,7 +2638,7 @@ fn ListStep(kinds: bool) -> impl IntoView {
                     Ok(l) => view! { <ListForm list=l kinds/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| list.refetch()/> }.into_any()
                     }
                 }
             })}
@@ -2734,7 +2839,7 @@ fn HistoryStep() -> impl IntoView {
                             Ok(l) => view! { <ol class="grid">{l.into_iter().map(entry).collect_view()}</ol> }.into_any(),
                             r => {
                                 let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                                view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                                view! { <Failed message=m retry=move |_| changes.refetch()/> }.into_any()
                             }
                         }
                     })}
@@ -2766,7 +2871,7 @@ fn AccessLogStep() -> impl IntoView {
                             Ok(log) => log,
                             r => {
                                 let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                                return view! { <Alert message=Signal::stored(Some(m))/> }.into_any();
+                                return view! { <Failed message=m retry=move |_| log.refetch()/> }.into_any();
                             }
                         };
                         let options = |list: Vec<(String, String)>, current: String| {
@@ -2848,10 +2953,23 @@ fn signed_in_page(
 ) -> AnyView {
     match me {
         Ok(Some(_)) => view! { <main class="grid gap-2 p-6">{page}</main> }.into_any(),
-        _ => view! {
+        // the page's own `me` isn't in reach here, so Retry loads the page again
+        Err(e) => {
+            let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
+            view! { <main class="grid gap-2 p-6"><Failed message=m retry=|_| { _ = window().location().reload(); } page=true/></main> }.into_any()
+        }
+        Ok(None) => view! {
             <main class="grid gap-2 p-6"><a class="link" href="/sign-in">"Sign in to see your people"</a></main>
         }
         .into_any(),
+    }
+}
+
+/// `signed_in_page` for a page only HR admins may open: anyone else gets the 403.
+fn hr_page(me: Result<Option<(String, bool, bool)>, ServerFnError>, page: AnyView) -> AnyView {
+    match me {
+        Ok(Some((_, false, _))) => view! { <Forbidden/> }.into_any(),
+        me => signed_in_page(me, page),
     }
 }
 
@@ -2889,7 +3007,7 @@ fn PeoplePage() -> impl IntoView {
                     Ok(rows) => view! { <Directory rows hr/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| list.refetch() page=true/> }.into_any()
                     }
                 };
                 signed_in_page(me, page)
@@ -3065,10 +3183,10 @@ fn AddEmployeePage() -> impl IntoView {
                     Ok(f) => view! { <AddForm form=f/> }.into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| form.refetch() page=true/> }.into_any()
                     }
                 };
-                signed_in_page(me.await, page)
+                hr_page(me.await, page)
             })}
         </Suspense>
     }
@@ -3323,7 +3441,7 @@ fn ProfilePage() -> impl IntoView {
                     }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <Alert message=Signal::stored(Some(m))/> }.into_any()
+                        view! { <Failed message=m retry=move |_| profile.refetch() page=true/> }.into_any()
                     }
                 };
                 signed_in_page(me.await, page)

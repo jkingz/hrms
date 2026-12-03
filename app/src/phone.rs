@@ -1,7 +1,7 @@
 //! The Employee phone app (M4, design-system §11, `designs/phone.css`): the bottom tab bar and
 //! E1 Home (#105). Complete without JavaScript.
 
-use crate::{Alert, Destination, INTERNAL, Record, failure};
+use crate::{Alert, Destination, Failed, INTERNAL, Record, failure};
 use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -422,7 +422,7 @@ pub fn Profile() -> impl IntoView {
                     }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <main class="phone p-5"><Alert message=Signal::stored(Some(m))/></main> }.into_any()
+                        view! { <main class="phone p-5"><Failed message=m retry=move |_| me.refetch() page=true/></main> }.into_any()
                     }
                 }
             })}
@@ -489,7 +489,7 @@ pub fn EditField() -> impl IntoView {
                     }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <main class="phone p-5"><Alert message=Signal::stored(Some(m))/></main> }.into_any()
+                        view! { <main class="phone p-5"><Failed message=m retry=move |_| me.refetch() page=true/></main> }.into_any()
                     }
                 }
             })}
@@ -578,7 +578,7 @@ pub fn Home() -> impl IntoView {
                     }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
-                        view! { <main class="phone p-5"><Alert message=Signal::stored(Some(m))/></main> }.into_any()
+                        view! { <main class="phone p-5"><Failed message=m retry=move |_| home.refetch() page=true/></main> }.into_any()
                     }
                 }
             })}
