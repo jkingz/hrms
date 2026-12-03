@@ -21,6 +21,8 @@ pub mod invites;
 mod phone;
 #[cfg(feature = "ssr")]
 pub mod settings;
+#[cfg(feature = "ssr")]
+pub mod tray;
 
 use leptos::form::ActionForm;
 use leptos::prelude::*;
@@ -74,6 +76,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
+                    <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("notifications") view=NotFound/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>

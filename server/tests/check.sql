@@ -51,6 +51,18 @@ begin
 
     perform set_config('app.company_id', a::text, true);
 
+    -- changes tray (0007): a draft request holds one proposed change per field
+    declare r uuid;
+    begin
+        insert into change_request (company_id, employee_id, status) values (a, ea, 'draft') returning id into r;
+        insert into change_request_item (company_id, request_id, field, new_value) values (a, r, 'phone', '1');
+        begin
+            insert into change_request_item (company_id, request_id, field, new_value) values (a, r, 'phone', '2');
+            assert false, 'a second change to one field of a request should fail';
+        exception when unique_violation then null;
+        end;
+    end;
+
     -- overlapping pending/approved leave is blocked; withdrawn and cancelled are ignored
     insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days)
         values (a, ea, lt, '2026-12-01', '2026-12-03', 3);
