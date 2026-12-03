@@ -22,6 +22,7 @@ mod import_page;
 pub mod inbox;
 pub mod invites;
 mod phone;
+pub mod review;
 mod session;
 #[cfg(feature = "ssr")]
 pub mod settings;
@@ -96,6 +97,7 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
+                    <Route path=(StaticSegment("inbox"), StaticSegment("requests"), ParamSegment("id")) view=review::ReviewPage ssr=SsrMode::InOrder/>
                 </ParentRoute>
             </Routes>
         </Router>

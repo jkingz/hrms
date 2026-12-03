@@ -26,7 +26,8 @@ test("S7: HR approves or declines a proposed change inline, undoes it, and the E
   await login.getByRole("button", { name: "Invite" }).click();
   const link = await login.getByLabel("One-time link").inputValue();
 
-  // Ruth sends a new mobile and a new address from her phone
+  // Ruth sends a new mobile, then a new address, from her phone: two Change requests of one
+  // change each, decided inline (a request of several opens S12, review.spec.ts)
   const ctx = await browser.newContext(info.project.use);
   const phone = await ctx.newPage();
   await phone.goto(link);
@@ -37,8 +38,9 @@ test("S7: HR approves or declines a proposed change inline, undoes it, and the E
     await phone.getByRole("link", { name: new RegExp(`^${field}`) }).click();
     await phone.getByLabel(field).fill(value);
     await phone.getByRole("button", { name: "Save change" }).click();
+    await phone.getByRole("button", { name: "Send to HR" }).click();
+    await expect(phone.getByRole("status").filter({ hasText: /sent to/ })).toBeVisible();
   }
-  await phone.getByRole("button", { name: "Send to HR" }).click();
 
   // HR: both are in the inbox under Approvals
   await page.goto("/");

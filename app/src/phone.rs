@@ -47,9 +47,8 @@ pub(crate) fn shown(field: &str, v: &str, date_format: &str) -> String {
     }
 }
 
-#[cfg(feature = "ssr")]
 /// Completeness items HR sets; the rest the Employee fills in themselves (GLOSSARY).
-const SET_BY_HR: [&str; 4] = ["Job title", "Department", "Employment type", "Pay"];
+pub(crate) const SET_BY_HR: [&str; 4] = ["Job title", "Department", "Employment type", "Pay"];
 
 #[cfg(feature = "ssr")]
 fn greeting(hour: i32) -> &'static str {

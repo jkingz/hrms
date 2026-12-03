@@ -79,7 +79,15 @@ async function states(page: Page, href: string, fn: string, ready: string, inOrd
 
 // (address, server function it loads, what shows once loaded: the empty state where it has one;
 // the forms have none)
-const HR_ONLY = new Set(["/people/new", "/people/import", "/people/invite", "/setup", "/settings"]);
+const HR_ONLY = new Set([
+  "/people/new",
+  "/people/import",
+  "/people/invite",
+  "/setup",
+  "/settings",
+  // S12 for a request that isn't there: HR gets its not-found state
+  "/inbox/requests/00000000-0000-0000-0000-000000000000",
+]);
 
 const HR_PAGES: [string, string, string][] = [
   ["/people", "people", "Jordan Lee"],

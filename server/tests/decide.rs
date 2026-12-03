@@ -1,12 +1,25 @@
 // S7 approvals (#108): a decision writes the record and its history together, and can be undone.
-use app::decide::{decide, pending};
+use app::decide::{decide, decide_request, pending};
 use app::tray::{mine, propose, send};
 use sqlx::PgPool;
 
 /// A Company with HR (Hana) and an Employee, Ruth, who has sent a new mobile; returns
 /// (Hana's User, Ruth's User, Ruth's Employee id, the change's item id).
 async fn sent(pool: &PgPool) -> (String, String, String, String) {
-    let (hana, ruth, id): (String, String, String) = sqlx::query_as(
+    let (hana, ruth, id) = company(pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    propose(&mut c, &ruth, &id, "phone", "222")
+        .await
+        .unwrap()
+        .unwrap();
+    send(&mut c, &ruth, &id).await.unwrap().unwrap();
+    let item = pending(&mut c, &hana).await.unwrap().unwrap().remove(0).id;
+    (hana, ruth, id, item)
+}
+
+/// A Company with HR (Hana) and an Employee, Ruth: (Hana's User, Ruth's User, Ruth's Employee id).
+async fn company(pool: &PgPool) -> (String, String, String) {
+    sqlx::query_as(
         "with c as (insert into company (name) values ('Acme') returning id),
               e as (insert into employee (company_id, first_name, last_name, work_email, start_date, phone)
                     select id, n, 'X', n || '@acme.test', '2026-01-05', '111' from c, unnest('{Hana,Ruth}'::text[]) n
@@ -21,15 +34,172 @@ async fn sent(pool: &PgPool) -> (String, String, String, String) {
     )
     .fetch_one(pool)
     .await
+    .unwrap()
+}
+
+/// Ruth sends one Change request with a new mobile, personal email and address; returns
+/// (Hana's User, Ruth's User, Ruth's Employee id, the request id, field → item id).
+async fn sent_three(
+    pool: &PgPool,
+) -> (
+    String,
+    String,
+    String,
+    String,
+    std::collections::HashMap<String, String>,
+) {
+    let (hana, ruth, id) = company(pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    for (f, v) in [
+        ("phone", "222"),
+        ("personal_email", "ruth@home.test"),
+        ("address", "1 Quay St"),
+    ] {
+        propose(&mut c, &ruth, &id, f, v).await.unwrap().unwrap();
+    }
+    send(&mut c, &ruth, &id).await.unwrap().unwrap();
+    // setup only: the request and its items as the tray stored them
+    let items: Vec<(String, String, String)> = sqlx::query_as(
+        "select r.id::text, i.field, i.id::text from change_request r
+         join change_request_item i on i.request_id = r.id where r.status = 'pending'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let request = items[0].0.clone();
+    let items = items.into_iter().map(|(_, f, i)| (f, i)).collect();
+    (hana, ruth, id, request, items)
+}
+
+/// Ruth's phone, personal email and address on record.
+async fn record(pool: &PgPool) -> (String, Option<String>, Option<String>) {
+    sqlx::query_as(
+        "select phone, personal_email::text, address from employee where first_name = 'Ruth'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_request_is_refused_whole_when_one_change_cant_be_written(pool: PgPool) {
+    let (hana, ruth, id) = company(&pool).await;
+    let contact: String = sqlx::query_scalar(
+        "insert into emergency_contact (company_id, employee_id, name, phone)
+         select company_id, id, 'Sam', '333' from employee where first_name = 'Ruth' returning id::text",
+    )
+    .fetch_one(&pool)
+    .await
     .unwrap();
     let mut c = pool.acquire().await.unwrap();
-    propose(&mut c, &ruth, &id, "phone", "222")
+    // the address is written first (fields in order), then the contact is gone
+    for (f, v) in [
+        ("address", "1 Quay St"),
+        (&format!("contact:{contact}.name") as &str, "Sam Lee"),
+    ] {
+        propose(&mut c, &ruth, &id, f, v).await.unwrap().unwrap();
+    }
+    send(&mut c, &ruth, &id).await.unwrap().unwrap();
+    sqlx::query("delete from emergency_contact")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let request: String =
+        sqlx::query_scalar("select id::text from change_request where status = 'pending'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let mut tx = pool.begin().await.unwrap(); // as a request's transaction
+    let r = decide_request(&mut tx, &hana, &request, &[])
         .await
         .unwrap()
         .unwrap();
-    send(&mut c, &ruth, &id).await.unwrap().unwrap();
-    let item = pending(&mut c, &hana).await.unwrap().unwrap().remove(0).id;
-    (hana, ruth, id, item)
+    tx.commit().await.unwrap();
+    assert!(r.is_err());
+    assert_eq!(record(&pool).await.2, None);
+    // still waiting, as one inbox item for both changes
+    let waiting = pending(&mut c, &hana).await.unwrap().unwrap();
+    assert_eq!((waiting.len(), waiting[0].count), (1, 2));
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_request_decided_already_or_declined_without_a_note_changes_nothing(pool: PgPool) {
+    let (hana, ruth, _, request, items) = sent_three(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    // only HR decides
+    assert!(
+        decide_request(&mut c, &ruth, &request, &[])
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let blank = [(items["phone"].clone(), " ".to_owned())];
+    assert!(
+        decide_request(&mut c, &hana, &request, &blank)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(record(&pool).await.0, "111");
+    decide_request(&mut c, &hana, &request, &[])
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    // a second HR admin deciding the same request, from a page loaded before the first
+    let again = decide_request(&mut c, &hana, &request, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.unwrap_err(), "This request was decided already.");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_request_writes_what_hr_keeps_and_declines_the_rest_with_its_note(pool: PgPool) {
+    let (hana, _, id, request, items) = sent_three(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let declined = [(
+        items["personal_email"].clone(),
+        "That's a work address".to_owned(),
+    )];
+    let done = decide_request(&mut c, &hana, &request, &declined)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!((done.approved, done.declined), (2, 1));
+    assert_eq!(
+        record(&pool).await,
+        ("222".to_owned(), None, Some("1 Quay St".to_owned()))
+    );
+    // each written field has its history row, as the Employee's change HR approved
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "select field, changed_by_name, approved_by_name from field_change
+         where entity = 'employee' and approved_by is not null order by field",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (
+                "address".to_owned(),
+                "Ruth X".to_owned(),
+                "Hana X".to_owned()
+            ),
+            ("phone".to_owned(), "Ruth X".to_owned(), "Hana X".to_owned()),
+        ]
+    );
+    // Ruth sees the note on the declined one, and nothing is left for HR
+    let t = mine(&mut c, &id).await.unwrap();
+    let email = t.decided.iter().find(|d| d.0 == "personal_email").unwrap();
+    assert_eq!(
+        (email.1.as_str(), email.2.as_deref()),
+        ("declined", Some("That's a work address"))
+    );
+    assert!(pending(&mut c, &hana).await.unwrap().unwrap().is_empty());
 }
 
 async fn phone(pool: &PgPool) -> String {

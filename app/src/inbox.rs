@@ -25,9 +25,11 @@ pub struct RowToFix {
 
 /// One proposed change waiting for HR, as S7 shows it: whose, what and when, `was` and `new` as
 /// shown (dates in the Company's format), and the last change to that record ("" when none).
+/// A Change request of several (`count` > 1) is one item: `id` is the request's, opening S12.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Approval {
     pub id: String,
+    pub count: usize,
     pub employee: String,
     pub who: String,
     pub first: String,
@@ -175,7 +177,12 @@ pub fn Inbox(
         .iter()
         .filter(|_| show_jobs)
         .map(|j| &j.0)
-        .chain(approvals.iter().filter(|_| show_changes).map(|a| &a.id))
+        .chain(
+            approvals
+                .iter()
+                .filter(|a| show_changes && a.count == 1)
+                .map(|a| &a.id),
+        )
         .collect::<Vec<_>>();
     let selected = ids
         .iter()
@@ -227,6 +234,15 @@ pub fn Inbox(
         .iter()
         .filter(|_| show_changes)
         .map(|a| {
+            if a.count > 1 {
+                return view! {
+                    <li><a class=item_class href=format!("/inbox/requests/{}", a.id)>
+                        <b class="font-medium">{format!("{} sent {} changes", a.who, a.count)}</b>
+                        <span class="text-sm text-ink-2">{format!("Review each one · sent {}", a.sent)}</span>
+                    </a></li>
+                }
+                .into_any();
+            }
             let current = a.id == selected;
             let sub = format!("{} → {}", a.was.as_deref().unwrap_or("not set"), a.new.as_deref().unwrap_or("not set"));
             view! {
@@ -237,6 +253,7 @@ pub fn Inbox(
                     {move || (current && failed()).then(|| view! { <span class="chip danger mt-1.5 justify-self-start">"Couldn't decide"</span> })}
                 </a></li>
             }
+            .into_any()
         })
         .collect_view();
     let pane = match jobs.iter().find(|j| j.0 == selected) {

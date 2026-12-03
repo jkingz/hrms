@@ -13,9 +13,18 @@ use sqlx::PgConnection;
 const DECIDED: &str = "This was decided already. Reload to see the inbox now.";
 const CHANGED: &str = "This changed since you approved it, so it can't be undone.";
 const NOT_HERE: &str = "That detail can't be decided here yet.";
+const ALREADY: &str = "This request was decided already.";
+
+/// What S12's decision did: how many Proposed changes joined the record, and how many were
+/// declined.
+#[derive(Debug)]
+pub struct Decided {
+    pub approved: usize,
+    pub declined: usize,
+}
 
 /// A waiting change: item, field, was, new, employee, who, first name, job title, sent on, and
-/// the last change to the record (field, day, author).
+/// the last change to the record (field, day, author), and its Change request.
 type Queued = (
     String,
     String,
@@ -28,6 +37,31 @@ type Queued = (
     String,
     Option<String>,
     Option<String>,
+    Option<String>,
+    String,
+);
+
+/// S12's request: employee, who, first name, job title, sent on, status, who decided it, whether
+/// the asking User did, and the Company's date format.
+type Head = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    bool,
+    String,
+);
+
+/// S12's Proposed change: id, field, was, new, decision, HR's note.
+type Item = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
     Option<String>,
 );
 
@@ -62,8 +96,9 @@ pub async fn count(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<i64>
     if !allowed(c, user).await? {
         return Ok(None);
     }
+    // a Change request of several Proposed changes is one item (S12), so count requests
     sqlx::query_scalar(
-        "select count(*) from change_request_item i join change_request r on r.id = i.request_id
+        "select count(distinct r.id) from change_request_item i join change_request r on r.id = i.request_id
          where r.status = 'pending' and i.status = 'pending'",
     )
     .fetch_one(c)
@@ -71,7 +106,8 @@ pub async fn count(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<i64>
     .map(Some)
 }
 
-/// Every proposed change waiting for HR, oldest first. None for anyone who may not decide them.
+/// Every proposed change waiting for HR, oldest first; a Change request with several is one
+/// item (`count` > 1, `id` the request's) that opens S12. None for anyone who may not decide them.
 pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Vec<Approval>>> {
     if !allowed(c, user).await? {
         return Ok(None);
@@ -85,7 +121,7 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
                     e.first_name || ' ' || e.last_name, e.first_name, coalesce(e.job_title, ''),
                     (r.submitted_at at time zone co.time_zone)::date::text,
                     l.field, (l.changed_at at time zone co.time_zone)::date::text,
-                    coalesce(l.approved_by_name, l.changed_by_name)
+                    coalesce(l.approved_by_name, l.changed_by_name), r.id::text
              from change_request_item i
              join change_request r on r.id = i.request_id
              join employee e on e.id = r.employee_id
@@ -99,14 +135,39 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
     )
     .fetch_all(c)
     .await?;
+    let of = |request: &str| rows.iter().filter(|r| r.12 == request).count();
+    let counts: Vec<usize> = rows.iter().map(|r| of(&r.12)).collect();
+    let mut seen = std::collections::HashSet::new();
     Ok(Some(
         rows.into_iter()
+            .zip(counts)
+            // a request of several: its first change stands for it
+            .filter(|(r, n)| *n == 1 || seen.insert(r.12.clone()))
             .map(
-                |(id, field, was, new, employee, who, first, title, sent, last, day, by)| {
+                |(
+                    (
+                        id,
+                        field,
+                        was,
+                        new,
+                        employee,
+                        who,
+                        first,
+                        title,
+                        sent,
+                        last,
+                        day,
+                        by,
+                        request,
+                    ),
+                    count,
+                )| {
+                    let id = if count > 1 { request } else { id };
                     let shown =
                         |v: Option<String>| v.map(|v| crate::phone::shown(&field, &v, &fmt));
                     Approval {
                         id,
+                        count,
                         employee,
                         who,
                         first,
@@ -337,6 +398,143 @@ pub async fn decide(
     .execute(c)
     .await?;
     Ok(Some(Ok(r)))
+}
+
+/// S12's Change request: who sent it and when, each Proposed change with its outcome, and
+/// what the record still misses. Some(None) when there is no such request; None for anyone
+/// who may not decide changes.
+pub async fn review(
+    c: &mut PgConnection,
+    user: &str,
+    request: &str,
+) -> sqlx::Result<Option<Option<crate::review::Review>>> {
+    use crate::review::{Proposed, Review};
+    if !allowed(c, user).await? {
+        return Ok(None);
+    }
+    let head: Option<Head> =
+        sqlx::query_as(
+            "select r.employee_id::text, e.first_name || ' ' || e.last_name, e.first_name,
+                    coalesce(e.job_title, ''), (r.submitted_at at time zone co.time_zone)::date::text,
+                    r.status::text,
+                    (select de.first_name || ' ' || de.last_name from change_request_item i
+                     join app_user du on du.id = i.decided_by join employee de on de.id = du.employee_id
+                     where i.request_id = r.id and i.decided_by is not null limit 1),
+                    exists (select from change_request_item i where i.request_id = r.id
+                            and i.decided_by = $2::uuid),
+                    co.date_format
+             from change_request r join employee e on e.id = r.employee_id
+             join company co on co.id = r.company_id
+             where r.id::text = $1 and r.status <> 'draft'",
+        )
+        .bind(request)
+        .bind(user)
+        .fetch_optional(&mut *c)
+        .await?;
+    let Some((employee, who, first, title, sent, status, decided_by, mine, fmt)) = head else {
+        return Ok(Some(None));
+    };
+    let items: Vec<Item> = sqlx::query_as(
+        "select id::text, field, old_value, new_value, status::text, decline_note
+             from change_request_item where request_id::text = $1 order by field",
+    )
+    .bind(request)
+    .fetch_all(&mut *c)
+    .await?;
+    let missing = crate::employees::missing(c, &employee)
+        .await?
+        .unwrap_or_default();
+    let shown = |f: &str, v: Option<String>| {
+        v.filter(|v| !v.is_empty())
+            .map(|v| crate::phone::shown(f, &v, &fmt))
+    };
+    Ok(Some(Some(Review {
+        request: request.to_owned(),
+        employee,
+        who,
+        first,
+        title,
+        sent: date(&sent, &fmt),
+        decided: status == "decided",
+        decided_by: decided_by.filter(|_| !mine),
+        items: items
+            .into_iter()
+            .map(|(id, field, was, new, status, note)| Proposed {
+                id,
+                contact: field.starts_with("contact:"),
+                label: crate::phone::label(&field).to_owned(),
+                was: shown(&field, was),
+                new: shown(&field, new),
+                status,
+                note,
+            })
+            .collect(),
+        missing,
+    })))
+}
+
+/// S12 (#109): HR's decision on a whole Change request. Every pending Proposed change is
+/// approved, except those in `declined` (item, note the Employee sees), in one transaction:
+/// `Err` is the refusal, with nothing written. None for anyone who may not decide changes.
+pub async fn decide_request(
+    c: &mut PgConnection,
+    user: &str,
+    request: &str,
+    declined: &[(String, String)],
+) -> sqlx::Result<Option<Result<Decided, String>>> {
+    if !allowed(c, user).await? {
+        return Ok(None);
+    }
+    // (item, field, new value, employee, first name)
+    let items: Vec<(String, String, Option<String>, String, String)> = sqlx::query_as(
+        "select i.id::text, i.field, i.new_value, r.employee_id::text, e.first_name
+         from change_request_item i join change_request r on r.id = i.request_id
+         join employee e on e.id = r.employee_id
+         where r.id::text = $1 and r.status = 'pending' and i.status = 'pending'
+           and e.delete_after is null
+         order by i.field
+         for update of i, r",
+    )
+    .bind(request)
+    .fetch_all(&mut *c)
+    .await?;
+    let Some((_, _, _, id, first)) = items.first().cloned() else {
+        return Ok(Some(Err(ALREADY.to_owned())));
+    };
+    if declined
+        .iter()
+        .any(|(d, _)| !items.iter().any(|i| &i.0 == d))
+    {
+        return Ok(Some(Err(ALREADY.to_owned())));
+    }
+    if declined.iter().any(|(_, note)| note.trim().is_empty()) {
+        return Ok(Some(Err(format!(
+            "Add a note to each change you decline: {first} will see why."
+        ))));
+    }
+    // a savepoint, so a refusal part-way undoes the changes already written
+    let mut tx = sqlx::Connection::begin(&mut *c).await?;
+    for (item, field, new, ..) in &items {
+        match declined.iter().find(|(d, _)| d == item) {
+            Some((_, note)) => set(&mut tx, user, item, "declined", Some(note.trim())).await?,
+            None => {
+                let value = new.as_deref().unwrap_or_default();
+                if let Err(m) = write(&mut tx, user, request, (&id, field), value, None).await? {
+                    return Ok(Some(Err(m.to_owned())));
+                }
+                set(&mut tx, user, item, "approved", None).await?;
+            }
+        }
+    }
+    sqlx::query("update change_request set status = 'decided' where id::text = $1")
+        .bind(request)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some(Ok(Decided {
+        approved: items.len() - declined.len(),
+        declined: declined.len(),
+    })))
 }
 
 async fn set(
