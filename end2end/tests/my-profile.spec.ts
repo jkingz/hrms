@@ -74,7 +74,7 @@ test("E3: an Employee sees their own record read-only, with Bank and ID masked",
   await expect(phone.getByRole("img", { name: "Hidden, ends in 4412" })).toHaveText("•••• 4412");
   await expect(phone.getByRole("img", { name: "Hidden, ends in 6789" })).toBeVisible();
   await expect(phone.locator("section", { has: phone.getByRole("heading", { name: "Bank and ID" }) })).toContainText("National IDMissing");
-  await expect(phone.locator("section", { has: phone.getByRole("heading", { name: "Emergency contact" }) })).toContainText("Ana Alvarez, sister");
+  await expect(phone.locator("section", { has: phone.getByRole("heading", { name: "Emergency contact" }) })).toContainText("Ana Alvarez");
   await noAxeViolations(phone);
   await ctx.close();
 });

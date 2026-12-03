@@ -2,13 +2,48 @@
 //! E1 Home (#105). Complete without JavaScript.
 
 use crate::{Alert, Destination, INTERNAL, Record, failure};
+use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::components::A;
+use leptos_router::hooks::{use_params_map, use_query_map};
 
 /// E1's data: Company, the Employee's first and last name, the greeting for the hour in the
 /// Company's time zone, and the items of their own Completeness still missing.
 pub type E1 = (String, String, String, String, Vec<String>);
+
+/// An Employee's changes tray (#107): unsent edits as (field, new value), and sent ones HR has
+/// yet to decide as (field, was, new value, sent on as an ISO date), the Company's date format,
+/// and the first name of the Company's HR admin.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Changes {
+    pub draft: Vec<(String, Option<String>)>,
+    pub pending: Vec<(String, Option<String>, Option<String>, String)>,
+    pub date_format: String,
+    pub hr: Option<String>,
+}
+
+/// What a field of the tray is called; contacts' fields are `contact:<id>.<part>`.
+fn label(field: &str) -> &'static str {
+    match field.rsplit('.').next().unwrap_or(field) {
+        "phone" if field.starts_with("contact:") => "Emergency phone",
+        "phone" => "Mobile phone",
+        "personal_email" => "Personal email",
+        "address" => "Home address",
+        "date_of_birth" => "Date of birth",
+        "name" => "Emergency contact name",
+        _ => "Emergency contact relationship",
+    }
+}
+
+/// A field's value as shown: dates in the Company's format.
+fn shown(field: &str, v: &str, date_format: &str) -> String {
+    if field == "date_of_birth" {
+        crate::format::date(v, date_format)
+    } else {
+        v.to_owned()
+    }
+}
 
 #[cfg(feature = "ssr")]
 /// Completeness items HR sets; the rest the Employee fills in themselves (GLOSSARY).
@@ -98,63 +133,202 @@ pub async fn my_profile() -> Result<Record, ServerFnError> {
         .ok_or_else(|| ServerFnError::new("Sign in to see your profile."))
 }
 
-/// One E3 row: label above the value, or "Missing" when there is none.
-#[component]
-fn Row(label: String, value: Option<String>) -> impl IntoView {
-    view! {
-        <div class="prow">
-            <span>
-                <small>{label}</small>
-                {match value {
-                    Some(v) => view! { <b class="break-words">{v}</b> }.into_any(),
-                    None => view! { <b class="text-ink-3">"Missing"</b> }.into_any(),
-                }}
-            </span>
-        </div>
+/// The signed-in User's own changes tray. Only ever their own record.
+#[server]
+pub async fn my_changes() -> Result<Changes, ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let r = crate::auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let own = Target::Employee {
+            id: me.employee_id,
+            manager_id: None,
+        };
+        if authorize(&me, Action::ProposePersonalEdit, &own).is_err() {
+            return Ok(None);
+        }
+        crate::tray::mine(c, &me.employee_id.to_string())
+            .await
+            .map(Some)
+    })
+    .await
+    .map_err(|e| crate::internal("my changes", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Sign in to see your changes."))
+}
+
+/// Puts one edit of the signed-in User's own record in their tray (`ProposePersonalEdit`), then
+/// shows E3.
+#[server]
+pub async fn propose_edit(
+    field: String,
+    #[server(default)] value: String,
+) -> Result<(), ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let r = crate::auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let own = Target::Employee {
+            id: me.employee_id,
+            manager_id: None,
+        };
+        if authorize(&me, Action::ProposePersonalEdit, &own).is_err() {
+            return Ok(Err("You can only change your own details.".to_owned()));
+        }
+        crate::tray::propose(c, &user, &me.employee_id.to_string(), &field, &value).await
+    })
+    .await
+    .map_err(|e| crate::internal("propose edit", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect("/me");
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new("Sign in to change your details.")),
     }
 }
 
-/// E3 My profile (#106), read-only.
-// shortcut: no editing, "With HR" chips or document tasks yet; they come with #107 and #108
+/// Sends the signed-in User's tray to HR (`ProposePersonalEdit`), then shows E3 with the count.
+#[server]
+pub async fn send_changes() -> Result<(), ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let r = crate::auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let own = Target::Employee {
+            id: me.employee_id,
+            manager_id: None,
+        };
+        if authorize(&me, Action::ProposePersonalEdit, &own).is_err() {
+            return Ok(Err("You can only send your own changes.".to_owned()));
+        }
+        crate::tray::send(c, &user, &me.employee_id.to_string()).await
+    })
+    .await
+    .map_err(|e| crate::internal("send changes", e))?;
+    match r {
+        Some(Ok(n)) => {
+            leptos_axum::redirect(&format!("/me?sent={n}"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new("Sign in to send your changes.")),
+    }
+}
+
+/// The value of an E3 row, or "Missing" when there is none.
+fn value_view(v: Option<String>) -> AnyView {
+    match v {
+        Some(v) => view! { <b class="break-words">{v}</b> }.into_any(),
+        None => view! { <b class="text-ink-3">"Missing"</b> }.into_any(),
+    }
+}
+
+/// One read-only E3 row: label above the value.
+#[component]
+fn Row(label: String, value: Option<String>) -> impl IntoView {
+    view! { <div class="prow"><span><small>{label}</small>{value_view(value)}</span></div> }
+}
+
+/// One E3 row the Employee can change: a link to its edit screen, "Changed, not sent yet" while
+/// it's in the tray, and a "With HR" chip, since when and what it was, once sent.
+#[component]
+fn FieldRow(
+    label: &'static str,
+    field: String,
+    value: Option<String>,
+    changes: Changes,
+) -> impl IntoView {
+    let fmt = changes.date_format.as_str();
+    if let Some((_, was, new, since)) = changes.pending.iter().find(|(f, ..)| *f == field) {
+        let was = was
+            .as_ref()
+            .map_or("not set".to_owned(), |w| shown(&field, w, fmt));
+        let sub = format!(
+            "With HR since {}. Was {was}",
+            crate::format::date(since, fmt)
+        );
+        let new = new.as_ref().map(|n| shown(&field, n, fmt));
+        return view! {
+            <div class="prow">
+                <span><small>{label}</small>{value_view(new)}<small class="fsub">{sub}</small></span>
+                <span class="end"><span class="chip">"With HR"</span></span>
+            </div>
+        }.into_any();
+    }
+    let href = format!("/me/edit/{field}");
+    match changes.draft.iter().find(|(f, _)| *f == field) {
+        Some((_, new)) => {
+            let new = new.as_ref().map(|n| shown(&field, n, fmt));
+            view! {
+                <a class="prow changed" href=href>
+                    <span><small>{label}</small>{value_view(new)}<small class="fsub text-action">"Changed, not sent yet"</small></span>
+                    <span class="chev end" aria-hidden="true">"›"</span>
+                </a>
+            }.into_any()
+        }
+        None => view! {
+            <a class="prow" href=href>
+                <span><small>{label}</small>{value_view(value)}</span>
+                <span class="chev end" aria-hidden="true">"›"</span>
+            </a>
+        }
+        .into_any(),
+    }
+}
+
+/// The skeleton a phone page shows while it loads.
+fn skeleton() -> impl IntoView {
+    view! {
+        <main class="phone">
+            <div class="psec">
+                <div class="pcard grid gap-3 p-4" aria-busy="true" aria-label="Loading">
+                    <span class="sk h-4 w-40"></span><span class="sk w-60"></span><span class="sk w-45"></span>
+                </div>
+            </div>
+        </main>
+    }
+}
+
+/// E3 My profile (#106, #107): the Employee's own record, with Personal and Emergency contact
+/// changeable through the changes tray.
+// shortcut: no document tasks yet; they come with #108
 #[component]
 pub fn Profile() -> impl IntoView {
     let me = Resource::new(|| (), |_| my_profile());
-    let loading = || {
-        view! {
-            <main class="phone">
-                <div class="psec">
-                    <div class="pcard grid gap-3 p-4" aria-busy="true" aria-label="Loading">
-                        <span class="sk h-4 w-40"></span><span class="sk w-60"></span><span class="sk w-45"></span>
-                    </div>
-                </div>
-            </main>
-        }
-    };
+    let tray = Resource::new(|| (), |_| my_changes());
+    let send = ServerAction::<SendChanges>::new();
+    let sent = use_query_map();
     view! {
         <Title text="My profile — HRMS"/>
-        <Suspense fallback=loading>
+        <Suspense fallback=skeleton>
             {move || Suspend::new(async move {
+                let changes = tray.await.unwrap_or_default();
                 match me.await {
                     Ok(r) => {
                         let get = |f: &str| r.fields.iter().find(|(k, ..)| k == f).and_then(|(.., v)| v.clone());
+                        let edit = |fs: &[(&'static str, &'static str)]| fs.iter().map(|&(f, l)| {
+                            view! { <FieldRow label=l field=f.to_owned() value=get(f) changes=changes.clone()/> }
+                        }).collect_view();
                         let rows = |fs: &[(&str, &str)]| fs.iter().map(|(f, l)| view! { <Row label=l.to_string() value=get(f)/> }).collect_view();
                         let ini: String = r.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
                         let line = [get("job_title"), get("department_id")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                         let personal = [("phone", "Mobile phone"), ("personal_email", "Personal email"), ("address", "Home address"), ("date_of_birth", "Date of birth")];
                         let hr = [("job_title", "Job title"), ("manager_id", "Manager"), ("start_date", "Start date")];
                         let contacts = r.contacts.clone().unwrap_or_default();
+                        let row = |id: &str, part: &str, label: &'static str, v: String| {
+                            let v = Some(v).filter(|v| !v.is_empty());
+                            view! { <FieldRow label=label field=format!("contact:{id}.{part}") value=v changes=changes.clone()/> }
+                        };
                         let contacts = if contacts.is_empty() {
-                            view! { <Row label="Name".into() value=None/><Row label="Phone".into() value=None/> }.into_any()
+                            [row("new", "name", "Name", String::new()), row("new", "phone", "Phone", String::new())].collect_view().into_any()
                         } else {
-                            contacts.into_iter().map(|(_, name, rel, phone)| {
-                                let name = if rel.is_empty() { name } else { format!("{name}, {rel}") };
-                                view! { <Row label="Name".into() value=Some(name)/><Row label="Phone".into() value=Some(phone)/> }
+                            contacts.into_iter().map(|(id, name, rel, phone)| {
+                                [row(&id, "name", "Name", name), row(&id, "relationship", "Relationship", rel), row(&id, "phone", "Phone", phone)]
                             }).collect_view().into_any()
                         };
-                        let shown = ["bank_account_number", "national_id", "tax_id"];
+                        let shown_ids = ["bank_account_number", "national_id", "tax_id"];
                         let labels = ["Bank account", "National ID", "Tax ID"];
                         let bank = r.sensitive.clone().unwrap_or_default().into_iter()
-                            .filter_map(|(f, v)| shown.iter().position(|s| *s == f).map(|i| (labels[i], v)))
+                            .filter_map(|(f, v)| shown_ids.iter().position(|s| *s == f).map(|i| (labels[i], v)))
                             .map(|(label, v)| match v {
                                 Some(m) => {
                                     let tail = m.strip_prefix("•••• ").map(str::to_owned);
@@ -177,8 +351,27 @@ pub fn Profile() -> impl IntoView {
                                 view! { <Row label=d.kind value=Some(v)/> }
                             }).collect_view().into_any()
                         };
+                        let banner = sent.read().get("sent").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n > 0).map(|n| {
+                            let to = changes.hr.as_ref().map_or("HR".to_owned(), |h| format!("{h} in HR"));
+                            let s = if n == 1 { "" } else { "s" };
+                            view! { <section class="psec"><p class="okbar" role="status">{format!("{n} change{s} sent to {to}. They stay marked \u{201c}With HR\u{201d} until approved.")}</p></section> }
+                        });
+                        let n = changes.draft.len();
+                        let tray = (n > 0).then(|| {
+                            // shortcut: drafts list in field order, not the order they were made; add a created_at order if it matters
+    let names = changes.draft.iter().map(|(f, _)| label(f)).collect::<Vec<_>>().join(" · ");
+                            let s = if n == 1 { "" } else { "s" };
+                            view! {
+                                <div class="tray" role="region" aria-label="Changes to send">
+                                    <ActionForm action=send>
+                                        <span><b>{format!("{n} change{s} to send")}</b><small>{names}</small></span>
+                                        <button type="submit" class="pbtn pri">"Send to HR"</button>
+                                    </ActionForm>
+                                </div>
+                            }
+                        });
                         view! {
-                            <main class="phone">
+                            <main class="phone" class=("pb-40", n > 0)>
                                 <h1 class="px-5 pt-3 text-lg font-semibold">"My profile"</h1>
                                 <div class="flex items-center gap-3 px-5 pt-2">
                                     <span class="av size-14 rounded-lg text-lg" aria-hidden="true">{ini}</span>
@@ -187,7 +380,11 @@ pub fn Profile() -> impl IntoView {
                                         <p class="text-sm text-ink-2">{line}</p>
                                     </div>
                                 </div>
-                                <section class="psec"><h2>"Personal"</h2><div class="pcard">{rows(&personal)}</div></section>
+                                {banner}
+                                <section class="psec">
+                                    <Alert message=Signal::derive(move || failure(send.value().get()))/>
+                                </section>
+                                <section class="psec"><h2>"Personal"</h2><div class="pcard">{edit(&personal)}</div></section>
                                 <section class="psec"><h2>"Emergency contact"</h2><div class="pcard">{contacts}</div></section>
                                 <section class="psec">
                                     <h2>"Bank and ID"</h2>
@@ -196,6 +393,74 @@ pub fn Profile() -> impl IntoView {
                                 </section>
                                 <section class="psec"><h2>"Documents"</h2><div class="pcard">{docs}</div></section>
                                 <section class="psec pb-6"><h2>"Set by HR"</h2><div class="pcard">{rows(&hr)}</div></section>
+                                {tray}
+                            </main>
+                        }.into_any()
+                    }
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <main class="phone p-5"><Alert message=Signal::stored(Some(m))/></main> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+/// The edit screen for one field of E3 (#107): what's typed goes in the tray, not on the record.
+#[component]
+pub fn EditField() -> impl IntoView {
+    let params = use_params_map();
+    let me = Resource::new(|| (), |_| my_profile());
+    let tray = Resource::new(|| (), |_| my_changes());
+    let save = ServerAction::<ProposeEdit>::new();
+    view! {
+        <Title text="Change a detail — HRMS"/>
+        <Suspense fallback=skeleton>
+            {move || Suspend::new(async move {
+                let field = params.read().get("field").unwrap_or_default();
+                let changes = tray.await.unwrap_or_default();
+                match me.await {
+                    Ok(r) => {
+                        // what to start from: what's in the tray, else what's on record
+                        let on_record = match field.strip_prefix("contact:").and_then(|f| f.split_once('.')) {
+                            Some((id, part)) => r.contacts.clone().unwrap_or_default().into_iter().find(|c| c.0 == id).map(|(_, n, rel, ph)| match part {
+                                "name" => n, "relationship" => rel, _ => ph,
+                            }),
+                            None => r.fields.iter().find(|(k, ..)| *k == field).map(|(_, raw, _)| raw.clone()),
+                        };
+                        let drafted = changes.draft.iter().find(|(f, _)| *f == field).map(|(_, v)| v.clone().unwrap_or_default());
+                        let start = drafted.or(on_record).unwrap_or_default();
+                        let name = label(&field);
+                        let (kind, auto) = match field.as_str() {
+                            "personal_email" => ("email", "email"),
+                            "date_of_birth" => ("date", "bday"),
+                            f if f.ends_with(".phone") || f == "phone" => ("tel", "tel"),
+                            _ => ("text", "off"),
+                        };
+                        const BOX: &str = "min-h-12 w-full rounded-md border border-line-input bg-surface px-3 text-base focus:border-action focus:outline-2 focus:outline-action";
+                        let input = if field == "address" {
+                            view! { <textarea id="value" name="value" rows="4" class=BOX autocomplete="street-address">{start}</textarea> }.into_any()
+                        } else {
+                            view! { <input id="value" name="value" type=kind class=BOX autocomplete=auto value=start/> }.into_any()
+                        };
+                        view! {
+                            <main class="phone">
+                                <div class="px-5 pt-3"><a class="link inline-flex min-h-11 items-center" href="/me">"‹ My profile"</a></div>
+                                <h1 class="px-5 text-lg font-semibold">{name}</h1>
+                                <section class="psec">
+                                    <ActionForm action=save attr:class="grid gap-4" attr:novalidate=true>
+                                        <Alert message=Signal::derive(move || failure(save.value().get()))/>
+                                        <input type="hidden" name="field" value=field/>
+                                        <label class="grid gap-1.5 text-sm font-medium text-ink-2" for="value">
+                                            {name}
+                                            {input}
+                                            <span class="text-xs font-normal text-ink-3">"Nothing changes on your record until HR approves it."</span>
+                                        </label>
+                                        <button type="submit" class="pbtn pri" disabled=move || save.pending().get()>"Save change"</button>
+                                        <a class="pbtn" href="/me">"Cancel"</a>
+                                    </ActionForm>
+                                </section>
                             </main>
                         }.into_any()
                     }
@@ -229,28 +494,36 @@ pub fn TabBar(links: &'static [Destination]) -> impl IntoView {
 }
 
 /// E1 Employee home: their one task, or "Nothing to do".
-// shortcut: leave balances, "Request leave" and "Coming up" are M5; "Waiting on someone else"
-// comes with the changes tray (#107), the first thing that makes a pending change
+// shortcut: leave balances, "Request leave" and "Coming up" are M5
 #[component]
 pub fn Home() -> impl IntoView {
     let home = Resource::new(|| (), |_| my_home());
-    let loading = || {
-        view! {
-            <main class="phone">
-                <div class="psec">
-                    <div class="pcard grid gap-3 p-4" aria-busy="true" aria-label="Loading">
-                        <span class="sk h-4 w-40"></span><span class="sk w-60"></span><span class="sk w-45"></span>
-                    </div>
-                </div>
-            </main>
-        }
-    };
+    let waiting = Resource::new(|| (), |_| my_changes());
     view! {
         <Title text="Home — HRMS"/>
-        <Suspense fallback=loading>
+        <Suspense fallback=skeleton>
             {move || Suspend::new(async move {
                 match home.await {
                     Ok((company, first, last, hello, missing)) => {
+                        let changes = waiting.await.unwrap_or_default();
+                        let fmt = changes.date_format.clone();
+                        let waiting = (!changes.pending.is_empty()).then(|| view! {
+                            <section class="psec">
+                                <h2>"Waiting on someone else"</h2>
+                                <div class="pcard">
+                                    {changes.pending.iter().map(|(f, _, new, since)| {
+                                        let new = new.as_ref().map_or(String::new(), |n| shown(f, n, &fmt));
+                                        let sub = format!("{new} · sent {}", crate::format::day_month(since, &fmt));
+                                        view! {
+                                            <a class="prow" href="/me">
+                                                <span><b>{label(f)}</b><small>{sub}</small></span>
+                                                <span class="end"><span class="chip pending">"With HR"</span></span>
+                                            </a>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                            </section>
+                        });
                         let ini = |s: &str| s.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>();
                         let task = if missing.is_empty() {
                             view! {
@@ -276,6 +549,7 @@ pub fn Home() -> impl IntoView {
                                 </div>
                                 <h1 class="px-5 pt-2 text-xl font-semibold">{format!("{hello}, {first}")}</h1>
                                 <section class="psec" aria-label="To do">{task}</section>
+                                {waiting}
                             </main>
                         }.into_any()
                     }
