@@ -1815,12 +1815,17 @@ fn AuthCard(
             })}}
         </Suspense>
         <main hidden=move || !matches!(me.get(), Some(Ok(None) | Err(_)))>
-        <div class="flex items-center gap-2.5 px-8 py-5 font-semibold text-ink">
+        <a href="/" class="flex w-fit items-center gap-2.5 px-8 py-5 font-semibold text-ink">
             <span class="logo !m-0" aria-hidden="true">"H"</span>
             "HRMS"
-        </div>
+        </a>
         <div class="grid justify-center px-6 pt-4 pb-16 min-[900px]:pt-12">
             <div class="w-[min(420px,calc(100vw-48px))] rounded-lg border border-line bg-surface p-8">
+                <a class="link -mt-3 mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm" href="/">
+                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+                    "Back to home"
+                </a>
                 <h1 class="mb-1 text-xl font-semibold text-ink">{title}</h1>
                 <p class="mb-6 text-ink-2">{lead}</p>
                 {children()}
