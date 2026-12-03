@@ -387,7 +387,7 @@ pub fn Profile() -> impl IntoView {
                                 <div class="tray" role="region" aria-label="Changes to send">
                                     <ActionForm action=send>
                                         <span><b>{format!("{n} change{s} to send")}</b><small>{names}</small></span>
-                                        <button type="submit" class="pbtn pri">"Send to HR"</button>
+                                        <button type="submit" class="pbtn pri" disabled=move || send.pending().get()>"Send to HR"</button>
                                     </ActionForm>
                                 </div>
                             }

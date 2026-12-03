@@ -30,6 +30,7 @@ test("a submit button is pending and a second submit is not sent", async ({ page
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
   await page.goto("/settings");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" }); // pending is the app's, so wait for it
   let posts = 0;
   await page.route("**/api/save_company*", async (r) => {
     posts++;
@@ -39,9 +40,17 @@ test("a submit button is pending and a second submit is not sent", async ({ page
   const save = page.locator("button.pri", { hasText: /^Sav/ }); // its label changes while pending
   await save.click({ noWaitAfter: true });
   await expect(save).toBeDisabled();
-  await expect(page.locator(".progress.on")).toHaveCount(1);
-  await page.getByLabel("Company name").evaluate((el) => (el as HTMLInputElement).form!.requestSubmit());
+  await page.getByLabel("Company name").press("Enter"); // a disabled default button blocks Enter
   await expect(save).toBeEnabled();
-  await expect(page.locator(".progress.on")).toHaveCount(0);
   expect(posts).toBe(1);
+
+  // a client-side navigation shows the top bar until the new page's data is in
+  await page.route("**/api/**", async (r) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await r.continue();
+  });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+  await expect(page.locator(".progress.on")).toHaveCount(1);
+  await expect(page).toHaveURL(/\/people$/);
+  await expect(page.locator(".progress.on")).toHaveCount(0);
 });

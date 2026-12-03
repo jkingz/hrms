@@ -85,7 +85,8 @@ pub async fn upload(
         }
     }
     match saved {
-        Ok(Ok(())) => to("saved=documents"),
+        // a second copy of the same upload: its bytes are deleted above, the first is saved
+        Ok(Ok(())) | Ok(Err("twice")) => to("saved=documents"),
         Ok(Err("denied")) => StatusCode::FORBIDDEN.into_response(),
         Ok(Err(p)) => problem(p),
         Err(e) => {
@@ -429,6 +430,13 @@ mod tests {
         );
         assert_eq!(w.stored(), 0);
         // while a good upload keeps its file
+        let (status, to) = w.up(&w.hr, &w.contract, PDF).await;
+        assert_eq!(
+            (status, to.ends_with("saved=documents")),
+            (StatusCode::SEE_OTHER, true)
+        );
+        assert_eq!(w.stored(), 1);
+        // the same file sent twice (a double click) is saved once, and the second copy's bytes go
         let (status, to) = w.up(&w.hr, &w.contract, PDF).await;
         assert_eq!(
             (status, to.ends_with("saved=documents")),

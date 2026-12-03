@@ -117,7 +117,8 @@ pub async fn run(pool: PgPool, Path(job): Path<String>, headers: HeaderMap) -> R
         return StatusCode::FORBIDDEN.into_response();
     };
     match in_company(&pool, &company, async |c| import::run(c, &user, &job).await).await {
-        Ok(Ok(_)) => to(&format!("?job={job}")),
+        // a second press of Import shows the result of the first
+        Ok(Ok(_)) | Ok(Err("done")) => to(&format!("?job={job}")),
         Ok(Err("denied")) => StatusCode::FORBIDDEN.into_response(),
         Ok(Err(p)) => to(&format!("?problem={p}")),
         Err(e) => failed("run import", e),

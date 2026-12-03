@@ -22,6 +22,7 @@ mod import_page;
 pub mod inbox;
 pub mod invites;
 mod phone;
+mod session;
 #[cfg(feature = "ssr")]
 pub mod settings;
 #[cfg(feature = "ssr")]
@@ -42,8 +43,6 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                // a plain file, so the progress bar and pending buttons work before the app hydrates
-                <script src="/motion.js" defer></script>
                 <AutoReload options=options.clone()/>
                 <HydrationScripts options/>
                 <MetaTags/>
@@ -58,11 +57,19 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
+    let (routing, set_routing) = signal(false);
+    // effects run only in the browser, so this marks the page as hydrated for the end-to-end tests
+    Effect::new(|| {
+        _ = document()
+            .document_element()
+            .map(|e| e.set_attribute("data-hydrated", ""))
+    });
 
     view! {
         <Stylesheet id="leptos" href="/pkg/hrms.css"/>
         <Title text="HRMS"/>
-        <Router>
+        <div class="progress" class:on=routing aria-hidden="true"></div>
+        <Router set_is_routing=set_routing>
             <Routes fallback=NotFound>
                 <Route path=StaticSegment("privacy") view=home::Privacy/>
                 <Route path=StaticSegment("terms") view=home::Terms/>
@@ -936,18 +943,20 @@ pub async fn save_contact(
     contact_saved(&id, r)
 }
 
-/// S9 Emergency contacts (#72): removes one, or moves it "up" or "down", for `EditPersonal`.
+/// S9 Emergency contacts (#72): removes one, or moves it "up" or "down" from `from`, for `EditPersonal`.
 #[server]
 pub async fn change_contact(
     id: String,
     contact: String,
     change: String,
+    #[server(default)] from: String,
 ) -> Result<(), ServerFnError> {
     let r = auth::in_session(async |c, user| {
         if let Err(m) = may(c, &user, &id, authorize::Action::EditPersonal).await? {
             return Ok(Err(m));
         }
-        employees::change_contact(c, &user, &id, &contact, &change).await
+        let from = from.parse().ok();
+        employees::change_contact(c, &user, &id, &contact, &change, from).await
     })
     .await
     .map_err(|e| internal("change contact", e))?;
@@ -1251,8 +1260,7 @@ fn SignedIn() -> impl IntoView {
         },
     );
     view! {
-        // unsaved-changes guard and session-timeout warning (#125); a plain file, so it needs no WebAssembly
-        <script src="/session.js" defer></script>
+        <session::SessionGuard/>
         <div class="app [&:not(:has(>nav))]:contents max-md:[&:has(>.tabbar)]:block">
             // a Transition, so a refetched count doesn't blank the rail
             <Transition fallback=|| ()>
@@ -1293,7 +1301,7 @@ fn SignedIn() -> impl IntoView {
                                     <header class="top">
                                         <span class="crumb"><b>{crumb}</b></span>
                                         <ActionForm action=sign_out attr:class="ml-auto">
-                                            <button type="submit" class="btn">"Sign out"</button>
+                                            <button type="submit" class="btn" disabled=move || sign_out.pending().get()>"Sign out"</button>
                                         </ActionForm>
                                     </header>
                                 })
@@ -1728,6 +1736,17 @@ fn Alert(message: Signal<Option<String>>) -> impl IntoView {
         <div role="alert" class="rounded-md border border-danger-line bg-danger-tint px-4 py-3 text-sm font-medium text-danger">{m}</div>
     })
     }
+}
+
+/// Pending for a plain `<form method="post">`, which loads a new page: on from submit, and off
+/// again when Back brings this page out of the bfcache with the button still disabled.
+/// shortcut: before hydration a fast second click still sends twice. The server makes that write
+/// nothing extra, but some second sends show an error (sign-up, accept invite), fix those if seen.
+pub(crate) fn sending() -> RwSignal<bool> {
+    let sent = RwSignal::new(false);
+    let back = window_event_listener_untyped("pageshow", move |_| sent.set(false));
+    on_cleanup(move || back.remove());
+    sent
 }
 
 #[component]
@@ -3578,7 +3597,7 @@ fn ContactsSection(
             <ol>
                 {contacts.into_iter().enumerate().map(|(n, (cid, name, relationship, phone))| {
                     let button = |to: &'static str, text: &'static str, label: String| view! {
-                        <ContactButton action=change id=id.clone() contact=cid.clone() to text label/>
+                        <ContactButton action=change id=id.clone() contact=cid.clone() from=n to text label/>
                     };
                     view! {
                         <li class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-2 py-2.5 first:border-t-0">
@@ -3646,6 +3665,7 @@ fn DocumentsSection(
             ),
             _ => "Choose a file to upload.".to_owned(),
         });
+    let sent = sending();
     let body = match (editing, kinds.clone()) {
         (true, Some(kinds)) if kinds.is_empty() => view! {
             <p class="text-sm text-ink-2">"No document kinds yet. "
@@ -3654,7 +3674,7 @@ fn DocumentsSection(
         }.into_any(),
         (true, Some(kinds)) => view! {
             <form method="post" action=format!("/api/documents/{id}") enctype="multipart/form-data"
-                novalidate aria-label="Upload document">
+                novalidate aria-label="Upload document" on:submit=move |_| sent.set(true)>
                 <div class="grid gap-4">
                     <Alert message=Signal::stored(problem)/>
                     <div class="grid gap-x-10 gap-y-4 min-[1280px]:grid-cols-2">
@@ -3676,7 +3696,7 @@ fn DocumentsSection(
                 </div>
                 <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
                     <a class="btn" href=format!("/people/{id}")>"Cancel"</a>
-                    <button type="submit" class="btn pri">"Upload"</button>
+                    <button type="submit" class="btn pri" disabled=move || sent.get()>"Upload"</button>
                 </div>
             </form>
         }.into_any(),
@@ -3792,6 +3812,7 @@ fn ContactButton(
     action: ServerAction<ChangeContact>,
     id: String,
     contact: String,
+    from: usize,
     to: &'static str,
     text: &'static str,
     label: String,
@@ -3800,6 +3821,7 @@ fn ContactButton(
         <ActionForm action>
             <input type="hidden" name="id" value=id/>
             <input type="hidden" name="contact" value=contact/>
+            <input type="hidden" name="from" value=from/>
             <input type="hidden" name="change" value=to/>
             <button type="submit" class="btn" aria-label=label disabled=move || action.pending().get()>{text}</button>
         </ActionForm>

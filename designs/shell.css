@@ -54,7 +54,7 @@ body.kb kbd{display:inline-block}
 @keyframes sk{to{background-position:-200% 0}}
 .progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:40;pointer-events:none;background:var(--color-action);transform:scaleX(0);transform-origin:left;opacity:0;transition:transform 10s var(--ease-out),opacity var(--motion-base) var(--ease-out)}
 .progress.on{transform:scaleX(.9);opacity:1}
-form[data-pending] :is(button:not([type=button]),input[type=submit]){opacity:.6;cursor:progress;transition:opacity var(--motion-fast) var(--ease-out)}
+button[type=submit]:disabled{opacity:.6;cursor:default;transition:opacity var(--motion-fast) var(--ease-out)}
 /* one switch for every animation and transition (design-system §13) */
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 

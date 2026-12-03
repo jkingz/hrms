@@ -52,6 +52,12 @@ test("E6: download my data, change password", async ({ page, browser }, info) =>
   await plain.getByLabel("New password").fill("canal-window-72");
   await plain.getByRole("button", { name: "Change password" }).click();
   await expect(plain.getByRole("status")).toContainText("Password changed");
+  // the same change sent again (a double click before the page hydrates) still reads as done
+  await plain.goto("/me/account");
+  await plain.getByLabel("Current password").fill("harbour-lamp-41");
+  await plain.getByLabel("New password").fill("canal-window-72");
+  await plain.getByRole("button", { name: "Change password" }).click();
+  await expect(plain.getByRole("status")).toContainText("Password changed");
   await noJs.close();
 
   // the new password signs in; the old one doesn't

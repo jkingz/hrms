@@ -129,8 +129,9 @@ pub async fn list(c: &mut PgConnection, user: &str, id: &str) -> sqlx::Result<Op
 }
 
 /// Records an upload already stored under `key`, with its Field history, for `UploadDocument`.
-/// A refusal is one word the upload form turns into a message ("kind", "date", "denied"),
-/// with nothing written; the caller then deletes the stored bytes.
+/// A refusal is one word the upload form turns into a message ("kind", "date", "denied"), or
+/// "twice" for the same file sent again within a minute, which the form shows as saved. Either
+/// way nothing is written, and the caller deletes the stored bytes.
 #[expect(clippy::too_many_arguments, reason = "one per document column")]
 pub async fn add(
     c: &mut PgConnection,
@@ -172,6 +173,22 @@ pub async fn add(
             None => return Ok(Err("date")),
         },
     };
+    // the same file sent twice (a double click before the page hydrates) is kept once
+    let twice: bool = sqlx::query_scalar(
+        "select exists (select from document where employee_id::text = $1 and kind_id = $2::uuid
+            and filename = $3 and size_bytes = $4 and uploaded_by = $5::uuid
+            and uploaded_at > now() - interval '1 minute')",
+    )
+    .bind(id)
+    .bind(&kind_id)
+    .bind(filename)
+    .bind(size)
+    .bind(user)
+    .fetch_one(&mut *c)
+    .await?;
+    if twice {
+        return Ok(Err("twice"));
+    }
     let doc: String = sqlx::query_scalar(
         "insert into document (company_id, employee_id, kind_id, filename, mime_type, size_bytes,
                                storage_key, expires_on, uploaded_by)

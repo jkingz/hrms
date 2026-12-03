@@ -709,8 +709,8 @@ async fn set_manager(c: &mut PgConnection, user: &str, id: &str, boss: String) -
 
 /// Imports a job's valid rows as Employees, all in the caller's transaction with Field history
 /// rows of source `import`, then links managers once every row is in. Error rows keep their
-/// messages. Returns how many Employees were added, or `Err`: `denied` or `gone` (no such job,
-/// or already imported).
+/// messages. Returns how many Employees were added, or `Err`: `denied`, `gone` (no such job) or
+/// `done` (already imported, say by a second press of Import).
 pub async fn run(
     c: &mut PgConnection,
     user: &str,
@@ -725,8 +725,10 @@ pub async fn run(
             .bind(job)
             .fetch_optional(&mut *c)
             .await?;
-    if status.is_none_or(|s| s == "imported") {
-        return Ok(Err("gone"));
+    match status.as_deref() {
+        None => return Ok(Err("gone")),
+        Some("imported") => return Ok(Err("done")),
+        _ => {}
     }
     let Some(found) = load(c, job).await? else {
         return Ok(Err("gone"));

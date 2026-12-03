@@ -135,7 +135,12 @@ pub async fn change_password(current: String, password: String) -> Result<(), Se
     })
     .await
     .map_err(|e| crate::internal("change password", e))?;
-    if !auth::password_matches(current, hash).await {
+    if !auth::password_matches(current, hash.clone()).await {
+        // the same change sent twice (a double click before the page hydrates) is done already
+        if auth::password_matches(password.clone(), hash).await {
+            leptos_axum::redirect("/me/account?changed=1");
+            return Ok(());
+        }
         return Err(ServerFnError::new("That isn't your current password."));
     }
     let new = auth::hash_password(password)
@@ -212,7 +217,7 @@ pub fn Account() -> impl IntoView {
             </section>
             <section class="psec">
                 <ActionForm action=sign_out>
-                    <button type="submit" class="pbtn">"Sign out"</button>
+                    <button type="submit" class="pbtn" disabled=move || sign_out.pending().get()>"Sign out"</button>
                 </ActionForm>
             </section>
         </main>
