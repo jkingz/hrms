@@ -1356,12 +1356,10 @@ fn NotFound() -> impl IntoView {
 }
 
 /// The 403: an HR-only page opened by someone who isn't an HR admin.
+// shortcut: this and the 500 (`Failed`) stream after the headers, so the response is still a
+// 200; set the status with a blocking resource if a client ever needs the code.
 #[component]
 fn Forbidden() -> impl IntoView {
-    #[cfg(feature = "ssr")]
-    if let Some(r) = use_context::<leptos_axum::ResponseOptions>() {
-        r.set_status(axum::http::StatusCode::FORBIDDEN);
-    }
     view! {
         <main class=STATUS_MAIN>
             <Status code=403 icon=LOCK title="This page is for HR admins"
@@ -1402,8 +1400,6 @@ fn Status(
 
 /// What a page or section shows when its data didn't load (design-system §13): why, that nothing
 /// was lost, and Retry. A whole `page` that failed on our side gets the 500 frame.
-// shortcut: the 500 frame streams after the headers, so the response is still a 200 (the failure
-// is logged by `internal`); make the page's data blocking if a client ever needs the code.
 #[component]
 fn Failed(
     message: String,
@@ -1937,7 +1933,7 @@ fn count_save(ok: bool) {
 /// Settings (`/settings?section=`) with the same forms, each saving on its own.
 #[component]
 fn CompanyPage(settings: bool) -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = Resource::new(|| (), |_| signed_in());
     let query = leptos_router::hooks::use_query_map();
     // fetched once, only to tell whether there is a Company: a refetch would blank the whole
     // page behind this Suspense (shell and section list too). Each form fetches its own data.
@@ -1952,11 +1948,8 @@ fn CompanyPage(settings: bool) -> impl IntoView {
         <Title text=if settings { "Settings — HRMS" } else { "Set up — HRMS" }/>
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
-                let who = me.await;
-                if let Some(denied) = not_hr(&who) {
-                    return denied;
-                }
-                match (who, company.await) {
+                match (me.await, company.await) {
+                    (Ok(Some((_, false, _))), _) => view! { <Forbidden/> }.into_any(),
                     (Ok(Some((_, hr, _))), found) => {
                         // a move or a save rebuilds the open form, which refetches what it shows
                         let forms = move || {
@@ -2972,11 +2965,12 @@ fn signed_in_page(
     }
 }
 
-/// The 403 for a page only HR admins may open, when the signed-in User isn't one. Pages read
-/// `me` from a blocking resource and check this before awaiting their data, so the 403 is
-/// decided before the response's headers go out.
-fn not_hr(me: &Result<Option<(String, bool, bool)>, ServerFnError>) -> Option<AnyView> {
-    matches!(me, Ok(Some((_, false, _)))).then(|| view! { <Forbidden/> }.into_any())
+/// `signed_in_page` for a page only HR admins may open: anyone else gets the 403.
+fn hr_page(me: Result<Option<(String, bool, bool)>, ServerFnError>, page: AnyView) -> AnyView {
+    match me {
+        Ok(Some((_, false, _))) => view! { <Forbidden/> }.into_any(),
+        me => signed_in_page(me, page),
+    }
 }
 
 /// S8's status filters: (Employment status, button label, what an empty filter says).
@@ -3179,16 +3173,12 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
 
 #[component]
 fn AddEmployeePage() -> impl IntoView {
-    let me = Resource::new_blocking(|| (), |_| signed_in());
+    let me = Resource::new(|| (), |_| signed_in());
     let form = Resource::new(|| (), |_| new_employee_form());
     view! {
         <Title text="Add employee — HRMS"/>
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
-                let me = me.await;
-                if let Some(denied) = not_hr(&me) {
-                    return denied;
-                }
                 let page = match form.await {
                     Ok(f) => view! { <AddForm form=f/> }.into_any(),
                     r => {
@@ -3196,7 +3186,7 @@ fn AddEmployeePage() -> impl IntoView {
                         view! { <Failed message=m retry=move |_| form.refetch() page=true/> }.into_any()
                     }
                 };
-                signed_in_page(me, page)
+                hr_page(me.await, page)
             })}
         </Suspense>
     }
