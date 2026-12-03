@@ -39,6 +39,8 @@ pub struct Approval {
     pub new: Option<String>,
     pub sent: String,
     pub last: String,
+    /// When the record changed after the Employee sent this: who changed it, and its value now.
+    pub conflict: Option<(String, String)>,
 }
 
 #[cfg(feature = "ssr")]
@@ -111,6 +113,8 @@ pub async fn decide_change(
     item: String,
     verdict: String,
     #[server(default)] note: String,
+    // "on" from Approve anyway: the record changed after the Employee sent this (#110)
+    #[server(default)] anyway: Option<String>,
 ) -> Result<(String, String, bool), ServerFnError> {
     let failed = |why: &str| {
         let verb = if verdict == "undo" { "undo" } else { &verdict };
@@ -124,7 +128,7 @@ pub async fn decide_change(
         ))
     };
     let r = crate::auth::in_session(async |c, user| {
-        crate::decide::decide(c, &user, &item, &verdict, &note).await
+        crate::decide::decide(c, &user, &item, &verdict, &note, anyway.is_some()).await
     })
     .await
     .map_err(|e| {
@@ -319,6 +323,16 @@ fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoVie
         }
     };
     let approve_id = a.id.clone();
+    let anyway = a.conflict.is_some();
+    let callout = a.conflict.clone().map(|(who, now)| {
+        view! {
+            <div class="mx-6 mb-4 grid gap-1 rounded-md border border-danger-line bg-danger-tint px-4 py-3 text-sm text-danger">
+                <p class="font-semibold text-ink">{format!("{who} changed this after {} sent it.", a.first)}</p>
+                <p>{format!("On the record now: {now}")}</p>
+                <p>{format!("If you approve anyway, {}'s replaces it, and both stay in the history.", a.first)}</p>
+            </div>
+        }
+    });
     let (was, new) = (
         a.was.unwrap_or_else(|| "not set".into()),
         a.new.unwrap_or_else(|| "not set".into()),
@@ -346,11 +360,15 @@ fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoVie
                     </div>
                 })}
             </dl>
+            {callout}
             <Alert message=Signal::derive(move || failure(decide.value().get()))/>
             <div class="flex flex-wrap items-start gap-2 border-t border-line px-6 py-4">
                 <ActionForm action=decide attr:novalidate=true>
                     {form("approve", approve_id)}
-                    <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>"Approve"</button>
+                    {anyway.then(|| view! { <input type="hidden" name="anyway" value="on"/> })}
+                    <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>
+                        {if anyway { "Approve anyway" } else { "Approve" }}
+                    </button>
                 </ActionForm>
                 <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
                     {form("decline", a.id)}
