@@ -74,7 +74,7 @@ One family, **IBM Plex Sans** (400 / 500 / 600), with tabular numerals everywher
 | ≥ 1280 | Two field columns, 320px side panel |
 | 1100–1279 | One field column, 288px side panel |
 | < 1100 | Side panel moves below the sheet, and field history opens as a 380px drawer with a scrim |
-| < 768 | Employee phone screens (pattern defined in roll-out) |
+| < 768 | Phone layout on every page, HR and employee (§13); employee shell defined in §11 |
 
 ## 4. Shape and elevation
 
@@ -160,7 +160,8 @@ Hints (`kbd`) only show after the user presses Tab. "?" opens the shortcuts list
 - [ ] Hidden values have accessible labels; reveals are announced
 - [ ] Drawers and dialogs move focus in and back out; Esc closes
 - [ ] Motion respects `prefers-reduced-motion`
-- [ ] Usable at 1024 wide; employee screens at 375
+- [ ] Usable at 360, 768 and 1280 wide and at 200% zoom; no horizontal scroll except the wide tables in §13
+- [ ] Has its skeleton, empty and error states (§13)
 
 ## 9. Role variants
 - **Manager:** the same components, read-only. Pay, Bank and ID, and salary history are removed entirely (not hidden behind a reveal). The nav is Inbox · My team · Leave · Me.
@@ -186,3 +187,28 @@ Signed-out pages (homepage, Privacy, Terms) use the same tokens and components, 
 - **Marketing type:** page headline 64/68px weight 600, letter-spacing −0.032em, `text-wrap: balance`; 46/52 under 1100px, 34/40 under 640px. Section headings 36/44 weight 600. Body 17–19px at line-height 1.6. App screens keep §2.
 - **Ink band:** full-width `--color-ink` background for the opening and the closing call to action only. Text on it is white, secondary text `#C9D1DE`; the primary button turns white with ink text, and focus rings turn white. One ink band per end of the page, never mid-page.
 Homepage-only, not for reuse: the "View as" HR admin / Manager switch, the large revealable salary card and its access log.
+
+## 13. Responsive, motion, loading, errors, footer (hardening)
+
+**Every page is responsive.** Test at 360, 768 and 1280, and at 200% zoom.
+- Below 768 the 64px rail becomes a bottom tab bar (4–5 items, the rest in a "More" sheet). Employee shell keeps §11.
+- Dense lists (inbox, directory) become stacked cards. Wide tables (import, access log) keep horizontal scroll with a sticky first column.
+- 44px targets and 16px input text on phone.
+
+**Motion is functional only.** 150–200ms, ease-out, CSS only (Tailwind), no animation library. Allowed: toast, dialog, drawer, row expand, skeleton shimmer, button pending, top progress bar. No page transitions or decoration. `prefers-reduced-motion` disables all of it (shimmer becomes a static tint).
+
+**Loading.**
+- Pages stream the shell at once and show a skeleton (§6 Loading) per slow region. No full-page spinner.
+- Thin top progress bar during navigation.
+- A submit button shows a pending state and is disabled while pending.
+
+**Errors.**
+- Each page has an error boundary: §7 wording plus a Retry button; the shell stays.
+- Dedicated 403, 404 and 500 pages inside the shell.
+- A failed submit keeps what the user typed.
+- An "You're offline" banner appears when the connection drops and clears when it returns. Writes are never queued offline.
+- Unsaved-changes guard on forms; session-timeout warning two minutes before expiry with "Stay signed in", and drafts survive re-login.
+
+**Signed-in footer.** One slim row at the bottom of the main area. It scrolls with the page, is never fixed, and sits above the bottom tab bar on phone. Left: "© HRMS · <company name>". Right: Privacy · Terms · Help · version (build SHA). Add a Status link only once a status page exists. No marketing links.
+
+**Also in scope** (see M9): dark mode tokens, print/PDF styles, command palette on top of §6 Keyboard, "last updated by" stamps, locale-aware dates/numbers/currency, installable PWA.
