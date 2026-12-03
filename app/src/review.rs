@@ -1,0 +1,269 @@
+//! S12 Review change request (#109): an Employee's Change request of several Proposed changes,
+//! opened from the S7 inbox. HR keeps or declines each one (with a note the Employee sees on E3)
+//! and decides the whole request at once. One plain form, so it works without JavaScript.
+// shortcut: no document viewer (E4, #112) and no bank or ID fields (#111); the design's J/K keys are left out
+
+use crate::{Alert, Failed, INTERNAL, LABEL, Skeleton, failure, hr_page, signed_in};
+use leptos::form::ActionForm;
+use leptos::prelude::*;
+use leptos_meta::Title;
+use leptos_router::hooks::use_params_map;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A Change request as S12 shows it. `decided_by` names the HR admin who decided it when that
+/// wasn't the one looking; `missing` is what the record still misses (Completeness).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Review {
+    pub request: String,
+    pub employee: String,
+    pub who: String,
+    pub first: String,
+    pub title: String,
+    pub sent: String,
+    pub decided: bool,
+    pub decided_by: Option<String>,
+    pub items: Vec<Proposed>,
+    pub missing: Vec<String>,
+}
+
+/// One Proposed change: its label, before and after as shown, and its decision ("pending",
+/// "approved" or "declined", with HR's note).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Proposed {
+    pub id: String,
+    pub contact: bool,
+    pub label: String,
+    pub was: Option<String>,
+    pub new: Option<String>,
+    pub status: String,
+    pub note: Option<String>,
+}
+
+#[cfg(feature = "ssr")]
+const ONLY_HR: &str = "Only HR admins can decide changes.";
+
+/// The Change request `request`, for HR admins; None when there's no such request.
+#[server]
+pub async fn change_request(request: String) -> Result<Option<Review>, ServerFnError> {
+    crate::auth::in_session(async |c, user| crate::decide::review(c, &user, &request).await)
+        .await
+        .map_err(|e| crate::internal("change request", e))?
+        .flatten()
+        .ok_or_else(|| ServerFnError::new(ONLY_HR))
+}
+
+/// HR's decision on request `request`: `verdicts[i<item>]` is "keep" or "decline", and a declined
+/// one needs `notes[i<item>]`. Every change is decided at once, or none is.
+// the `i`: serde_qs reads a key starting with a digit as a number, which most uuids do
+#[server]
+pub async fn decide_request(
+    request: String,
+    #[server(default)] verdicts: BTreeMap<String, String>,
+    #[server(default)] notes: BTreeMap<String, String>,
+) -> Result<(), ServerFnError> {
+    let failed =
+        |why: &str| ServerFnError::new(format!("Couldn't approve: {why} Nothing was changed."));
+    let declined: Vec<(String, String)> = verdicts
+        .into_iter()
+        .filter(|(_, v)| v == "decline")
+        .map(|(key, _)| {
+            let note = notes.get(&key).cloned().unwrap_or_default();
+            (key.strip_prefix('i').unwrap_or(&key).to_owned(), note)
+        })
+        .collect();
+    let r = crate::auth::in_session(async |c, user| {
+        crate::decide::decide_request(c, &user, &request, &declined).await
+    })
+    .await
+    .map_err(|e| {
+        crate::internal("decide request", e);
+        failed("something went wrong on our side.")
+    })?;
+    match r.flatten() {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(m)) => Err(failed(&m)),
+        None => Err(ServerFnError::new(ONLY_HR)),
+    }
+}
+
+#[component]
+pub fn ReviewPage() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let params = use_params_map();
+    let decide = ServerAction::<DecideRequest>::new();
+    let request = Resource::new(
+        // refetched once decided, into the done state; a refusal keeps the form and its error
+        move || {
+            let done = matches!(decide.value().get(), Some(Ok(())));
+            (params.read().get("id").unwrap_or_default(), done)
+        },
+        |(id, _)| change_request(id),
+    );
+    view! {
+        <Title text="Review changes — HRMS"/>
+        // a Transition, so deciding doesn't blank the page while it reloads
+        <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+            {move || Suspend::new(async move {
+                let page = match request.await {
+                    Ok(Some(r)) if r.decided => view! { <Decided r/> }.into_any(),
+                    Ok(Some(r)) => view! { <Sheet r decide/> }.into_any(),
+                    Ok(None) => view! {
+                        <h1 class="text-xl font-semibold text-ink">"This request isn't here"</h1>
+                        <p class="text-ink-2">"It may have been withdrawn. Nothing you saved is affected."</p>
+                        <a class="btn justify-self-start" href="/">"Back to inbox"</a>
+                    }
+                    .into_any(),
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Failed message=m retry=move |_| request.refetch() page=true/> }.into_any()
+                    }
+                };
+                hr_page(me.await, page)
+            })}
+        </Transition>
+    }
+}
+
+/// The request's header: who sent it, their job title, when, and their profile.
+#[component]
+fn Head(r: Review, heading: String) -> impl IntoView {
+    view! {
+        <div>
+            <h1 class="text-xl font-semibold text-ink">{heading}</h1>
+            <p class="mt-1 text-ink-2">
+                {(!r.title.is_empty()).then(|| format!("{} · ", r.title))}{format!("sent {}", r.sent)}
+                " · "<a class="font-medium underline" href=format!("/people/{}", r.employee)>"Open profile"</a>
+            </p>
+        </div>
+    }
+}
+
+/// The pending request: each Proposed change by section, kept or declined with a note, and
+/// one button that decides them all.
+#[component]
+fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
+    let n = r.items.len();
+    // the items marked Decline, for the button's label
+    let declined = RwSignal::new(BTreeSet::<String>::new());
+    let label = move || match declined.read().len() {
+        0 => format!("Approve all {n}"),
+        d => format!("Approve {}, decline {d}", n - d),
+    };
+    let pending = move || decide.pending().get();
+    let first = r.first.clone();
+    let section = |contact: bool| {
+        let rows = r
+            .items
+            .iter()
+            .filter(|i| i.contact == contact)
+            .map(|i| {
+                let id = i.id.clone();
+                let (keep, drop) = (id.clone(), id.clone());
+                view! {
+                    <li class="group grid gap-2 border-t border-line-2 px-5 py-3 first:border-t-0 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:items-center">
+                        <span class="text-sm text-ink-3 group-has-[[value=decline]:checked]:font-semibold group-has-[[value=decline]:checked]:text-pending">{i.label.clone()}</span>
+                        <span class="font-medium text-ink group-has-[[value=decline]:checked]:text-ink-3 group-has-[[value=decline]:checked]:line-through">
+                            {i.was.clone().map(|w| view! { <s class="font-normal text-ink-3">{w}</s>" "<span aria-label="changed to">"→"</span>" " })}
+                            {i.new.clone().unwrap_or_else(|| "removed".into())}
+                        </span>
+                        <fieldset class="flex gap-3 text-sm">
+                            <legend class="sr-only">{i.label.clone()}</legend>
+                            <label class="flex items-center gap-1.5">
+                                <input type="radio" name=format!("verdicts[i{id}]") value="keep" checked
+                                    on:change=move |_| { declined.update(|d| { d.remove(&keep); }); }/>
+                                "Keep"
+                            </label>
+                            <label class="flex items-center gap-1.5">
+                                <input type="radio" name=format!("verdicts[i{id}]") value="decline"
+                                    on:change=move |_| { declined.update(|d| { d.insert(drop.clone()); }); }/>
+                                "Decline"
+                            </label>
+                        </fieldset>
+                        <label class=format!("{LABEL} hidden group-has-[[value=decline]:checked]:flex sm:col-span-3")>
+                            {format!("Note for {first}, who will see it")}
+                            <textarea class="w-full rounded-sm border border-line-input px-2.5 py-2 text-md text-ink" name=format!("notes[i{id}]") rows="2"></textarea>
+                        </label>
+                    </li>
+                }
+            })
+            .collect_view();
+        view! { <ul>{rows}</ul> }
+    };
+    let personal = r.items.iter().any(|i| !i.contact).then(|| section(false));
+    let contact = r.items.iter().any(|i| i.contact).then(|| section(true));
+    let heading = format!("{} sent {n} changes", r.who);
+    // what the Employee still has to add (HR sets the rest)
+    let missing: Vec<String> = r
+        .missing
+        .iter()
+        .filter(|m| !crate::phone::SET_BY_HR.contains(&m.as_str()))
+        .cloned()
+        .collect();
+    let section_h = "px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3";
+    view! {
+        <Head r=r.clone() heading/>
+        <ActionForm action=decide attr:novalidate=true attr:class="grid max-w-190 rounded-lg border border-line bg-surface">
+            <input type="hidden" name="request" value=r.request.clone()/>
+            {personal.map(|s| view! { <h2 class=section_h>"Personal details"</h2>{s} })}
+            {contact.map(|s| view! { <h2 class=section_h>"Emergency contact"</h2>{s} })}
+            {(!missing.is_empty()).then(|| view! {
+                <p class="mx-5 my-3 rounded-md border border-pending-line bg-pending-tint px-3.5 py-2.5 text-sm text-pending">
+                    {format!("{} not added yet. {} can add it from their phone.", missing.join(", "), r.first)}
+                </p>
+            })}
+            <div class="grid gap-3 border-t border-line px-5 py-4">
+                <Alert message=Signal::derive(move || failure(decide.value().get()))/>
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="mr-auto text-sm text-ink-2" aria-live="polite">
+                        {move || match declined.read().len() {
+                            0 => format!("{n} look right"),
+                            d => format!("{} look right · {d} declined", n - d),
+                        }}
+                    </span>
+                    // shortcut: without JavaScript the label stays "Approve all N" whatever is marked; the decision still follows the marks
+                    <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>{label}</button>
+                </div>
+            </div>
+        </ActionForm>
+    }
+}
+
+/// A decided request. For the HR admin who decided it, the done state: how many changes joined
+/// the record and the new Completeness. For anyone else, who decided it.
+#[component]
+fn Decided(r: Review) -> impl IntoView {
+    let approved = r.items.iter().filter(|i| i.status == "approved").count();
+    let declined = r.items.len() - approved;
+    // Completeness counts 11 items (employees::MISSING)
+    let complete = (11 - r.missing.len().min(11)) * 100 / 11;
+    let actions = view! {
+        <div class="flex flex-wrap gap-2">
+            <a class="btn pri" href="/">"Back to inbox"</a>
+            <a class="btn" href=format!("/people/{}", r.employee)>"Open profile"</a>
+        </div>
+    };
+    match r.decided_by.clone() {
+        Some(by) => view! {
+            <Head r=r.clone() heading=format!("{} sent {} changes", r.who, r.items.len())/>
+            <p role="status" class="max-w-190 rounded-md border border-line bg-surface px-4 py-3 text-ink-2">
+                {format!("{by} decided this request already, so there's nothing left to do here.")}
+            </p>
+            {actions}
+        }
+        .into_any(),
+        None => view! {
+            <div role="status" class="grid max-w-190 gap-2 rounded-lg border border-line bg-surface px-6 py-5">
+                <h1 class="text-xl font-semibold text-ink">
+                    {format!("{approved} {} joined {}'s record", if approved == 1 { "change" } else { "changes" }, r.who)}
+                </h1>
+                {(declined > 0).then(|| view! {
+                    <p class="text-ink-2">{format!("{declined} declined: {} sees your note on their profile.", r.first)}</p>
+                })}
+                <p class="text-ink-2">{format!("Profile {complete}% complete.")}</p>
+            </div>
+            {actions}
+        }
+        .into_any(),
+    }
+}
