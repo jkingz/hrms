@@ -133,6 +133,13 @@ async fn main() {
             }),
         )
         .route(
+            "/people/{id}/data.zip",
+            get({
+                let d = docs.clone();
+                move |id, headers| account::download_archived(d.clone(), id, headers)
+            }),
+        )
+        .route(
             "/documents/{id}",
             get(move |id, headers| documents::download(docs.clone(), id, headers)),
         )

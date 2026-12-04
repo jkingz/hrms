@@ -778,6 +778,7 @@ pub async fn access_log(
             let what = match (field.as_str(), kind, filename) {
                 ("pay", ..) => "Pay".to_owned(),
                 ("access_log_export", ..) => "Access log export".to_owned(),
+                ("data_download", ..) => "Data download".to_owned(),
                 (_, Some(k), Some(f)) => format!("{k} document ({f})"),
                 (f, ..) if f.starts_with("document:") => "Document".to_owned(),
                 (f, ..) => crate::SENSITIVE

@@ -70,6 +70,8 @@ pub enum Action {
     ViewOwnNotifications,
     /// Ask an Employee for a missing detail or a Document (#114)
     AskEmployee,
+    /// HR's copy of an archived Employee's data, the same zip as E6 (#116)
+    DownloadEmployeeData,
 }
 
 /// A refusal. It carries nothing, so it can't leak the target or its values.
@@ -113,7 +115,7 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
         | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard
-        | AskEmployee => hr,
+        | AskEmployee | DownloadEmployeeData => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -216,6 +218,8 @@ mod tests {
         (ViewOwnNotifications, ".Y. .Y. Y."),
         // Ask an Employee for a missing detail or a Document: HR admin only (#114)
         (AskEmployee, "YYY ... .."),
+        // An archived Employee's data download: HR admin only (#116)
+        (DownloadEmployeeData, "YYY ... .."),
     ];
 
     #[test]
