@@ -25,6 +25,8 @@ pub struct Review {
     pub decided_by: Option<String>,
     pub items: Vec<Proposed>,
     pub missing: Vec<String>,
+    /// The fields HR has an open Ask for (#114)
+    pub asked: Vec<String>,
 }
 
 /// One Proposed change: its label, before and after as shown, and its decision ("pending",
@@ -105,13 +107,19 @@ pub fn ReviewPage() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let params = use_params_map();
     let decide = ServerAction::<DecideRequest>::new();
+    let ask = ServerAction::<crate::ask::Ask>::new();
     let request = Resource::new(
-        // refetched once decided, into the done state; a refusal keeps the form and its error
+        // refetched once decided, into the done state, and after an Ask; a refusal keeps the
+        // form and its error
         move || {
             let done = matches!(decide.value().get(), Some(Ok(())));
-            (params.read().get("id").unwrap_or_default(), done)
+            (
+                params.read().get("id").unwrap_or_default(),
+                done,
+                ask.version().get(),
+            )
         },
-        |(id, _)| change_request(id),
+        |(id, ..)| change_request(id),
     );
     view! {
         <Title text="Review changes — HRMS"/>
@@ -119,7 +127,7 @@ pub fn ReviewPage() -> impl IntoView {
         <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 let page = match request.await {
-                    Ok(Some(r)) if r.decided => view! { <Decided r/> }.into_any(),
+                    Ok(Some(r)) if r.decided => view! { <Decided r ask/> }.into_any(),
                     Ok(Some(r)) => view! { <Sheet r decide/> }.into_any(),
                     Ok(None) => view! {
                         <h1 class="text-xl font-semibold text-ink">"This request isn't here"</h1>
@@ -284,9 +292,36 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
 }
 
 /// A decided request. For the HR admin who decided it, the done state: how many changes joined
-/// the record and the new Completeness. For anyone else, who decided it.
+/// the record, the new Completeness, and an Ask for each detail still missing (#114). For anyone
+/// else, who decided it.
 #[component]
-fn Decided(r: Review) -> impl IntoView {
+fn Decided(r: Review, ask: ServerAction<crate::ask::Ask>) -> impl IntoView {
+    let first = r.first.clone();
+    let asks = crate::ask::ASKABLE
+        .iter()
+        .filter(|(item, f, _)| r.missing.iter().any(|m| m == item) && !r.asked.iter().any(|a| a == f))
+        .map(|(_, f, phrase)| {
+            let employee = r.employee.clone();
+            let label = format!("Ask {first} for their {phrase}");
+            view! {
+                <ActionForm action=ask>
+                    <input type="hidden" name="employee" value=employee/>
+                    <input type="hidden" name="what" value=*f/>
+                    <button type="submit" class="btn" disabled=move || ask.pending().get()>{label}</button>
+                </ActionForm>
+            }
+        })
+        .collect_view();
+    let asked: Vec<&str> = crate::ask::ASKABLE
+        .iter()
+        .filter(|(_, f, _)| r.asked.iter().any(|a| a == f))
+        .map(|(.., phrase)| *phrase)
+        .collect();
+    let asked = (!asked.is_empty()).then(|| {
+        view! {
+            <p class="text-ink-2">{format!("Asked {} for their {}.", r.first, asked.join(", "))}</p>
+        }
+    });
     let approved = r.items.iter().filter(|i| i.status == "approved").count();
     let declined = r.items.len() - approved;
     // Completeness counts 11 items (employees::MISSING)
@@ -315,8 +350,9 @@ fn Decided(r: Review) -> impl IntoView {
                     <p class="text-ink-2">{format!("{declined} declined: {} sees your note on their profile.", r.first)}</p>
                 })}
                 <p class="text-ink-2">{format!("Profile {complete}% complete.")}</p>
+                {asked}
             </div>
-            {actions}
+            <div class="flex flex-wrap gap-2">{actions}{asks}</div>
         }
         .into_any(),
     }

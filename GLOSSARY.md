@@ -86,6 +86,10 @@ _Avoid_: Edit request, pending edits, changes tray (the tray is the UI that buil
 One field's new value inside a Change request, approved or declined on its own.
 _Avoid_: Edit, pending edit
 
+**Ask**:
+An HR admin's request to one Employee for a missing detail or a Document of a given kind. It shows as a task on their phone and is done once they send what it names.
+_Avoid_: Request (a Change request or leave), reminder, task (the task is how E1 shows it)
+
 **Decided**:
 A Change request whose Proposed changes have all been approved or declined; the outcome lives on each Proposed change.
 _Avoid_: Partially approved, closed, completed
