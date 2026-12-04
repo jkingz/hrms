@@ -25,8 +25,20 @@ pub struct Changes {
     pub hr: Option<String>,
 }
 
+/// The Bank and ID fields an Employee may propose (#111), as (`employee_sensitive` column,
+/// label). Their values are only ever shown masked.
+// shortcut: account name, bank and routing code aren't proposable yet; add them when E3 shows them
+pub(crate) const BANK: [(&str, &str); 3] = [
+    ("bank_account_number", "Bank account"),
+    ("national_id", "National ID"),
+    ("tax_id", "Tax ID"),
+];
+
 /// What a field of the tray is called; contacts' fields are `contact:<id>.<part>`.
 pub(crate) fn label(field: &str) -> &'static str {
+    if let Some((_, l)) = BANK.iter().find(|(f, _)| *f == field) {
+        return l;
+    }
     match field.rsplit('.').next().unwrap_or(field) {
         "phone" if field.starts_with("contact:") => "Emergency phone",
         "phone" => "Mobile phone",
@@ -157,8 +169,8 @@ pub async fn my_changes() -> Result<Changes, ServerFnError> {
         .ok_or_else(|| ServerFnError::new("Sign in to see your changes."))
 }
 
-/// Puts one edit of the signed-in User's own record in their tray (`ProposePersonalEdit`), then
-/// shows E3.
+/// Puts one edit of the signed-in User's own record in their tray (`ProposePersonalEdit`, or
+/// `ProposeSensitiveEdit` for Bank and ID), then shows E3.
 #[server]
 pub async fn propose_edit(
     field: String,
@@ -171,7 +183,12 @@ pub async fn propose_edit(
             id: me.employee_id,
             manager_id: None,
         };
-        if authorize(&me, Action::ProposePersonalEdit, &own).is_err() {
+        let action = if BANK.iter().any(|(f, _)| *f == field) {
+            Action::ProposeSensitiveEdit
+        } else {
+            Action::ProposePersonalEdit
+        };
+        if authorize(&me, action, &own).is_err() {
             return Ok(Err("You can only change your own details.".to_owned()));
         }
         crate::tray::propose(c, &user, &me.employee_id.to_string(), &field, &value).await
@@ -309,8 +326,8 @@ fn skeleton() -> impl IntoView {
     }
 }
 
-/// E3 My profile (#106, #107): the Employee's own record, with Personal and Emergency contact
-/// changeable through the changes tray.
+/// E3 My profile (#106, #107, #111): the Employee's own record, with Personal, Emergency contact
+/// and Bank and ID changeable through the changes tray.
 // shortcut: no document tasks yet; they come with #108
 #[component]
 pub fn Profile() -> impl IntoView {
@@ -346,23 +363,12 @@ pub fn Profile() -> impl IntoView {
                                 [row(&id, "name", "Name", name), row(&id, "relationship", "Relationship", rel), row(&id, "phone", "Phone", phone)]
                             }).collect_view().into_any()
                         };
-                        let shown_ids = ["bank_account_number", "national_id", "tax_id"];
-                        let labels = ["Bank account", "National ID", "Tax ID"];
-                        let bank = r.sensitive.clone().unwrap_or_default().into_iter()
-                            .filter_map(|(f, v)| shown_ids.iter().position(|s| *s == f).map(|i| (labels[i], v)))
-                            .map(|(label, v)| match v {
-                                Some(m) => {
-                                    let tail = m.strip_prefix("•••• ").map(str::to_owned);
-                                    let aria = tail.map_or("Hidden".into(), |t| format!("Hidden, ends in {t}"));
-                                    view! {
-                                        <div class="prow"><span>
-                                            <small>{label}</small>
-                                            <b class="tracking-[.14em] text-ink-2" role="img" aria-label=aria>{m}</b>
-                                        </span></div>
-                                    }.into_any()
-                                }
-                                None => view! { <Row label=label.into() value=None/> }.into_any(),
-                            }).collect_view();
+                        // masked on record, in the tray and with HR alike (#111)
+                        let masked = r.sensitive.clone().unwrap_or_default();
+                        let bank = BANK.iter().map(|&(f, l)| {
+                            let v = masked.iter().find(|(k, _)| k == f).and_then(|(_, m)| m.clone());
+                            view! { <FieldRow label=l field=f.to_owned() value=v changes=changes.clone()/> }
+                        }).collect_view();
                         let docs = r.documents.clone().unwrap_or_default();
                         let docs = if docs.is_empty() {
                             view! { <p class="p-4 text-sm text-ink-2">"No documents yet."</p> }.into_any()
@@ -452,7 +458,9 @@ pub fn EditField() -> impl IntoView {
                             None => r.fields.iter().find(|(k, ..)| *k == field).map(|(_, raw, _)| raw.clone()),
                         };
                         let drafted = changes.draft.iter().find(|(f, _)| *f == field).map(|(_, v)| v.clone().unwrap_or_default());
-                        let start = drafted.or(on_record).unwrap_or_default();
+                        let bank = BANK.iter().any(|(f, _)| *f == field);
+                        // a Bank and ID field starts empty: its value never reaches the page (TRD §4)
+                        let start = if bank { String::new() } else { drafted.or(on_record).unwrap_or_default() };
                         let name = label(&field);
                         let (kind, auto) = match field.as_str() {
                             "personal_email" => ("email", "email"),
@@ -477,7 +485,9 @@ pub fn EditField() -> impl IntoView {
                                         <label class="grid gap-1.5 text-sm font-medium text-ink-2" for="value">
                                             {name}
                                             {input}
-                                            <span class="text-xs font-normal text-ink-3">"Nothing changes on your record until HR approves it."</span>
+                                            <span class="text-xs font-normal text-ink-3">
+                                                {if bank { "Type the whole number. Once saved it stays hidden, and nothing changes on your record until HR approves it." } else { "Nothing changes on your record until HR approves it." }}
+                                            </span>
                                         </label>
                                         <button type="submit" class="pbtn pri" disabled=move || save.pending().get()>"Save change"</button>
                                         <a class="pbtn" href="/me">"Cancel"</a>

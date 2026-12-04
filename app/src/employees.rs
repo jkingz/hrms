@@ -558,7 +558,7 @@ pub(crate) async fn log_view(
 }
 
 /// One Employee's Bank and ID as stored, each SENSITIVE field in order ("" when unset).
-async fn sensitive_values(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>> {
+pub(crate) async fn sensitive_values(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>> {
     let row: Option<sqlx::types::Json<BTreeMap<String, Option<String>>>> = sqlx::query_scalar(
         "select to_jsonb(s) from employee_sensitive s where employee_id::text = $1",
     )
@@ -572,8 +572,7 @@ async fn sensitive_values(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<St
         .collect())
 }
 
-/// S9 Bank and ID, masked (TRD §4): each SENSITIVE field as (field, None when unset). Long
-/// numbers keep their last 4 characters, like `•••• 4412`; names and short codes show none.
+/// S9 Bank and ID, masked (TRD §4): each SENSITIVE field as (field, None when unset).
 pub async fn sensitive(
     c: &mut PgConnection,
     id: &str,
@@ -582,21 +581,54 @@ pub async fn sensitive(
     Ok(SENSITIVE
         .iter()
         .zip(values)
-        .map(|((f, _), v)| {
-            let tail = matches!(*f, "bank_account_number" | "national_id" | "tax_id");
-            let chars: Vec<char> = v.chars().collect();
-            // 4 of fewer than 8 characters would give most of it away
-            let masked = if tail && chars.len() >= 8 {
-                format!(
-                    "•••• {}",
-                    chars[chars.len() - 4..].iter().collect::<String>()
-                )
-            } else {
-                "••••".to_owned()
-            };
-            ((*f).to_owned(), (!v.is_empty()).then_some(masked))
-        })
+        .map(|((f, _), v)| ((*f).to_owned(), (!v.is_empty()).then(|| mask(f, &v))))
         .collect())
+}
+
+/// A SENSITIVE value as masked (TRD §4). Long numbers keep their last 4 characters, like
+/// `•••• 4412`; names and short codes show none.
+pub(crate) fn mask(field: &str, v: &str) -> String {
+    let tail = matches!(field, "bank_account_number" | "national_id" | "tax_id");
+    let chars: Vec<char> = v.chars().collect();
+    // 4 of fewer than 8 characters would give most of it away
+    if tail && chars.len() >= 8 {
+        format!(
+            "•••• {}",
+            chars[chars.len() - 4..].iter().collect::<String>()
+        )
+    } else {
+        "••••".to_owned()
+    }
+}
+
+/// Stores one Employee's Bank and ID: `new` holds each SENSITIVE field in order, "" for unset.
+/// Shared by S9's edit and an approved Proposed change (#111).
+pub(crate) async fn put_sensitive(
+    c: &mut PgConnection,
+    id: &str,
+    new: &[String],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "insert into employee_sensitive (employee_id, company_id, bank_account_name, bank_name,
+                bank_account_number, bank_routing_code, national_id, tax_id)
+         select id, company_id, nullif($2, ''), nullif($3, ''), nullif($4, ''), nullif($5, ''),
+                nullif($6, ''), nullif($7, '')
+         from employee where id::text = $1
+         on conflict (employee_id) do update set bank_account_name = excluded.bank_account_name,
+                bank_name = excluded.bank_name, bank_account_number = excluded.bank_account_number,
+                bank_routing_code = excluded.bank_routing_code,
+                national_id = excluded.national_id, tax_id = excluded.tax_id",
+    )
+    .bind(id)
+    .bind(&new[0])
+    .bind(&new[1])
+    .bind(&new[2])
+    .bind(&new[3])
+    .bind(&new[4])
+    .bind(&new[5])
+    .execute(c)
+    .await
+    .map(|_| ())
 }
 
 /// Reveal (TRD §4): logs that `user` viewed one of `id`'s SENSITIVE fields, in the caller's
@@ -650,26 +682,7 @@ pub async fn save_sensitive(
     if new == old {
         return Ok(Ok(()));
     }
-    sqlx::query(
-        "insert into employee_sensitive (employee_id, company_id, bank_account_name, bank_name,
-                bank_account_number, bank_routing_code, national_id, tax_id)
-         select id, company_id, nullif($2, ''), nullif($3, ''), nullif($4, ''), nullif($5, ''),
-                nullif($6, ''), nullif($7, '')
-         from employee where id::text = $1
-         on conflict (employee_id) do update set bank_account_name = excluded.bank_account_name,
-                bank_name = excluded.bank_name, bank_account_number = excluded.bank_account_number,
-                bank_routing_code = excluded.bank_routing_code,
-                national_id = excluded.national_id, tax_id = excluded.tax_id",
-    )
-    .bind(id)
-    .bind(&new[0])
-    .bind(&new[1])
-    .bind(&new[2])
-    .bind(&new[3])
-    .bind(&new[4])
-    .bind(&new[5])
-    .execute(&mut *c)
-    .await?;
+    put_sensitive(c, id, &new).await?;
     sqlx::query("update employee set version = version + 1 where id::text = $1")
         .bind(id)
         .execute(&mut *c)

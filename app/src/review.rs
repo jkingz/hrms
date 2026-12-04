@@ -34,6 +34,8 @@ pub struct Proposed {
     pub id: String,
     /// When the record changed after the Employee sent this: who changed it, and its value now.
     pub conflict: Option<(String, String)>,
+    /// A Bank and ID change (#111): `was` and `new` are masked, and `new` has its own Reveal.
+    pub sensitive: bool,
     pub contact: bool,
     pub label: String,
     pub was: Option<String>,
@@ -173,7 +175,11 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
                         <span class="text-sm text-ink-3 group-has-[[value=decline]:checked]:font-semibold group-has-[[value=decline]:checked]:text-pending">{i.label.clone()}</span>
                         <span class="font-medium text-ink group-has-[[value=decline]:checked]:text-ink-3 group-has-[[value=decline]:checked]:line-through">
                             {i.was.clone().map(|w| view! { <s class="font-normal text-ink-3">{w}</s>" "<span aria-label="changed to">"→"</span>" " })}
-                            {i.new.clone().unwrap_or_else(|| "removed".into())}
+                            {if i.sensitive {
+                                view! { <crate::inbox::RevealNew item=i.id.clone() label=i.label.clone() masked=i.new.clone()/> }.into_any()
+                            } else {
+                                i.new.clone().unwrap_or_else(|| "removed".into()).into_any()
+                            }}
                         </span>
                         <fieldset class="flex gap-3 text-sm">
                             <legend class="sr-only">{i.label.clone()}</legend>

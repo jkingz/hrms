@@ -1,7 +1,6 @@
 //! S7 approvals (#108): HR approves or declines one proposed change at a time, or undoes the
 //! decision. Approving writes the value and its Field history row in the same transaction.
 //! Server only.
-// shortcut: personal fields and existing Emergency contacts only; bank and ID come with #111
 // A Proposed change is stale when the record no longer holds the value it was made against
 // (#110): approving it is refused unless HR approves anyway, which marks the history row
 // `overwrote_newer`.
@@ -89,7 +88,8 @@ async fn allowed(c: &mut PgConnection, user: &str) -> sqlx::Result<bool> {
 
 /// What a field of Field history is called: the tray's label, or the column spelled out.
 fn named(field: &str) -> String {
-    if crate::tray::PERSONAL.contains(&field) {
+    if crate::tray::PERSONAL.contains(&field) || crate::phone::BANK.iter().any(|(f, _)| *f == field)
+    {
         crate::phone::label(field).to_owned()
     } else {
         field.replace('_', " ")
@@ -176,14 +176,17 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
                     conflict,
                 )| {
                     let id = if count > 1 { request } else { id };
-                    let shown =
-                        |v: Option<String>| v.map(|v| crate::phone::shown(&field, &v, &fmt));
+                    let sensitive = matches!(parse(&field), Some(Field::Sensitive(_)));
+                    let shown = |v: Option<String>| {
+                        crate::tray::hide(&field, v).map(|v| crate::phone::shown(&field, &v, &fmt))
+                    };
                     let now = |v: String| {
                         shown(Some(v).filter(|v| !v.is_empty())).unwrap_or_else(|| "not set".into())
                     };
                     Approval {
                         id,
                         count,
+                        sensitive,
                         conflict: conflict.map(|(who, v)| (who, now(v))),
                         employee,
                         who,
@@ -222,7 +225,8 @@ async fn history(
     undo: bool,
     overwrote_newer: bool,
 ) -> sqlx::Result<()> {
-    let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    // TRD §4: Bank and ID values never reach `field_change`, only that they changed
+    let some = |v: &str| (!v.is_empty() && entity != "employee_sensitive").then(|| v.to_owned());
     sqlx::query(
         "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value,
                                    new_value, source, changed_by, approved_by, changed_by_name,
@@ -257,6 +261,7 @@ async fn history(
 fn entity<'a>(id: &'a str, f: Field<'a>) -> (&'static str, &'a str, &'static str) {
     match f {
         Field::Personal(col) => ("employee", id, col),
+        Field::Sensitive(col) => ("employee_sensitive", id, col),
         Field::Contact(cid, col) => ("emergency_contact", cid, col),
     }
 }
@@ -271,6 +276,11 @@ async fn current(c: &mut PgConnection, id: &str, f: Field<'_>) -> sqlx::Result<O
         .fetch_one(c)
         .await
         .map(Some),
+        Field::Sensitive(col) => {
+            let i = crate::SENSITIVE.iter().position(|(f, _)| *f == col);
+            let values = crate::employees::sensitive_values(c, id).await?;
+            Ok(i.map(|i| values[i].clone()))
+        }
         Field::Contact(cid, col) => {
             sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "select coalesce({col}::text, '') from emergency_contact
@@ -356,6 +366,14 @@ async fn write(
             .bind(value)
             .execute(&mut *c)
             .await?;
+        }
+        // the same write as S9's Edit bank and ID
+        Field::Sensitive(col) => {
+            let mut values = crate::employees::sensitive_values(c, id).await?;
+            if let Some(i) = crate::SENSITIVE.iter().position(|(f, _)| *f == col) {
+                values[i] = value.to_owned();
+            }
+            crate::employees::put_sensitive(c, id, &values).await?;
         }
         Field::Contact(cid, col) => {
             sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -454,6 +472,27 @@ pub async fn decide(
             }
             // back to what the approval replaced: a newer value than `old` when it was approved anyway
             let back = match parse(&field) {
+                // Bank and ID history holds no values (TRD §4), so only `old` can be put back
+                Some(f @ Field::Sensitive(_)) if status == "approved" => {
+                    let (e, eid, col) = entity(&id, f);
+                    let anyway: bool = sqlx::query_scalar(
+                        "select coalesce(bool_or(overwrote_newer), false) from field_change
+                         where change_request_id::text = $1 and entity = $2 and entity_id::text = $3
+                           and field = $4 and approved_by is not null",
+                    )
+                    .bind(&request)
+                    .bind(e)
+                    .bind(eid)
+                    .bind(col)
+                    .fetch_one(&mut *c)
+                    .await?;
+                    if anyway {
+                        return Ok(Some(Err(
+                            "This replaced a newer value, so it can't be undone.".to_owned(),
+                        )));
+                    }
+                    None
+                }
                 Some(f) if status == "approved" => {
                     let (e, eid, col) = entity(&id, f);
                     sqlx::query_scalar::<_, Option<String>>(
@@ -547,8 +586,7 @@ pub async fn review(
         .await?
         .unwrap_or_default();
     let shown = |f: &str, v: Option<String>| {
-        v.filter(|v| !v.is_empty())
-            .map(|v| crate::phone::shown(f, &v, &fmt))
+        crate::tray::hide(f, v.filter(|v| !v.is_empty())).map(|v| crate::phone::shown(f, &v, &fmt))
     };
     Ok(Some(Some(Review {
         request: request.to_owned(),
@@ -570,6 +608,7 @@ pub async fn review(
                     )
                 }),
                 id,
+                sensitive: matches!(parse(&field), Some(Field::Sensitive(_))),
                 contact: field.starts_with("contact:"),
                 label: crate::phone::label(&field).to_owned(),
                 was: shown(&field, was),
@@ -657,6 +696,42 @@ pub async fn decide_request(
         approved: items.len() - declined.len(),
         declined: declined.len(),
     })))
+}
+
+/// Reveal (TRD §4) of a sent Proposed change to Bank and ID (#111): logs that `user` viewed it,
+/// in the caller's transaction, then returns the proposed value. None, logging nothing, for
+/// anyone who may not decide changes or reveal the Employee's Bank and ID, or for any other item.
+pub async fn reveal(c: &mut PgConnection, user: &str, item: &str) -> sqlx::Result<Option<String>> {
+    if !allowed(c, user).await? {
+        return Ok(None);
+    }
+    let found: Option<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "select i.field, r.employee_id::text, e.manager_id::text, i.new_value
+         from change_request_item i join change_request r on r.id = i.request_id
+         join employee e on e.id = r.employee_id
+         where i.id::text = $1 and r.status <> 'draft' and e.delete_after is null",
+    )
+    .bind(item)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((field, id, manager_id, Some(value))) = found else {
+        return Ok(None);
+    };
+    let Some(Field::Sensitive(col)) = parse(&field) else {
+        return Ok(None);
+    };
+    let me = actor(c, user).await?;
+    if authorize(
+        &me,
+        Action::RevealSensitive,
+        &crate::employee_target(&id, manager_id)?,
+    )
+    .is_err()
+    {
+        return Ok(None);
+    }
+    crate::employees::log_view(c, user, &id, col).await?;
+    Ok(Some(value))
 }
 
 async fn set(

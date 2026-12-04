@@ -13,17 +13,21 @@ const PART: [&str; 3] = ["name", "relationship", "phone"];
 
 const GONE: &str = "That contact was removed. Reload to see the current list.";
 
-/// What `field` is about: `Personal(column)`, or `Contact(id or "new", column)` for
-/// `contact:<id>.<column>`.
+/// What `field` is about: `Personal(column)`, `Sensitive(column)` of `employee_sensitive`
+/// (#111), or `Contact(id or "new", column)` for `contact:<id>.<column>`.
 #[derive(Clone, Copy)]
 pub(crate) enum Field<'a> {
     Personal(&'static str),
+    Sensitive(&'static str),
     Contact(&'a str, &'static str),
 }
 
 pub(crate) fn parse(field: &str) -> Option<Field<'_>> {
     if let Some(f) = PERSONAL.iter().find(|f| **f == field) {
         return Some(Field::Personal(f));
+    }
+    if let Some((f, _)) = crate::phone::BANK.iter().find(|(f, _)| *f == field) {
+        return Some(Field::Sensitive(f));
     }
     let (id, part) = field.strip_prefix("contact:")?.split_once('.')?;
     let part = PART.iter().find(|p| **p == part)?;
@@ -52,11 +56,23 @@ fn problem(field: &Field, v: &str) -> Option<&'static str> {
         Field::Contact(_, "relationship") if n > 100 => {
             Some("Keep the relationship to 100 characters.")
         }
+        Field::Sensitive(_) if !(1..=100).contains(&n) => {
+            Some("Enter the number, up to 100 characters.")
+        }
         _ => None,
     }
 }
 
-/// One `field_change` row for the tray, in the caller's transaction.
+/// A Proposed change's value as it may be shown: masked for Bank and ID (TRD §4).
+pub(crate) fn hide(field: &str, v: Option<String>) -> Option<String> {
+    match parse(field) {
+        Some(Field::Sensitive(col)) => v.map(|v| crate::employees::mask(col, &v)),
+        _ => v,
+    }
+}
+
+/// One `field_change` row for the tray, in the caller's transaction. Bank and ID values never
+/// go in (TRD §4): the row records only that the field changed.
 async fn audit(
     c: &mut PgConnection,
     user: &str,
@@ -65,6 +81,10 @@ async fn audit(
     (old, new): (Option<&str>, Option<&str>),
     request: &str,
 ) -> sqlx::Result<()> {
+    let (old, new) = match parse(field) {
+        Some(Field::Sensitive(_)) => (None, None),
+        _ => (old, new),
+    };
     sqlx::query(
         "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value,
                                    new_value, source, changed_by, changed_by_name, change_request_id)
@@ -117,6 +137,11 @@ pub async fn propose(
             .fetch_one(&mut *c)
             .await?,
         ),
+        Field::Sensitive(col) => {
+            let i = crate::SENSITIVE.iter().position(|(f, _)| *f == col);
+            let values = crate::employees::sensitive_values(c, id).await?;
+            i.map(|i| values[i].clone())
+        }
         Field::Contact("new", _) => Some(String::new()),
         Field::Contact(cid, col) => {
             sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
@@ -246,7 +271,7 @@ pub async fn send(
 
 /// Employee `id`'s tray: what's in their draft and what HR has yet to decide.
 pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
-    let draft = sqlx::query_as(
+    let draft: Vec<(String, Option<String>)> = sqlx::query_as(
         "select i.field, i.new_value from change_request_item i
          join change_request r on r.id = i.request_id
          where r.employee_id::text = $1 and r.status = 'draft' order by i.field",
@@ -254,7 +279,7 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
     .bind(id)
     .fetch_all(&mut *c)
     .await?;
-    let pending = sqlx::query_as(
+    let pending: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
         "select i.field, i.old_value, i.new_value, (r.submitted_at at time zone co.time_zone)::date::text
          from change_request_item i
          join change_request r on r.id = i.request_id
@@ -288,6 +313,21 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
     )
     .fetch_one(c)
     .await?;
+    // Bank and ID stay masked for the Employee too, once typed (#111)
+    let draft = draft
+        .into_iter()
+        .map(|(f, new)| {
+            let new = hide(&f, new);
+            (f, new)
+        })
+        .collect();
+    let pending = pending
+        .into_iter()
+        .map(|(f, was, new, on)| {
+            let (was, new) = (hide(&f, was), hide(&f, new));
+            (f, was, new, on)
+        })
+        .collect();
     Ok(Changes {
         draft,
         pending,
