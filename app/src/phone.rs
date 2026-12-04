@@ -235,6 +235,14 @@ pub async fn send_changes() -> Result<(), ServerFnError> {
 /// The value of an E3 row, or "Missing" when there is none.
 fn value_view(v: Option<String>) -> AnyView {
     match v {
+        // a masked Bank and ID value (TRD §4) reads as "Hidden", with its last 4 when it shows them
+        Some(v) if v.starts_with("••••") => {
+            let aria = v
+                .strip_prefix("•••• ")
+                .map_or("Hidden".to_owned(), |t| format!("Hidden, ends in {t}"));
+            view! { <b class="tracking-[.14em] text-ink-2" role="img" aria-label=aria>{v}</b> }
+                .into_any()
+        }
         Some(v) => view! { <b class="break-words">{v}</b> }.into_any(),
         None => view! { <b class="text-ink-3">"Missing"</b> }.into_any(),
     }
