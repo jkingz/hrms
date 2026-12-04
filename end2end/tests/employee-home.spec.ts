@@ -36,7 +36,7 @@ test("E1: an Employee is asked to complete their profile, then has nothing to do
 
   // first time: everything Ruth fills in herself is missing; what HR sets is never listed
   await expect(phone.getByRole("heading", { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), Ruth$/);
-  await expect(phone.getByText(`Brightwell ${id}`)).toBeVisible();
+  await expect(phone.getByRole("main").getByText(`Brightwell ${id}`)).toBeVisible();
   const todo = phone.getByRole("region", { name: "To do" });
   await expect(todo).toContainText("Missing: Phone, Address, Date of birth, Bank account, National ID, Tax ID, Emergency contact.");
   await expect(todo.getByRole("link", { name: "Complete your profile" })).toHaveAttribute("href", "/me");
