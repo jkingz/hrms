@@ -887,6 +887,50 @@ async fn set(
     .bind(note)
     .bind(undo)
     .bind(user)
+    .execute(&mut *c)
+    .await?;
+    notify(c, item, status, note).await
+}
+
+/// E5 (#113): tells whoever sent `item` that HR decided it, in the decision's transaction; an
+/// undo takes that Notification back.
+async fn notify(
+    c: &mut PgConnection,
+    item: &str,
+    status: &str,
+    note: Option<&str>,
+) -> sqlx::Result<()> {
+    if status == "pending" {
+        return sqlx::query(
+            "delete from notification where subject_type = 'change_request_item' and subject_id::text = $1",
+        )
+        .bind(item)
+        .execute(c)
+        .await
+        .map(|_| ());
+    }
+    let field: String =
+        sqlx::query_scalar("select field from change_request_item where id::text = $1")
+            .bind(item)
+            .fetch_one(&mut *c)
+            .await?;
+    let what = match upload(c, item).await? {
+        Some(u) => u.0,
+        None => crate::phone::label(&field).to_owned(),
+    };
+    let body = match note {
+        Some(n) => format!("{what} declined: {n}"),
+        None => format!("{what} approved."),
+    };
+    sqlx::query(
+        "insert into notification (company_id, user_id, kind, subject_type, subject_id, body)
+         select r.company_id, r.submitted_by, 'change_' || $2, 'change_request_item', i.id, $3
+         from change_request_item i join change_request r on r.id = i.request_id
+         where i.id::text = $1 and r.submitted_by is not null",
+    )
+    .bind(item)
+    .bind(status)
+    .bind(body)
     .execute(c)
     .await
     .map(|_| ())

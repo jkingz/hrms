@@ -482,3 +482,53 @@ async fn a_request_with_a_stale_change_is_refused_whole_unless_kept_anyway(pool:
     assert_eq!(record(&pool).await.0, "222");
     assert!(phone_history(&pool).await.last().unwrap().2);
 }
+
+/// The Notifications in the Company: (User, kind, what it says).
+async fn notes(pool: &PgPool) -> Vec<(String, String, String)> {
+    sqlx::query_as("select user_id::text, kind, body from notification order by created_at")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_decision_notifies_whoever_sent_it_and_an_undo_takes_it_back(pool: PgPool) {
+    let (hana, ruth, _, item) = sent(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    decide(&mut c, &hana, &item, "approve", "", false)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let approved = (
+        "change_approved".to_owned(),
+        "Mobile phone approved.".to_owned(),
+    );
+    assert_eq!(notes(&pool).await, [(ruth.clone(), approved.0, approved.1)]);
+    decide(&mut c, &hana, &item, "undo", "", false)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(notes(&pool).await, []);
+    decide(
+        &mut c,
+        &hana,
+        &item,
+        "decline",
+        "Use your own number",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        notes(&pool).await,
+        [(
+            ruth,
+            "change_declined".to_owned(),
+            "Mobile phone declined: Use your own number".to_owned()
+        )]
+    );
+}

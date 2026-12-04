@@ -91,7 +91,7 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("account")) view=account::Account ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("documents")) view=phone::Documents ssr=SsrMode::InOrder/>
-                    <Route path=StaticSegment("notifications") view=NotFound/>
+                    <Route path=StaticSegment("notifications") view=phone::Notifications ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
@@ -1251,12 +1251,17 @@ fn SignedIn() -> impl IntoView {
     provide_context(fix);
     let decide = ServerAction::<inbox::DecideChange>::new();
     provide_context(decide);
-    // HR's only; refetched after a fix and on each navigation (an import adds rows)
+    // HR's Inbox count, or an Employee's unread Notifications (#113); refetched after a fix and
+    // on each navigation (an import adds rows)
     let count = Resource::new(
         move || (fix.version().get(), decide.version().get(), path.get()),
-        move |_| async move {
+        move |(_, _, path)| async move {
             match me.await {
                 Ok(Some((_, true, _))) => inbox::inbox_count().await.ok(),
+                // none on E5 itself, which marks them read
+                Ok(Some((_, false, false))) if path != "/notifications" => {
+                    phone::unread_count().await.ok()
+                }
                 _ => None,
             }
         },
@@ -1275,7 +1280,7 @@ fn SignedIn() -> impl IntoView {
                             let phone = !hr && !manager;
                             Some(view! {
                                 <Rail links badge phone/>
-                                {phone.then(|| view! { <phone::TabBar links/> })}
+                                {phone.then(|| view! { <phone::TabBar links badge/> })}
                             })
                         }
                         _ => None,
@@ -1329,8 +1334,8 @@ fn Rail(links: &'static [Destination], badge: Option<i64>, phone: bool) -> impl 
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                         aria-hidden="true" inner_html=icon></svg>
                     {label}
-                    {badge.filter(|_| href == "/").map(|n| view! {
-                        <span class="sr-only">{format!(", {n} need you")}</span>
+                    {badge.filter(|_| href == if phone { "/notifications" } else { "/" }).map(|n| view! {
+                        <span class="sr-only">{if phone { format!(", {n} unread") } else { format!(", {n} need you") }}</span>
                         <span class="badge" aria-hidden="true">{n}</span>
                     })}
                 </A>
