@@ -485,7 +485,7 @@ fn FieldRow(
 }
 
 /// The skeleton a phone page shows while it loads.
-fn skeleton() -> impl IntoView {
+pub(crate) fn skeleton() -> impl IntoView {
     view! {
         <main class="phone">
             <div class="psec">
@@ -849,10 +849,11 @@ pub fn TabBar(links: &'static [Destination], badge: Option<i64>) -> impl IntoVie
 }
 
 /// E1 Employee home: their one task, or "Nothing to do".
-// shortcut: leave balances, "Request leave" and "Coming up" are M5
+// shortcut: "Coming up" (holidays and deadlines) isn't built yet; E1 lists the Employee's own leave
 #[component]
 pub fn Home() -> impl IntoView {
     let home = Resource::new(|| (), |_| my_home());
+    let leave = Resource::new(|| (), |_| crate::leave::my_leave());
     let waiting = Resource::new(|| (), |_| my_changes());
     view! {
         <Title text="Home — HRMS"/>
@@ -861,6 +862,7 @@ pub fn Home() -> impl IntoView {
                 match home.await {
                     Ok((company, first, last, hello, missing)) => {
                         let changes = waiting.await.unwrap_or_default();
+                        let leave = leave.await.ok().map(crate::leave::on_home);
                         let ret = (asked(&changes), returned(&changes));
                         let fmt = changes.date_format.clone();
                         let waiting = (!changes.pending.is_empty()).then(|| view! {
@@ -906,6 +908,7 @@ pub fn Home() -> impl IntoView {
                                 <h1 class="px-5 pt-2 text-xl font-semibold">{format!("{hello}, {first}")}</h1>
                                 {ret}
                                 <section class="psec" aria-label="To do">{task}</section>
+                                {leave}
                                 {waiting}
                             </main>
                         }.into_any()

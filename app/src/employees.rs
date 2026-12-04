@@ -1102,6 +1102,7 @@ fn describe(entity: &str, field: &str) -> (&'static str, String) {
         "pay_rate" => ("Pay", format!("Pay {}", plain())),
         "employee_sensitive" => ("Bank and ID", label(&SENSITIVE).unwrap_or_else(plain)),
         "emergency_contact" => ("Emergency", format!("Contact {}", plain())),
+        "leave_request" => ("Leave", format!("Leave {}", plain().replace("leave ", ""))),
         _ => ("Documents", format!("Document {}", plain())),
     }
 }
@@ -1175,6 +1176,7 @@ pub async fn history_of(
                     (entity == "pay_rate" && field == "amount") || entity == "employee_sensitive";
                 let dated = [
                     "start_date",
+                    "end_date",
                     "date_of_birth",
                     "effective_date",
                     "expires_on",

@@ -22,6 +22,7 @@ pub mod import;
 mod import_page;
 pub mod inbox;
 pub mod invites;
+pub mod leave;
 mod phone;
 pub mod review;
 mod session;
@@ -87,6 +88,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("people") view=PeoplePage/>
                     <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
+                    <Route path=(StaticSegment("leave"), StaticSegment("request")) view=leave::RequestLeave ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
@@ -556,13 +558,14 @@ pub struct Event {
 }
 
 /// S10's section filter, in the order S9 shows them.
-const HISTORY_SECTIONS: [&str; 6] = [
+const HISTORY_SECTIONS: [&str; 7] = [
     "Job",
     "Pay",
     "Personal",
     "Bank and ID",
     "Emergency",
     "Documents",
+    "Leave",
 ];
 
 /// One S9 Document as listed; its file only comes through `/documents/{id}`.
