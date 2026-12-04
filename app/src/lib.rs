@@ -2037,7 +2037,7 @@ fn CompanyPage(settings: bool) -> impl IntoView {
 #[component]
 fn Skeleton(#[prop(optional)] bare: bool) -> impl IntoView {
     let bars = view! {
-        <div class="grid gap-4" aria-busy="true" aria-label="Loading">
+        <div class="grid gap-4" role="status" aria-busy="true" aria-label="Loading">
             <span class="sk h-4 w-30"></span>
             <span class="grid gap-2"><span class="sk w-20"></span><span class="sk w-60"></span></span>
             <span class="grid gap-2"><span class="sk w-18"></span><span class="sk w-45"></span></span>
@@ -3007,7 +3007,7 @@ fn PeoplePage() -> impl IntoView {
     let list = Resource::new(|| (), |_| people());
     let loading = || {
         view! {
-            <div class="p-6"><div class="grid gap-3 rounded-lg border border-line bg-surface p-4" aria-busy="true" aria-label="Loading">
+            <div class="p-6"><div class="grid gap-3 rounded-lg border border-line bg-surface p-4" role="status" aria-busy="true" aria-label="Loading">
                 {(0..8).map(|_| view! {
                     <div class="flex items-center gap-3"><span class="sk size-8"></span><span class="sk w-40"></span><span class="sk w-36"></span></div>
                 }).collect_view()}

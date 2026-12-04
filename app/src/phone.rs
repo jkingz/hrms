@@ -489,7 +489,7 @@ fn skeleton() -> impl IntoView {
     view! {
         <main class="phone">
             <div class="psec">
-                <div class="pcard grid gap-3 p-4" aria-busy="true" aria-label="Loading">
+                <div class="pcard grid gap-3 p-4" role="status" aria-busy="true" aria-label="Loading">
                     <span class="sk h-4 w-40"></span><span class="sk w-60"></span><span class="sk w-45"></span>
                 </div>
             </div>
