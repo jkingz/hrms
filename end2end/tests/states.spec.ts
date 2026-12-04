@@ -5,7 +5,7 @@ import { test, expect, type Page } from "@playwright/test";
 // client-side move, so the error is tested that way. A move to another page keeps the old one
 // up until the new one is ready, so a page's skeleton is checked in
 // the HTML the server streams first; a Settings section's shows in the browser too. The pages
-// rendered in order (/, /me and its edits) arrive complete, with no skeleton to show.
+// rendered in order (/, /me, its edits and documents) arrive complete, with no skeleton to show.
 
 async function signUp(page: Page, tag: string) {
   await page.goto("/sign-up");
@@ -116,6 +116,7 @@ test("an Employee's pages show their loading and error states", async ({ page },
   await asEmployee(page, `${Date.now()}-${info.project.name}-states-employee`);
   await states(page, "/me", "my_profile", "Bank and ID", true);
   await states(page, "/me/edit/phone", "my_profile", "Save change", true);
+  await states(page, "/me/documents", "my_documents", "Send a document", true);
   await states(page, "/", "my_home", "Complete your profile", true);
 });
 

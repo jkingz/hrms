@@ -88,7 +88,9 @@ async fn allowed(c: &mut PgConnection, user: &str) -> sqlx::Result<bool> {
 
 /// What a field of Field history is called: the tray's label, or the column spelled out.
 fn named(field: &str) -> String {
-    if crate::tray::PERSONAL.contains(&field) || crate::phone::BANK.iter().any(|(f, _)| *f == field)
+    if crate::tray::PERSONAL.contains(&field)
+        || crate::phone::BANK.iter().any(|(f, _)| *f == field)
+        || field.starts_with("document:")
     {
         crate::phone::label(field).to_owned()
     } else {
@@ -141,8 +143,10 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
     .fetch_all(&mut *c)
     .await?;
     let mut conflicts = Vec::with_capacity(rows.len());
+    let mut uploads = Vec::with_capacity(rows.len());
     for r in &rows {
         conflicts.push(stale(c, &r.4, &r.1, r.2.as_deref().unwrap_or_default()).await?);
+        uploads.push(upload(c, &r.0).await?);
     }
     let of = |request: &str| rows.iter().filter(|r| r.12 == request).count();
     let counts: Vec<usize> = rows.iter().map(|r| of(&r.12)).collect();
@@ -151,31 +155,41 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
         rows.into_iter()
             .zip(counts)
             .zip(conflicts)
+            .zip(uploads)
             // a request of several: its first change stands for it
-            .filter(|((r, n), _)| *n == 1 || seen.insert(r.12.clone()))
+            .filter(|(((r, n), _), _)| *n == 1 || seen.insert(r.12.clone()))
             .map(
                 |(
                     (
                         (
-                            id,
-                            field,
-                            was,
-                            new,
-                            employee,
-                            who,
-                            first,
-                            title,
-                            sent,
-                            last,
-                            day,
-                            by,
-                            request,
+                            (
+                                id,
+                                field,
+                                was,
+                                new,
+                                employee,
+                                who,
+                                first,
+                                title,
+                                sent,
+                                last,
+                                day,
+                                by,
+                                request,
+                            ),
+                            count,
                         ),
-                        count,
+                        conflict,
                     ),
-                    conflict,
+                    up,
                 )| {
-                    let id = if count > 1 { request } else { id };
+                    let file = up.as_ref().map(|u| (id.clone(), u.3, u.4));
+                    // an upload opens S12, to check it beside its file (#112)
+                    let id = if count > 1 || up.is_some() {
+                        request
+                    } else {
+                        id
+                    };
                     let sensitive = matches!(parse(&field), Some(Field::Sensitive(_)));
                     let shown = |v: Option<String>| {
                         crate::tray::hide(&field, v).map(|v| crate::phone::shown(&field, &v, &fmt))
@@ -192,9 +206,13 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
                         who,
                         first,
                         title,
-                        label: named(&field),
+                        label: up.as_ref().map_or_else(|| named(&field), |u| u.0.clone()),
                         was: shown(was),
-                        new: shown(new),
+                        new: match &up {
+                            Some(u) => Some(upload_shown(u, &fmt)),
+                            None => shown(new),
+                        },
+                        file,
                         sent: date(&sent, &fmt),
                         last: last
                             .zip(day)
@@ -263,6 +281,7 @@ fn entity<'a>(id: &'a str, f: Field<'a>) -> (&'static str, &'a str, &'static str
         Field::Personal(col) => ("employee", id, col),
         Field::Sensitive(col) => ("employee_sensitive", id, col),
         Field::Contact(cid, col) => ("emergency_contact", cid, col),
+        Field::Document(doc) => ("document", doc, "filename"),
     }
 }
 
@@ -281,6 +300,8 @@ async fn current(c: &mut PgConnection, id: &str, f: Field<'_>) -> sqlx::Result<O
             let values = crate::employees::sensitive_values(c, id).await?;
             Ok(i.map(|i| values[i].clone()))
         }
+        // an upload is never stale: nothing on the record held it before
+        Field::Document(_) => Ok(Some(String::new())),
         Field::Contact(cid, col) => {
             sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "select coalesce({col}::text, '') from emergency_contact
@@ -342,6 +363,9 @@ async fn write(
     let Some(f) = parse(field) else {
         return Ok(Err(NOT_HERE));
     };
+    if let Field::Document(doc) = f {
+        return write_document(c, user, request, doc, value, undo).await;
+    }
     let Some(was) = current(c, id, f).await? else {
         return Ok(Err(REMOVED));
     };
@@ -375,6 +399,7 @@ async fn write(
             }
             crate::employees::put_sensitive(c, id, &values).await?;
         }
+        Field::Document(_) => return Ok(Err(NOT_HERE)), // written by write_document
         Field::Contact(cid, col) => {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "update emergency_contact set {col} = nullif($3, '') where employee_id::text = $1 and id::text = $2"
@@ -401,6 +426,95 @@ async fn write(
     )
     .await
     .map(Ok)
+}
+
+/// Approves an upload (#112): adds the Document its Proposed change holds (`value`, as JSON),
+/// uploaded by the Employee who sent it, with its Field history. With `undo` it takes the
+/// Document off the record again; the file stays, as the upload is pending once more.
+async fn write_document(
+    c: &mut PgConnection,
+    user: &str,
+    request: &str,
+    doc: &str,
+    value: &str,
+    undo: bool,
+) -> sqlx::Result<Result<(), &'static str>> {
+    if undo {
+        let gone: Option<String> =
+            sqlx::query_scalar("delete from document where id::text = $1 returning filename")
+                .bind(doc)
+                .fetch_optional(&mut *c)
+                .await?;
+        let Some(name) = gone else {
+            return Ok(Err(CHANGED));
+        };
+        let e = ("document", doc, "filename");
+        return history(c, user, request, e, (&name, ""), true, false)
+            .await
+            .map(Ok);
+    }
+    let added: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "insert into document (id, company_id, employee_id, kind_id, filename, mime_type, size_bytes,
+                               storage_key, expires_on, uploaded_by)
+         select $1::uuid, r.company_id, r.employee_id, (v->>'kind_id')::uuid, v->>'filename',
+                v->>'mime', (v->>'size')::int, v->>'key', (v->>'expires_on')::date, r.submitted_by
+         from change_request r, (select $2::jsonb as v) j where r.id::text = $3
+         returning (select name from document_kind k where k.id = kind_id), filename,
+                   expires_on::text",
+    )
+    .bind(doc)
+    .bind(value)
+    .bind(request)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((kind, filename, expires)) = added else {
+        return Ok(Err(NOT_HERE));
+    };
+    for (field, v) in [
+        ("kind", Some(kind)),
+        ("filename", Some(filename)),
+        ("expires_on", expires),
+    ] {
+        if let Some(v) = v {
+            history(
+                c,
+                user,
+                request,
+                ("document", doc, field),
+                ("", &v),
+                false,
+                false,
+            )
+            .await?;
+        }
+    }
+    Ok(Ok(()))
+}
+
+/// An upload's kind, filename, expiry date, whether it is an image to preview, and whether its
+/// kind is sensitive.
+type Upload = (String, String, Option<String>, bool, bool);
+
+/// An upload as S7 and S12 show it (#112), for any Proposed change: None for any other kind.
+async fn upload(c: &mut PgConnection, item: &str) -> sqlx::Result<Option<Upload>> {
+    sqlx::query_as(
+        "select new_value::jsonb->>'kind', new_value::jsonb->>'filename',
+                new_value::jsonb->>'expires_on',
+                new_value::jsonb->>'mime' in ('image/jpeg', 'image/png', 'image/webp'),
+                (new_value::jsonb->>'sensitive')::bool
+         from change_request_item where id::text = $1 and field like 'document:%'",
+    )
+    .bind(item)
+    .fetch_optional(c)
+    .await
+}
+
+/// An upload's value as shown: its filename, and its expiry date in the Company's format.
+fn upload_shown((_, filename, expires, ..): &Upload, fmt: &str) -> String {
+    match expires {
+        Some(d) => format!("{filename}, expires {}", date(d, fmt)),
+        None => filename.clone(),
+    }
 }
 
 /// HR's decision on one proposed change: `verdict` is "approve", "decline" (with a `note` the
@@ -453,6 +567,11 @@ pub async fn decide(
             }
             set(c, user, item, "declined", Some(note)).await?;
             (format!("Declined {name}"), true)
+        }
+        ("undo", "declined") if matches!(parse(&field), Some(Field::Document(_))) => {
+            return Ok(Some(Err(
+                "Its file was deleted when it was returned, so this can't be undone.".to_owned(),
+            )));
         }
         ("undo", "approved" | "declined") => {
             let twice: bool = sqlx::query_scalar(
@@ -576,11 +695,13 @@ pub async fn review(
     .fetch_all(&mut *c)
     .await?;
     let mut conflicts = Vec::with_capacity(items.len());
-    for (_, field, was, _, status, _) in &items {
+    let mut uploads = Vec::with_capacity(items.len());
+    for (id, field, was, _, status, _) in &items {
         conflicts.push(match status.as_str() {
             "pending" => stale(c, &employee, field, was.as_deref().unwrap_or_default()).await?,
             _ => None,
         });
+        uploads.push(upload(c, id).await?);
     }
     let missing = crate::employees::missing(c, &employee)
         .await?
@@ -600,22 +721,35 @@ pub async fn review(
         items: items
             .into_iter()
             .zip(conflicts)
-            .map(|((id, field, was, new, status, note), conflict)| Proposed {
-                conflict: conflict.map(|(who, now)| {
-                    (
-                        who,
-                        shown(&field, Some(now)).unwrap_or_else(|| "not set".into()),
-                    )
-                }),
-                id,
-                sensitive: matches!(parse(&field), Some(Field::Sensitive(_))),
-                contact: field.starts_with("contact:"),
-                label: crate::phone::label(&field).to_owned(),
-                was: shown(&field, was),
-                new: shown(&field, new),
-                status,
-                note,
-            })
+            .zip(uploads)
+            .map(
+                |(((id, field, was, new, status, note), conflict), up)| Proposed {
+                    // the file shows while the upload waits; once decided it's a Document, or deleted
+                    file: up
+                        .as_ref()
+                        .filter(|_| status == "pending")
+                        .map(|u| (id.clone(), u.3, u.4)),
+                    conflict: conflict.map(|(who, now)| {
+                        (
+                            who,
+                            shown(&field, Some(now)).unwrap_or_else(|| "not set".into()),
+                        )
+                    }),
+                    id,
+                    sensitive: matches!(parse(&field), Some(Field::Sensitive(_))),
+                    contact: field.starts_with("contact:"),
+                    label: up
+                        .as_ref()
+                        .map_or_else(|| crate::phone::label(&field).to_owned(), |u| u.0.clone()),
+                    was: shown(&field, was),
+                    new: match &up {
+                        Some(u) => Some(upload_shown(u, &fmt)),
+                        None => shown(&field, new),
+                    },
+                    status,
+                    note,
+                },
+            )
             .collect(),
         missing,
     })))

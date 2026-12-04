@@ -230,6 +230,187 @@ pub async fn add(
     history(c, user, id, rows).await.map(Ok)
 }
 
+/// E4 (#112): the active Document kinds an Employee may send to HR, each (id, name), for the
+/// signed-in User's own record (`ProposeDocument`); None for anyone who may not.
+pub async fn own_kinds(
+    c: &mut PgConnection,
+    user: &str,
+) -> sqlx::Result<Option<Vec<(String, String)>>> {
+    let me = authorize::actor(c, user).await?;
+    let own = authorize::Target::Employee {
+        id: me.employee_id,
+        manager_id: None,
+    };
+    if authorize::authorize(&me, Action::ProposeDocument, &own).is_err() {
+        return Ok(None);
+    }
+    sqlx::query_as(
+        "select id::text, name from document_kind where archived_at is null order by lower(name)",
+    )
+    .fetch_all(c)
+    .await
+    .map(Some)
+}
+
+/// E4 (#112): sends an upload already stored under `key` to HR as its own pending Change
+/// request of one Proposed change, `document:<the Document's id once approved>`. Its new value
+/// holds what the Employee typed and the stored file, as JSON. A refusal is one word, as
+/// `add`'s; either way nothing is written, and the caller deletes the stored bytes.
+#[expect(clippy::too_many_arguments, reason = "one per document column")]
+pub async fn propose(
+    c: &mut PgConnection,
+    user: &str,
+    kind: &str,
+    expires: &str,
+    filename: &str,
+    mime: &str,
+    size: i32,
+    key: &str,
+) -> sqlx::Result<Result<(), &'static str>> {
+    let me = authorize::actor(c, user).await?;
+    let id = me.employee_id.to_string();
+    let own = authorize::Target::Employee {
+        id: me.employee_id,
+        manager_id: None,
+    };
+    if authorize::authorize(&me, Action::ProposeDocument, &own).is_err()
+        || !crate::employees::lock(c, &id).await?
+    {
+        return Ok(Err("denied"));
+    }
+    let kind: Option<(String, String, bool)> = sqlx::query_as(
+        "select id::text, name, sensitive from document_kind where id::text = $1 and archived_at is null",
+    )
+    .bind(kind)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((kind_id, kind_name, sensitive)) = kind else {
+        return Ok(Err("kind"));
+    };
+    // a phone's date input sends ISO, whatever the Company's format
+    let expires = match expires.trim() {
+        "" => None,
+        typed => match format::parse_date(typed, "YYYY-MM-DD") {
+            Some(d) => Some(d),
+            None => return Ok(Err("date")),
+        },
+    };
+    // the same file sent twice (a double click before the page hydrates) is kept once
+    let twice: bool = sqlx::query_scalar(
+        "select exists (select from change_request_item i join change_request r on r.id = i.request_id
+            where r.employee_id::text = $1 and i.field like 'document:%' and i.status = 'pending'
+              and i.new_value::jsonb->>'filename' = $2 and (i.new_value::jsonb->>'size')::int = $3
+              and r.submitted_at > now() - interval '1 minute')",
+    )
+    .bind(&id)
+    .bind(filename)
+    .bind(size)
+    .fetch_one(&mut *c)
+    .await?;
+    if twice {
+        return Ok(Err("twice"));
+    }
+    let request: String = sqlx::query_scalar(
+        "insert into change_request (company_id, employee_id, status, submitted_at, submitted_by)
+         select company_id, id, 'pending', now(), $2::uuid from employee where id::text = $1
+         returning id::text",
+    )
+    .bind(&id)
+    .bind(user)
+    .fetch_one(&mut *c)
+    .await?;
+    let (item, field): (String, String) = sqlx::query_as(
+        "insert into change_request_item (company_id, request_id, field, new_value)
+         select company_id, id, 'document:' || gen_random_uuid(),
+                jsonb_build_object('kind_id', $2::text, 'kind', $3::text, 'sensitive', $4::bool,
+                                   'expires_on', $5::text, 'filename', $6::text, 'mime', $7::text,
+                                   'size', $8::int, 'key', $9::text)::text
+         from change_request where id = $1::uuid
+         returning id::text, field",
+    )
+    .bind(&request)
+    .bind(&kind_id)
+    .bind(&kind_name)
+    .bind(sensitive)
+    .bind(&expires)
+    .bind(filename)
+    .bind(mime)
+    .bind(size)
+    .bind(key)
+    .fetch_one(&mut *c)
+    .await?;
+    let shown = format!("{kind_name} · {filename}");
+    let e = ("change_request_item", item.as_str(), field.as_str());
+    crate::tray::audit(c, user, &id, e, (None, Some(&shown)), &request).await?;
+    let e = ("change_request", request.as_str(), "status");
+    crate::tray::audit(c, user, &id, e, (None, Some("pending")), &request)
+        .await
+        .map(Ok)
+}
+
+/// An Employee's upload waiting for HR or just decided (#112), as (Proposed change id,
+/// filename, type, storage key), for HR (`DecideChange`) or the Employee themselves. A sensitive
+/// kind's file is a reveal: it needs `RevealSensitive` and is logged first (TRD §4). None when
+/// not found, not allowed, or already approved (it's a Document then) or returned.
+pub async fn proposed_file(
+    c: &mut PgConnection,
+    user: &str,
+    item: &str,
+) -> sqlx::Result<Option<(String, String, String)>> {
+    type Row = (String, Option<String>, String, bool, String, String, String);
+    let found: Option<Row> = sqlx::query_as(
+        "select r.employee_id::text, e.manager_id::text, i.field,
+                (i.new_value::jsonb->>'sensitive')::bool, i.new_value::jsonb->>'filename',
+                i.new_value::jsonb->>'mime', i.new_value::jsonb->>'key'
+         from change_request_item i join change_request r on r.id = i.request_id
+         join employee e on e.id = r.employee_id
+         where i.id::text = $1 and i.field like 'document:%' and i.status = 'pending'
+           and r.status = 'pending' and e.delete_after is null",
+    )
+    .bind(item)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((employee, manager, field, sensitive, filename, mime, key)) = found else {
+        return Ok(None);
+    };
+    let me = authorize::actor(c, user).await?;
+    let target = crate::employee_target(&employee, manager)?;
+    let hr = authorize::authorize(&me, Action::DecideChange, &authorize::Target::Company).is_ok();
+    let own = me.employee_id.to_string() == employee;
+    if !(hr || own) {
+        return Ok(None);
+    }
+    if sensitive {
+        if authorize::authorize(&me, Action::RevealSensitive, &target).is_err() {
+            return Ok(None);
+        }
+        log_view(c, user, &employee, &field).await?;
+    }
+    Ok(Some((filename, mime, key)))
+}
+
+/// E1 and E3's "returned" tasks (#112): each upload HR returned in the last 14 days, and that
+/// no newer upload of the same kind has followed, as (kind id, kind, HR's note).
+pub async fn returned(
+    c: &mut PgConnection,
+    id: &str,
+) -> sqlx::Result<Vec<(String, String, String)>> {
+    sqlx::query_as(
+        "select i.new_value::jsonb->>'kind_id', i.new_value::jsonb->>'kind', i.decline_note
+         from change_request_item i join change_request r on r.id = i.request_id
+         where r.employee_id::text = $1 and i.field like 'document:%' and i.status = 'declined'
+           and i.decided_at > now() - interval '14 days'
+           and not exists (select from change_request_item n join change_request nr on nr.id = n.request_id
+                           where nr.employee_id = r.employee_id and n.field like 'document:%'
+                             and n.new_value::jsonb->>'kind_id' = i.new_value::jsonb->>'kind_id'
+                             and nr.submitted_at > r.submitted_at)
+         order by i.decided_at desc",
+    )
+    .bind(id)
+    .fetch_all(c)
+    .await
+}
+
 /// A Document to download as (filename, type, storage key), for whoever may see it. A
 /// sensitive kind's download is a reveal: it needs `RevealSensitive` and is logged first,
 /// so a failed log returns nothing (TRD §4). None when not found or not allowed.

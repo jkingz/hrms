@@ -96,6 +96,102 @@ pub async fn upload(
     }
 }
 
+/// `POST /api/my-documents` (#112): an Employee's own upload, a multipart form of `kind`,
+/// `expires_on` and `file`, sent to HR as a Proposed change. Back to E4 with it sent, or with
+/// the problem named.
+pub async fn propose(d: Docs, headers: HeaderMap, form: Multipart) -> Response {
+    let Some((company, user)) = signed_in(&d.pool, &headers).await else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    // refuse before reading a byte, so only an Employee sending their own can fill the store
+    let may = in_company(&d.pool, &company, async |c| {
+        documents::own_kinds(c, &user).await
+    })
+    .await;
+    if !matches!(may, Ok(Some(_))) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let problem = |p: &str| Redirect::to(&format!("/me/documents?problem={p}")).into_response();
+    let (kind, expires, name, bytes) = match read(form).await {
+        Ok(read) => read,
+        Err(p) => return problem(p),
+    };
+    if bytes.is_empty() {
+        return problem("file");
+    }
+    let Some(mime) = documents::sniff(&bytes) else {
+        return problem("type");
+    };
+    // shortcut: no antivirus scan; TRD §12 wants one before the first paying client
+    let Ok(company_id) = company.parse() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let key = Files::new_key(company_id);
+    let size = bytes.len() as i32; // at most documents::MAX, checked while reading
+    if let Err(e) = d.files.put(&key, bytes).await {
+        tracing::error!(error = %e, "store proposed document");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let saved = in_company(&d.pool, &company, async |c| {
+        documents::propose(c, &user, &kind, &expires, &name, mime, size, key.as_ref()).await
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(()))) {
+        // nothing points at the bytes, so they go too
+        if let Err(e) = d.files.delete(&key).await {
+            tracing::error!(error = %e, "delete unsent document");
+        }
+    }
+    match saved {
+        Ok(Ok(())) | Ok(Err("twice")) => Redirect::to("/me/documents?sent=1").into_response(),
+        Ok(Err("denied")) => StatusCode::FORBIDDEN.into_response(),
+        Ok(Err(p)) => problem(p),
+        Err(e) => {
+            tracing::error!(error = %e, "send document");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `GET /changes/{item}/file` (#112): an upload waiting for HR, shown in the browser (S12's
+/// preview), never cached, for HR or the Employee who sent it. A sensitive kind's is logged
+/// before any byte is read (TRD §4).
+pub async fn proposed_file(d: Docs, Path(item): Path<String>, headers: HeaderMap) -> Response {
+    let Some((company, user)) = signed_in(&d.pool, &headers).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let found = in_company(&d.pool, &company, async |c| {
+        documents::proposed_file(c, &user, &item).await
+    })
+    .await;
+    let (name, mime, key) = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "find proposed document");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    match d.files.get(&key.into()).await {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{}\"", documents::header_name(&name)),
+                ),
+                (header::CACHE_CONTROL, "no-store".to_owned()),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "read proposed document");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 /// The form's fields: kind, expiry as typed, the file's display name and its bytes, which
 /// stop at `documents::MAX`. Err names the problem.
 async fn read(mut form: Multipart) -> Result<(String, String, String, Vec<u8>), &'static str> {
@@ -146,10 +242,17 @@ pub async fn sweep(pool: &PgPool, files: &Files) -> Result<usize, Box<dyn std::e
         if old.is_empty() {
             continue;
         }
+        // a Document's file, or an upload waiting for HR (#112); a returned one goes
         let kept: Vec<String> = in_company(pool, &company, async |c| {
-            sqlx::query_scalar("select storage_key from document")
-                .fetch_all(c)
-                .await
+            sqlx::query_scalar(
+                "select storage_key from document
+                 union all
+                 select i.new_value::jsonb->>'key' from change_request_item i
+                 join change_request r on r.id = i.request_id
+                 where i.field like 'document:%' and i.status = 'pending' and r.status = 'pending'",
+            )
+            .fetch_all(c)
+            .await
         })
         .await?;
         for key in old.iter().filter(|k| !kept.iter().any(|s| s == k.as_ref())) {

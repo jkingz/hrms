@@ -21,6 +21,10 @@ body{background:var(--color-bg)}
 .task b{font-weight:600} .task p{color:var(--color-ink-2);font-size:var(--text-sm)}
 .task .from{font-size:var(--text-xs);color:var(--color-pending)}
 .task .pbtn{min-height:44px;font-size:var(--text-md)}
+/* E1 and E3's returned upload (#112), from designs/final/e3-my-profile.html */
+.ret{background:var(--color-danger-tint);border:1px solid var(--color-danger-line);border-radius:var(--radius-lg);padding:14px 16px;display:grid;gap:8px}
+.ret b{color:var(--color-danger);font-weight:600} .ret p{color:var(--color-ink-2);font-size:var(--text-sm)}
+.ret .pbtn{min-height:44px;font-size:var(--text-md)}
 .tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--color-surface);border-top:1px solid var(--color-line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 .tabbar nav{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:430px}
 .tabbar a{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--color-ink-3);text-decoration:none;position:relative}
