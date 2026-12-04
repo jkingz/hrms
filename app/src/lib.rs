@@ -1296,7 +1296,7 @@ fn SignedIn() -> impl IntoView {
                     }
                 })}
             </Transition>
-            <div>
+            <div class="flex flex-col">
                 <Suspense fallback=|| ()>
                     {move || Suspend::new(async move {
                         match me.await {
@@ -1328,8 +1328,33 @@ fn SignedIn() -> impl IntoView {
                 </Suspense>
                 // Child forms hydrate independently of the session-dependent chrome.
                 <Outlet/>
+                <Suspense fallback=|| ()>
+                    {move || Suspend::new(async move {
+                        me.await.ok().flatten().map(|(company, hr, manager)| view! { <Footer company phone=!hr && !manager/> })
+                    })}
+                </Suspense>
             </div>
         </div>
+    }
+}
+
+/// The signed-in footer (design-system §13): scrolls with the page, and on an Employee's phone
+/// clears the fixed tab bar.
+// shortcut: no Help link yet, as there's no Help page; add it (and Status) once one exists.
+#[component]
+fn Footer(company: String, phone: bool) -> impl IntoView {
+    // GIT_SHA is set by the image build (Dockerfile); local builds say "dev"
+    let version = option_env!("GIT_SHA").map_or("dev", |s| &s[..s.len().min(7)]);
+    view! {
+        <footer class="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-6 py-3 text-xs text-ink-3"
+            class=("max-md:pb-[calc(68px+env(safe-area-inset-bottom))]", phone)>
+            <span>"© HRMS · "{company}</span>
+            <span class="ml-auto flex flex-wrap items-center gap-x-4">
+                <a class="inline-flex items-center max-md:min-h-11 hover:underline" href="/privacy">"Privacy"</a>
+                <a class="inline-flex items-center max-md:min-h-11 hover:underline" href="/terms">"Terms"</a>
+                <span>"Version "{version}</span>
+            </span>
+        </footer>
     }
 }
 

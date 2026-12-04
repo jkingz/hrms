@@ -61,6 +61,16 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   const phone = info.project.name === "phone";
   await expect(page.locator(".tabbar")).toBeVisible({ visible: phone });
   await expect(page.locator("nav.nav")).toBeVisible({ visible: !phone });
+  // the signed-in footer (design-system §13) ends the page, clear of the phone's tab bar
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).toContainText(`© HRMS · Brightwell ${id}`);
+  await expect(footer.getByRole("link")).toHaveText(["Privacy", "Terms"]);
+  await expect(footer).toContainText(/Version \w+/);
+  await footer.scrollIntoViewIfNeeded();
+  if (phone) {
+    const [f, t] = await Promise.all([footer.getByRole("link", { name: "Terms" }).boundingBox(), page.locator(".tabbar").boundingBox()]);
+    expect(f!.y + f!.height).toBeLessThanOrEqual(t!.y);
+  }
   // the setup checklist (S3) is for HR admins only
   await expect(page.getByRole("progressbar", { name: "Setup progress" })).toHaveCount(0);
 

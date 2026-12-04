@@ -8,6 +8,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo install --locked cargo-leptos@0.3.12
 WORKDIR /src
 COPY . .
+# the commit shown in the signed-in footer (design-system §13); CI passes it, local builds say "dev"
+ARG GIT_SHA
 # cache mounts keep crates and incremental output between builds; the result is copied out of the cache
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
