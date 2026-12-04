@@ -30,6 +30,8 @@ pub struct RowToFix {
 pub struct Approval {
     pub id: String,
     pub count: usize,
+    /// A Bank and ID change (#111): `was` and `new` are masked, and `new` has its own Reveal.
+    pub sensitive: bool,
     pub employee: String,
     pub who: String,
     pub first: String,
@@ -45,6 +47,46 @@ pub struct Approval {
 
 #[cfg(feature = "ssr")]
 const ONLY_HR: &str = "Only HR admins can use the inbox.";
+
+/// Reveal (TRD §4) of a sent Proposed change to Bank and ID (#111), for HR. The view is logged
+/// and committed before the value is returned; if the log write fails, nothing is.
+#[server]
+pub async fn reveal_change(item: String) -> Result<String, ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| crate::decide::reveal(c, &user, &item).await)
+        .await
+        .map_err(|e| crate::internal("reveal change", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("This change can't be revealed. Reload to see it now."))
+}
+
+/// A Proposed change's new Bank and ID value: masked, with its Reveal (#111). The revealed
+/// value lives only here, so it's gone once the page is left (TRD §4).
+#[component]
+pub(crate) fn RevealNew(item: String, label: String, masked: Option<String>) -> impl IntoView {
+    let reveal = ServerAction::<RevealChange>::new();
+    let error = Signal::derive(move || failure(reveal.value().get()));
+    let value = move || match (reveal.value().get().and_then(Result::ok), masked.clone()) {
+        (Some(v), _) => view! { <span>{v}</span> }.into_any(),
+        (None, None) => view! { <span>"not set"</span> }.into_any(),
+        (None, Some(m)) => {
+            let hidden = m
+                .strip_prefix("•••• ")
+                .map_or("Hidden".to_owned(), |t| format!("Hidden, ends in {t}"));
+            let item = item.clone();
+            view! {
+                <span class="mask" role="img" aria-label=hidden>{m}</span>
+                <button type="button" class="btn sm ml-2"
+                    aria-label=format!("Reveal the new {}. Your name is logged", label.to_lowercase())
+                    disabled=move || reveal.pending().get()
+                    on:click=move |_| { reveal.dispatch(RevealChange { item: item.clone() }); }>
+                    "Reveal"
+                </button>
+            }
+            .into_any()
+        }
+    };
+    view! { <span>{value}</span><Alert message=error/> }
+}
 
 /// The rows to fix, for whoever may import; an error for anyone else.
 #[server]
@@ -333,10 +375,12 @@ fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoVie
             </div>
         }
     });
-    let (was, new) = (
-        a.was.unwrap_or_else(|| "not set".into()),
-        a.new.unwrap_or_else(|| "not set".into()),
-    );
+    let was = a.was.unwrap_or_else(|| "not set".into());
+    let new = if a.sensitive {
+        view! { <RevealNew item=a.id.clone() label=a.label.clone() masked=a.new/> }.into_any()
+    } else {
+        a.new.unwrap_or_else(|| "not set".into()).into_any()
+    };
     view! {
         <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="pane-h">
             <div class="border-b border-line px-6 py-4">
