@@ -2,7 +2,9 @@
 //! decision. Approving writes the value and its Field history row in the same transaction.
 //! Server only.
 // shortcut: personal fields and existing Emergency contacts only; bank and ID come with #111
-// shortcut: a stale proposed change is written as is; the conflict callout is #110
+// A Proposed change is stale when the record no longer holds the value it was made against
+// (#110): approving it is refused unless HR approves anyway, which marks the history row
+// `overwrote_newer`.
 
 use crate::authorize::{Action, Target, actor, authorize};
 use crate::format::date;
@@ -13,6 +15,9 @@ use sqlx::PgConnection;
 const DECIDED: &str = "This was decided already. Reload to see the inbox now.";
 const CHANGED: &str = "This changed since you approved it, so it can't be undone.";
 const NOT_HERE: &str = "That detail can't be decided here yet.";
+const STALE: &str =
+    "This changed on the record after it was sent. Reload to see the value there now.";
+const REMOVED: &str = "That contact was removed. Nothing was changed.";
 const ALREADY: &str = "This request was decided already.";
 
 /// What S12's decision did: how many Proposed changes joined the record, and how many were
@@ -133,41 +138,53 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
              where r.status = 'pending' and i.status = 'pending'
              order by r.submitted_at, i.field",
     )
-    .fetch_all(c)
+    .fetch_all(&mut *c)
     .await?;
+    let mut conflicts = Vec::with_capacity(rows.len());
+    for r in &rows {
+        conflicts.push(stale(c, &r.4, &r.1, r.2.as_deref().unwrap_or_default()).await?);
+    }
     let of = |request: &str| rows.iter().filter(|r| r.12 == request).count();
     let counts: Vec<usize> = rows.iter().map(|r| of(&r.12)).collect();
     let mut seen = std::collections::HashSet::new();
     Ok(Some(
         rows.into_iter()
             .zip(counts)
+            .zip(conflicts)
             // a request of several: its first change stands for it
-            .filter(|(r, n)| *n == 1 || seen.insert(r.12.clone()))
+            .filter(|((r, n), _)| *n == 1 || seen.insert(r.12.clone()))
             .map(
                 |(
                     (
-                        id,
-                        field,
-                        was,
-                        new,
-                        employee,
-                        who,
-                        first,
-                        title,
-                        sent,
-                        last,
-                        day,
-                        by,
-                        request,
+                        (
+                            id,
+                            field,
+                            was,
+                            new,
+                            employee,
+                            who,
+                            first,
+                            title,
+                            sent,
+                            last,
+                            day,
+                            by,
+                            request,
+                        ),
+                        count,
                     ),
-                    count,
+                    conflict,
                 )| {
                     let id = if count > 1 { request } else { id };
                     let shown =
                         |v: Option<String>| v.map(|v| crate::phone::shown(&field, &v, &fmt));
+                    let now = |v: String| {
+                        shown(Some(v).filter(|v| !v.is_empty())).unwrap_or_else(|| "not set".into())
+                    };
                     Approval {
                         id,
                         count,
+                        conflict: conflict.map(|(who, v)| (who, now(v))),
                         employee,
                         who,
                         first,
@@ -203,19 +220,20 @@ async fn history(
     (entity, entity_id, field): (&str, &str, &str),
     (old, new): (&str, &str),
     undo: bool,
+    overwrote_newer: bool,
 ) -> sqlx::Result<()> {
     let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
     sqlx::query(
         "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value,
                                    new_value, source, changed_by, approved_by, changed_by_name,
-                                   approved_by_name, change_request_id)
+                                   approved_by_name, change_request_id, overwrote_newer)
          select r.company_id, r.employee_id, $3, $4::uuid, $5, $6, $7,
                 case when $8 then 'manual' else 'self_service' end::change_source,
                 case when $8 then au.id else r.submitted_by end,
                 case when $8 then null else au.id end,
                 case when $8 then ae.first_name || ' ' || ae.last_name
                      else se.first_name || ' ' || se.last_name end,
-                case when $8 then null else ae.first_name || ' ' || ae.last_name end, r.id
+                case when $8 then null else ae.first_name || ' ' || ae.last_name end, r.id, $9
          from change_request r
          join app_user au on au.id = $1::uuid join employee ae on ae.id = au.employee_id
          left join app_user su on su.id = r.submitted_by left join employee se on se.id = su.employee_id
@@ -229,9 +247,72 @@ async fn history(
     .bind(some(old))
     .bind(some(new))
     .bind(undo)
+    .bind(overwrote_newer)
     .execute(c)
     .await
     .map(|_| ())
+}
+
+/// The history row's entity, entity id and field for `f` on Employee `id`'s record.
+fn entity<'a>(id: &'a str, f: Field<'a>) -> (&'static str, &'a str, &'static str) {
+    match f {
+        Field::Personal(col) => ("employee", id, col),
+        Field::Contact(cid, col) => ("emergency_contact", cid, col),
+    }
+}
+
+/// What `f` holds on Employee `id`'s record now ("" when unset); None when the contact is gone.
+async fn current(c: &mut PgConnection, id: &str, f: Field<'_>) -> sqlx::Result<Option<String>> {
+    match f {
+        Field::Personal(col) => sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select coalesce({col}::text, '') from employee where id::text = $1"
+        )))
+        .bind(id)
+        .fetch_one(c)
+        .await
+        .map(Some),
+        Field::Contact(cid, col) => {
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "select coalesce({col}::text, '') from emergency_contact
+                 where employee_id::text = $1 and id::text = $2"
+            )))
+            .bind(id)
+            .bind(cid)
+            .fetch_optional(c)
+            .await
+        }
+    }
+}
+
+/// When `field` on Employee `id`'s record no longer holds `old`, the value a Proposed change was
+/// made against: who changed it last and what it holds now. None when it still holds `old`.
+async fn stale(
+    c: &mut PgConnection,
+    id: &str,
+    field: &str,
+    old: &str,
+) -> sqlx::Result<Option<(String, String)>> {
+    let Some(f) = parse(field) else {
+        return Ok(None);
+    };
+    let Some(now) = current(c, id, f).await?.filter(|now| now != old) else {
+        return Ok(None);
+    };
+    let (e, eid, col) = entity(id, f);
+    let who: Option<String> = sqlx::query_scalar(
+        "select coalesce(approved_by_name, changed_by_name) from field_change
+         where employee_id::text = $1 and entity = $2 and entity_id::text = $3 and field = $4
+         order by id desc limit 1",
+    )
+    .bind(id)
+    .bind(e)
+    .bind(eid)
+    .bind(col)
+    .fetch_optional(c)
+    .await?
+    .flatten();
+    // an import, or a change before Field history began, leaves no name
+    Ok(Some((who.unwrap_or_else(|| "Someone".to_owned()), now)))
 }
 
 /// Sets `field` of Employee `id` to `value` and bumps their version, writing its history row.
@@ -244,27 +325,30 @@ async fn write(
     value: &str,
     // Some(v) when the record must still hold v: an undo of what was approved
     expect: Option<&str>,
+    // an approval: (the value the Proposed change was made against, whether HR approves anyway)
+    against: Option<(&str, bool)>,
 ) -> sqlx::Result<Result<(), &'static str>> {
     let undo = expect.is_some();
     let Some(f) = parse(field) else {
         return Ok(Err(NOT_HERE));
     };
-    let was: Option<String> = match f {
+    let Some(was) = current(c, id, f).await? else {
+        return Ok(Err(REMOVED));
+    };
+    if expect.is_some_and(|e| e != was) {
+        return Ok(Err(CHANGED));
+    }
+    let overwrote = against.is_some_and(|(old, _)| old != was);
+    if overwrote && against.is_some_and(|(_, anyway)| !anyway) {
+        return Ok(Err(STALE));
+    }
+    match f {
         Field::Personal(col) => {
             let ty = match col {
                 "date_of_birth" => "date",
                 "personal_email" => "citext",
                 _ => "text",
             };
-            let was: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "select coalesce({col}::text, '') from employee where id::text = $1"
-            )))
-            .bind(id)
-            .fetch_one(&mut *c)
-            .await?;
-            if expect.is_some_and(|e| e != was) {
-                return Ok(Err(CHANGED));
-            }
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "update employee set {col} = nullif($2, '')::{ty} where id::text = $1"
             )))
@@ -272,59 +356,47 @@ async fn write(
             .bind(value)
             .execute(&mut *c)
             .await?;
-            Some(was)
         }
         Field::Contact(cid, col) => {
-            let was: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "select coalesce({col}::text, '') from emergency_contact
-                 where employee_id::text = $1 and id::text = $2"
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "update emergency_contact set {col} = nullif($3, '') where employee_id::text = $1 and id::text = $2"
             )))
             .bind(id)
             .bind(cid)
-            .fetch_optional(&mut *c)
+            .bind(value)
+            .execute(&mut *c)
             .await?;
-            if expect.is_some_and(|e| was.as_deref().is_some_and(|w| w != e)) {
-                return Ok(Err(CHANGED));
-            }
-            if was.is_some() {
-                sqlx::query(sqlx::AssertSqlSafe(format!(
-                    "update emergency_contact set {col} = nullif($3, '') where employee_id::text = $1 and id::text = $2"
-                )))
-                .bind(id)
-                .bind(cid)
-                .bind(value)
-                .execute(&mut *c)
-                .await?;
-            }
-            was
         }
-    };
-    let Some(was) = was else {
-        return Ok(Err("That contact was removed. Nothing was changed."));
-    };
+    }
     sqlx::query("update employee set version = version + 1 where id::text = $1")
         .bind(id)
         .execute(&mut *c)
         .await?;
-    let e = match f {
-        Field::Personal(col) => ("employee", id, col),
-        Field::Contact(cid, col) => ("emergency_contact", cid, col),
-    };
-    history(c, user, request, e, (&was, value), undo)
-        .await
-        .map(Ok)
+    history(
+        c,
+        user,
+        request,
+        entity(id, f),
+        (&was, value),
+        undo,
+        overwrote,
+    )
+    .await
+    .map(Ok)
 }
 
 /// HR's decision on one proposed change: `verdict` is "approve", "decline" (with a `note` the
 /// Employee sees) or "undo" (puts a decision back to pending, and the old value back on the
-/// record). `Ok((what happened, whether it can be undone))`, or `Err` with the refusal, in
-/// which case nothing was written. None for anyone who may not decide changes.
+/// record). A stale change is approved only `anyway`. `Ok((what happened, whether it can be
+/// undone))`, or `Err` with the refusal, in which case nothing was written. None for anyone
+/// who may not decide changes.
 pub async fn decide(
     c: &mut PgConnection,
     user: &str,
     item: &str,
     verdict: &str,
     note: &str,
+    anyway: bool,
 ) -> sqlx::Result<Option<Result<(String, bool), String>>> {
     if !allowed(c, user).await? {
         return Ok(None);
@@ -347,7 +419,8 @@ pub async fn decide(
     let name = format!("{first}'s {}", named(&field).to_lowercase());
     let r = match (verdict, status.as_str()) {
         ("approve", "pending") => {
-            if let Err(m) = write(c, user, &request, (&id, &field), &new, None).await? {
+            let against = Some((old.as_str(), anyway));
+            if let Err(m) = write(c, user, &request, (&id, &field), &new, None, against).await? {
                 return Ok(Some(Err(m.to_owned())));
             }
             set(c, user, item, "approved", None).await?;
@@ -379,8 +452,30 @@ pub async fn decide(
                     "A newer change to this is waiting, so this can't be undone.".to_owned(),
                 )));
             }
+            // back to what the approval replaced: a newer value than `old` when it was approved anyway
+            let back = match parse(&field) {
+                Some(f) if status == "approved" => {
+                    let (e, eid, col) = entity(&id, f);
+                    sqlx::query_scalar::<_, Option<String>>(
+                        "select old_value from field_change where change_request_id::text = $1
+                           and entity = $2 and entity_id::text = $3 and field = $4
+                           and approved_by is not null
+                         order by id desc limit 1",
+                    )
+                    .bind(&request)
+                    .bind(e)
+                    .bind(eid)
+                    .bind(col)
+                    .fetch_optional(&mut *c)
+                    .await?
+                    .map(Option::unwrap_or_default)
+                }
+                _ => None,
+            }
+            .unwrap_or_else(|| old.clone());
             if status == "approved"
-                && let Err(m) = write(c, user, &request, (&id, &field), &old, Some(&new)).await?
+                && let Err(m) =
+                    write(c, user, &request, (&id, &field), &back, Some(&new), None).await?
             {
                 return Ok(Some(Err(m.to_owned())));
             }
@@ -441,6 +536,13 @@ pub async fn review(
     .bind(request)
     .fetch_all(&mut *c)
     .await?;
+    let mut conflicts = Vec::with_capacity(items.len());
+    for (_, field, was, _, status, _) in &items {
+        conflicts.push(match status.as_str() {
+            "pending" => stale(c, &employee, field, was.as_deref().unwrap_or_default()).await?,
+            _ => None,
+        });
+    }
     let missing = crate::employees::missing(c, &employee)
         .await?
         .unwrap_or_default();
@@ -459,7 +561,14 @@ pub async fn review(
         decided_by: decided_by.filter(|_| !mine),
         items: items
             .into_iter()
-            .map(|(id, field, was, new, status, note)| Proposed {
+            .zip(conflicts)
+            .map(|((id, field, was, new, status, note), conflict)| Proposed {
+                conflict: conflict.map(|(who, now)| {
+                    (
+                        who,
+                        shown(&field, Some(now)).unwrap_or_else(|| "not set".into()),
+                    )
+                }),
                 id,
                 contact: field.starts_with("contact:"),
                 label: crate::phone::label(&field).to_owned(),
@@ -474,20 +583,30 @@ pub async fn review(
 }
 
 /// S12 (#109): HR's decision on a whole Change request. Every pending Proposed change is
-/// approved, except those in `declined` (item, note the Employee sees), in one transaction:
-/// `Err` is the refusal, with nothing written. None for anyone who may not decide changes.
+/// approved, except those in `declined` (item, note the Employee sees), in one transaction; a
+/// stale one only when it is in `anyway`. `Err` is the refusal, with nothing written. None for
+/// anyone who may not decide changes.
 pub async fn decide_request(
     c: &mut PgConnection,
     user: &str,
     request: &str,
     declined: &[(String, String)],
+    anyway: &[String],
 ) -> sqlx::Result<Option<Result<Decided, String>>> {
     if !allowed(c, user).await? {
         return Ok(None);
     }
-    // (item, field, new value, employee, first name)
-    let items: Vec<(String, String, Option<String>, String, String)> = sqlx::query_as(
-        "select i.id::text, i.field, i.new_value, r.employee_id::text, e.first_name
+    // (item, field, new value, employee, first name, old value)
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+    );
+    let items: Vec<Row> = sqlx::query_as(
+        "select i.id::text, i.field, i.new_value, r.employee_id::text, e.first_name, i.old_value
          from change_request_item i join change_request r on r.id = i.request_id
          join employee e on e.id = r.employee_id
          where r.id::text = $1 and r.status = 'pending' and i.status = 'pending'
@@ -498,7 +617,7 @@ pub async fn decide_request(
     .bind(request)
     .fetch_all(&mut *c)
     .await?;
-    let Some((_, _, _, id, first)) = items.first().cloned() else {
+    let Some((_, _, _, id, first, _)) = items.first().cloned() else {
         return Ok(Some(Err(ALREADY.to_owned())));
     };
     if declined
@@ -514,12 +633,15 @@ pub async fn decide_request(
     }
     // a savepoint, so a refusal part-way undoes the changes already written
     let mut tx = sqlx::Connection::begin(&mut *c).await?;
-    for (item, field, new, ..) in &items {
+    for (item, field, new, _, _, old) in &items {
         match declined.iter().find(|(d, _)| d == item) {
             Some((_, note)) => set(&mut tx, user, item, "declined", Some(note.trim())).await?,
             None => {
                 let value = new.as_deref().unwrap_or_default();
-                if let Err(m) = write(&mut tx, user, request, (&id, field), value, None).await? {
+                let against = Some((old.as_deref().unwrap_or_default(), anyway.contains(item)));
+                if let Err(m) =
+                    write(&mut tx, user, request, (&id, field), value, None, against).await?
+                {
                     return Ok(Some(Err(m.to_owned())));
                 }
                 set(&mut tx, user, item, "approved", None).await?;

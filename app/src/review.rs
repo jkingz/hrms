@@ -32,6 +32,8 @@ pub struct Review {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Proposed {
     pub id: String,
+    /// When the record changed after the Employee sent this: who changed it, and its value now.
+    pub conflict: Option<(String, String)>,
     pub contact: bool,
     pub label: String,
     pub was: Option<String>,
@@ -54,13 +56,15 @@ pub async fn change_request(request: String) -> Result<Option<Review>, ServerFnE
 }
 
 /// HR's decision on request `request`: `verdicts[i<item>]` is "keep" or "decline", and a declined
-/// one needs `notes[i<item>]`. Every change is decided at once, or none is.
+/// one needs `notes[i<item>]`. A kept change the record changed under since it was sent is
+/// approved only with `anyway[i<item>]`. Every change is decided at once, or none is.
 // the `i`: serde_qs reads a key starting with a digit as a number, which most uuids do
 #[server]
 pub async fn decide_request(
     request: String,
     #[server(default)] verdicts: BTreeMap<String, String>,
     #[server(default)] notes: BTreeMap<String, String>,
+    #[server(default)] anyway: BTreeMap<String, String>,
 ) -> Result<(), ServerFnError> {
     let failed =
         |why: &str| ServerFnError::new(format!("Couldn't approve: {why} Nothing was changed."));
@@ -72,8 +76,12 @@ pub async fn decide_request(
             (key.strip_prefix('i').unwrap_or(&key).to_owned(), note)
         })
         .collect();
+    let anyway: Vec<String> = anyway
+        .into_keys()
+        .map(|key| key.strip_prefix('i').unwrap_or(&key).to_owned())
+        .collect();
     let r = crate::auth::in_session(async |c, user| {
-        crate::decide::decide_request(c, &user, &request, &declined).await
+        crate::decide::decide_request(c, &user, &request, &declined, &anyway).await
     })
     .await
     .map_err(|e| {
@@ -184,6 +192,13 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
                             {format!("Note for {first}, who will see it")}
                             <textarea class="w-full rounded-sm border border-line-input px-2.5 py-2 text-md text-ink" name=format!("notes[i{id}]") rows="2"></textarea>
                         </label>
+                        {i.conflict.clone().map(|(who, now)| view! {
+                            <input type="hidden" name=format!("anyway[i{}]", i.id) value="on"/>
+                            <p class="grid gap-0.5 rounded-md border border-danger-line bg-danger-tint px-3.5 py-2.5 text-sm text-danger sm:col-span-3">
+                                <b class="font-semibold text-ink">{format!("{who} changed this after {first} sent it.")}</b>
+                                <span>{format!("On the record now: {now}. Keep replaces it, and both stay in the history.")}</span>
+                            </p>
+                        })}
                     </li>
                 }
             })

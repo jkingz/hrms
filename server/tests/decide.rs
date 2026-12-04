@@ -1,5 +1,5 @@
 // S7 approvals (#108): a decision writes the record and its history together, and can be undone.
-use app::decide::{decide, decide_request, pending};
+use app::decide::{decide, decide_request, pending, review};
 use app::tray::{mine, propose, send};
 use sqlx::PgPool;
 
@@ -110,7 +110,7 @@ async fn a_request_is_refused_whole_when_one_change_cant_be_written(pool: PgPool
             .await
             .unwrap();
     let mut tx = pool.begin().await.unwrap(); // as a request's transaction
-    let r = decide_request(&mut tx, &hana, &request, &[])
+    let r = decide_request(&mut tx, &hana, &request, &[], &[])
         .await
         .unwrap()
         .unwrap();
@@ -128,27 +128,27 @@ async fn a_request_decided_already_or_declined_without_a_note_changes_nothing(po
     let mut c = pool.acquire().await.unwrap();
     // only HR decides
     assert!(
-        decide_request(&mut c, &ruth, &request, &[])
+        decide_request(&mut c, &ruth, &request, &[], &[])
             .await
             .unwrap()
             .is_none()
     );
     let blank = [(items["phone"].clone(), " ".to_owned())];
     assert!(
-        decide_request(&mut c, &hana, &request, &blank)
+        decide_request(&mut c, &hana, &request, &blank, &[])
             .await
             .unwrap()
             .unwrap()
             .is_err()
     );
     assert_eq!(record(&pool).await.0, "111");
-    decide_request(&mut c, &hana, &request, &[])
+    decide_request(&mut c, &hana, &request, &[], &[])
         .await
         .unwrap()
         .unwrap()
         .unwrap();
     // a second HR admin deciding the same request, from a page loaded before the first
-    let again = decide_request(&mut c, &hana, &request, &[])
+    let again = decide_request(&mut c, &hana, &request, &[], &[])
         .await
         .unwrap()
         .unwrap();
@@ -163,7 +163,7 @@ async fn a_request_writes_what_hr_keeps_and_declines_the_rest_with_its_note(pool
         items["personal_email"].clone(),
         "That's a work address".to_owned(),
     )];
-    let done = decide_request(&mut c, &hana, &request, &declined)
+    let done = decide_request(&mut c, &hana, &request, &declined, &[])
         .await
         .unwrap()
         .unwrap()
@@ -213,7 +213,7 @@ async fn phone(pool: &PgPool) -> String {
 async fn approving_writes_the_value_and_who_sent_and_approved_it(pool: PgPool) {
     let (hana, ruth, id, item) = sent(&pool).await;
     let mut c = pool.acquire().await.unwrap();
-    let r = decide(&mut c, &hana, &item, "approve", "")
+    let r = decide(&mut c, &hana, &item, "approve", "", false)
         .await
         .unwrap()
         .unwrap();
@@ -241,14 +241,14 @@ async fn approving_writes_the_value_and_who_sent_and_approved_it(pool: PgPool) {
         ("phone", "approved")
     );
     // a second decision on the same item is refused
-    let again = decide(&mut c, &hana, &item, "approve", "")
+    let again = decide(&mut c, &hana, &item, "approve", "", false)
         .await
         .unwrap()
         .unwrap();
     assert!(again.is_err());
     // an Employee can't decide, and sees nothing of the queue
     assert!(
-        decide(&mut c, &ruth, &item, "approve", "")
+        decide(&mut c, &ruth, &item, "approve", "", false)
             .await
             .unwrap()
             .is_none()
@@ -260,17 +260,24 @@ async fn approving_writes_the_value_and_who_sent_and_approved_it(pool: PgPool) {
 async fn declining_needs_a_note_and_leaves_the_record_alone(pool: PgPool) {
     let (hana, _, id, item) = sent(&pool).await;
     let mut c = pool.acquire().await.unwrap();
-    let r = decide(&mut c, &hana, &item, "decline", "  ")
+    let r = decide(&mut c, &hana, &item, "decline", "  ", false)
         .await
         .unwrap()
         .unwrap();
     assert!(r.is_err());
     assert_eq!(pending(&mut c, &hana).await.unwrap().unwrap().len(), 1);
-    decide(&mut c, &hana, &item, "decline", "Not a number we can call")
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    decide(
+        &mut c,
+        &hana,
+        &item,
+        "decline",
+        "Not a number we can call",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
     assert_eq!(phone(&pool).await, "111");
     let t = mine(&mut c, &id).await.unwrap();
     assert_eq!(t.decided[0].2.as_deref(), Some("Not a number we can call"));
@@ -280,12 +287,12 @@ async fn declining_needs_a_note_and_leaves_the_record_alone(pool: PgPool) {
 async fn undo_puts_the_decision_and_the_old_value_back(pool: PgPool) {
     let (hana, _, id, item) = sent(&pool).await;
     let mut c = pool.acquire().await.unwrap();
-    decide(&mut c, &hana, &item, "approve", "")
+    decide(&mut c, &hana, &item, "approve", "", false)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    let r = decide(&mut c, &hana, &item, "undo", "")
+    let r = decide(&mut c, &hana, &item, "undo", "", false)
         .await
         .unwrap()
         .unwrap();
@@ -303,17 +310,17 @@ async fn undo_puts_the_decision_and_the_old_value_back(pool: PgPool) {
     .unwrap();
     assert_eq!(n, 1);
     // a declined change goes back too; the record changed since an approval blocks its undo
-    decide(&mut c, &hana, &item, "decline", "no")
+    decide(&mut c, &hana, &item, "decline", "no", false)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    decide(&mut c, &hana, &item, "undo", "")
+    decide(&mut c, &hana, &item, "undo", "", false)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    decide(&mut c, &hana, &item, "approve", "")
+    decide(&mut c, &hana, &item, "approve", "", false)
         .await
         .unwrap()
         .unwrap()
@@ -322,7 +329,7 @@ async fn undo_puts_the_decision_and_the_old_value_back(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let r = decide(&mut c, &hana, &item, "undo", "")
+    let r = decide(&mut c, &hana, &item, "undo", "", false)
         .await
         .unwrap()
         .unwrap();
@@ -343,7 +350,7 @@ async fn a_refused_approval_changes_nothing(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let r = decide(&mut c, &hana, &item, "approve", "")
+    let r = decide(&mut c, &hana, &item, "approve", "", false)
         .await
         .unwrap()
         .unwrap();
@@ -358,4 +365,120 @@ async fn a_refused_approval_changes_nothing(pool: PgPool) {
     .unwrap();
     assert_eq!((status.as_str(), n), ("pending", 0));
     let _ = (ruth, id);
+}
+
+/// HR (Hana) changes Ruth's phone on the record after Ruth sent hers.
+async fn hr_changes_the_phone(pool: &PgPool) {
+    sqlx::query(
+        "with e as (update employee set phone = '333' where first_name = 'Ruth' returning id, company_id)
+         insert into field_change (company_id, employee_id, entity, entity_id, field, old_value, new_value,
+                                   source, changed_by_name)
+         select company_id, id, 'employee', id, 'phone', '111', '333', 'manual', 'Hana X' from e",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Each phone row of Ruth's Field history: (old, new, overwrote_newer).
+async fn phone_history(pool: &PgPool) -> Vec<(Option<String>, Option<String>, bool)> {
+    sqlx::query_as(
+        "select old_value, new_value, overwrote_newer from field_change
+         where entity = 'employee' and field = 'phone' order by id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_stale_change_shows_the_conflict_and_is_approved_only_anyway(pool: PgPool) {
+    let (hana, _, _, item) = sent(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    // not stale: no callout
+    assert_eq!(
+        pending(&mut c, &hana).await.unwrap().unwrap()[0].conflict,
+        None
+    );
+    hr_changes_the_phone(&pool).await;
+    let shown = pending(&mut c, &hana).await.unwrap().unwrap();
+    assert_eq!(
+        shown[0].conflict,
+        Some(("Hana X".to_owned(), "333".to_owned()))
+    );
+    // a plain approval is refused and changes nothing
+    let r = decide(&mut c, &hana, &item, "approve", "", false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(r.unwrap_err().starts_with("This changed on the record"));
+    assert_eq!(phone(&pool).await, "333");
+    // approving anyway writes it and marks the overwrite in history
+    decide(&mut c, &hana, &item, "approve", "", true)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(phone(&pool).await, "222");
+    let s = |v: &str| Some(v.to_owned());
+    assert_eq!(
+        phone_history(&pool).await,
+        [(s("111"), s("333"), false), (s("333"), s("222"), true)]
+    );
+    // undo puts back the newer value it replaced, not the one Ruth's change was made against
+    decide(&mut c, &hana, &item, "undo", "", false)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(phone(&pool).await, "333");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn declining_a_stale_change_is_unaffected(pool: PgPool) {
+    let (hana, _, _, item) = sent(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    hr_changes_the_phone(&pool).await;
+    decide(
+        &mut c,
+        &hana,
+        &item,
+        "decline",
+        "We have a newer one",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
+    assert_eq!(phone(&pool).await, "333");
+    assert_eq!(phone_history(&pool).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_request_with_a_stale_change_is_refused_whole_unless_kept_anyway(pool: PgPool) {
+    let (hana, _, _, request, items) = sent_three(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    hr_changes_the_phone(&pool).await;
+    // S12 shows the callout on the phone only
+    let r = review(&mut c, &hana, &request)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let conflicts: Vec<_> = r.items.iter().filter_map(|i| i.conflict.clone()).collect();
+    assert_eq!(conflicts, [("Hana X".to_owned(), "333".to_owned())]);
+    let refused = decide_request(&mut c, &hana, &request, &[], &[])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(refused.is_err());
+    assert_eq!(record(&pool).await, ("333".to_owned(), None, None));
+    decide_request(&mut c, &hana, &request, &[], &[items["phone"].clone()])
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(record(&pool).await.0, "222");
+    assert!(phone_history(&pool).await.last().unwrap().2);
 }
