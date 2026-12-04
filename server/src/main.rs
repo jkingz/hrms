@@ -71,6 +71,22 @@ async fn main() {
             .layer(DefaultBodyLimit::max(app::documents::MAX + 64 * 1024)),
         )
         .route(
+            "/api/my-documents",
+            post({
+                let d = docs.clone();
+                move |headers, form| documents::propose(d.clone(), headers, form)
+            })
+            // room for the largest file and the form around it; `documents::read` holds the line
+            .layer(DefaultBodyLimit::max(app::documents::MAX + 64 * 1024)),
+        )
+        .route(
+            "/changes/{item}/file",
+            get({
+                let d = docs.clone();
+                move |item, headers| documents::proposed_file(d.clone(), item, headers)
+            }),
+        )
+        .route(
             "/api/import",
             post({
                 let pool = pool.clone();

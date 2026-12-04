@@ -32,6 +32,9 @@ pub struct Approval {
     pub count: usize,
     /// A Bank and ID change (#111): `was` and `new` are masked, and `new` has its own Reveal.
     pub sensitive: bool,
+    /// An upload (#112): (Proposed change, whether it's an image to preview, whether its kind
+    /// is sensitive). It opens S12, like a request of several.
+    pub file: Option<(String, bool, bool)>,
     pub employee: String,
     pub who: String,
     pub first: String,
@@ -280,6 +283,15 @@ pub fn Inbox(
         .iter()
         .filter(|_| show_changes)
         .map(|a| {
+            if let Some(kind) = a.file.is_some().then(|| a.label.to_lowercase()) {
+                return view! {
+                    <li><a class=item_class href=format!("/inbox/requests/{}", a.id)>
+                        <b class="font-medium">{format!("{} sent a {kind}", a.who)}</b>
+                        <span class="text-sm text-ink-2">{format!("Check it against the file · sent {}", a.sent)}</span>
+                    </a></li>
+                }
+                .into_any();
+            }
             if a.count > 1 {
                 return view! {
                     <li><a class=item_class href=format!("/inbox/requests/{}", a.id)>

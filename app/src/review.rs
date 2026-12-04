@@ -36,6 +36,9 @@ pub struct Proposed {
     pub conflict: Option<(String, String)>,
     /// A Bank and ID change (#111): `was` and `new` are masked, and `new` has its own Reveal.
     pub sensitive: bool,
+    /// An upload waiting for HR (#112): (Proposed change, whether it's an image to preview,
+    /// whether its kind is sensitive).
+    pub file: Option<(String, bool, bool)>,
     pub contact: bool,
     pub label: String,
     pub was: Option<String>,
@@ -135,6 +138,26 @@ pub fn ReviewPage() -> impl IntoView {
     }
 }
 
+/// An upload's file below what the Employee typed (#112): an image shows here, a PDF or HEIC
+/// opens in a new tab. A sensitive kind's file is a logged reveal (TRD §4), so it only opens
+/// when asked for.
+// shortcut: PDFs open in a tab, not inline: file responses refuse framing (STRICT_CSP); allow 'self' framing for them to show PDFs here
+#[component]
+fn FilePreview(item: String, image: bool, sensitive: bool) -> impl IntoView {
+    let href = format!("/changes/{item}/file");
+    view! {
+        <div class="grid justify-items-start gap-2 sm:col-span-3">
+            {(image && !sensitive).then(|| view! {
+                <img src=href.clone() alt="The uploaded file" class="max-h-96 max-w-full rounded-md border border-line"/>
+            })}
+            // a file, not a page: `rel=external` keeps the router out of it
+            <a href=href target="_blank" rel="external noopener" class="link text-sm">
+                {if sensitive { "Open the file. Your name is logged" } else { "Open the file" }}
+            </a>
+        </div>
+    }
+}
+
 /// The request's header: who sent it, their job title, when, and their profile.
 #[component]
 fn Head(r: Review, heading: String) -> impl IntoView {
@@ -157,6 +180,8 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
     // the items marked Decline, for the button's label
     let declined = RwSignal::new(BTreeSet::<String>::new());
     let label = move || match declined.read().len() {
+        0 if n == 1 => "Approve".to_owned(),
+        _ if n == 1 => "Decline".to_owned(),
         0 => format!("Approve all {n}"),
         d => format!("Approve {}, decline {d}", n - d),
     };
@@ -198,6 +223,7 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
                             {format!("Note for {first}, who will see it")}
                             <textarea class="w-full rounded-sm border border-line-input px-2.5 py-2 text-md text-ink" name=format!("notes[i{id}]") rows="2"></textarea>
                         </label>
+                        {i.file.clone().map(|(item, image, sensitive)| view! { <FilePreview item image sensitive/> })}
                         {i.conflict.clone().map(|(who, now)| view! {
                             <input type="hidden" name=format!("anyway[i{}]", i.id) value="on"/>
                             <p class="grid gap-0.5 rounded-md border border-danger-line bg-danger-tint px-3.5 py-2.5 text-sm text-danger sm:col-span-3">
@@ -213,7 +239,11 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
     };
     let personal = r.items.iter().any(|i| !i.contact).then(|| section(false));
     let contact = r.items.iter().any(|i| i.contact).then(|| section(true));
-    let heading = format!("{} sent {n} changes", r.who);
+    let heading = match &r.items[..] {
+        [i] if i.file.is_some() => format!("{} sent a {}", r.who, i.label.to_lowercase()),
+        [_] => format!("{} sent 1 change", r.who),
+        _ => format!("{} sent {n} changes", r.who),
+    };
     // what the Employee still has to add (HR sets the rest)
     let missing: Vec<String> = r
         .missing
@@ -226,7 +256,10 @@ fn Sheet(r: Review, decide: ServerAction<DecideRequest>) -> impl IntoView {
         <Head r=r.clone() heading/>
         <ActionForm action=decide attr:novalidate=true attr:class="grid max-w-190 rounded-lg border border-line bg-surface">
             <input type="hidden" name="request" value=r.request.clone()/>
-            {personal.map(|s| view! { <h2 class=section_h>"Personal details"</h2>{s} })}
+            {personal.map(|s| {
+                let docs = r.items.iter().filter(|i| !i.contact).all(|i| i.file.is_some());
+                view! { <h2 class=section_h>{if docs { "Documents" } else { "Personal details" }}</h2>{s} }
+            })}
             {contact.map(|s| view! { <h2 class=section_h>"Emergency contact"</h2>{s} })}
             {(!missing.is_empty()).then(|| view! {
                 <p class="mx-5 my-3 rounded-md border border-pending-line bg-pending-tint px-3.5 py-2.5 text-sm text-pending">

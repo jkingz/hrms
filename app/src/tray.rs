@@ -20,6 +20,8 @@ pub(crate) enum Field<'a> {
     Personal(&'static str),
     Sensitive(&'static str),
     Contact(&'a str, &'static str),
+    /// An Employee's upload (#112): the Document's id once approved
+    Document(&'a str),
 }
 
 pub(crate) fn parse(field: &str) -> Option<Field<'_>> {
@@ -28,6 +30,9 @@ pub(crate) fn parse(field: &str) -> Option<Field<'_>> {
     }
     if let Some((f, _)) = crate::phone::BANK.iter().find(|(f, _)| *f == field) {
         return Some(Field::Sensitive(f));
+    }
+    if let Some(doc) = field.strip_prefix("document:") {
+        return Some(Field::Document(doc));
     }
     let (id, part) = field.strip_prefix("contact:")?.split_once('.')?;
     let part = PART.iter().find(|p| **p == part)?;
@@ -73,7 +78,7 @@ pub(crate) fn hide(field: &str, v: Option<String>) -> Option<String> {
 
 /// One `field_change` row for the tray, in the caller's transaction. Bank and ID values never
 /// go in (TRD §4): the row records only that the field changed.
-async fn audit(
+pub(crate) async fn audit(
     c: &mut PgConnection,
     user: &str,
     id: &str,
@@ -116,7 +121,8 @@ pub async fn propose(
     typed: &str,
 ) -> sqlx::Result<Result<(), String>> {
     let v = typed.trim();
-    let Some(f) = parse(field) else {
+    // an upload goes through E4's own route (#112)
+    let Some(f) = parse(field).filter(|f| !matches!(f, Field::Document(_))) else {
         return Ok(Err("That detail can't be changed here.".to_owned()));
     };
     if let Some(m) = problem(&f, v) {
@@ -153,6 +159,7 @@ pub async fn propose(
             .fetch_optional(&mut *c)
             .await?
         }
+        Field::Document(_) => None, // refused above
     };
     let Some(was) = was else {
         return Ok(Err(GONE.to_owned()));
@@ -280,7 +287,11 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
     .fetch_all(&mut *c)
     .await?;
     let pending: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
-        "select i.field, i.old_value, i.new_value, (r.submitted_at at time zone co.time_zone)::date::text
+        "select i.field, i.old_value,
+                case when i.field like 'document:%'
+                     then (i.new_value::jsonb->>'kind') || ' · ' || (i.new_value::jsonb->>'filename')
+                     else i.new_value end,
+                (r.submitted_at at time zone co.time_zone)::date::text
          from change_request_item i
          join change_request r on r.id = i.request_id
          join company co on co.id = r.company_id
@@ -311,7 +322,7 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
                  where u.role = 'hr_admin' and u.disabled_at is null order by u.created_at limit 1)
          from company co",
     )
-    .fetch_one(c)
+    .fetch_one(&mut *c)
     .await?;
     // Bank and ID stay masked for the Employee too, once typed (#111)
     let draft = draft
@@ -328,7 +339,9 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
             (f, was, new, on)
         })
         .collect();
+    let returned = crate::documents::returned(&mut *c, id).await?;
     Ok(Changes {
+        returned,
         draft,
         pending,
         decided,

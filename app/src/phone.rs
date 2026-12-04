@@ -23,6 +23,8 @@ pub struct Changes {
     pub decided: Vec<(String, String, Option<String>, String)>,
     pub date_format: String,
     pub hr: Option<String>,
+    /// Uploads HR returned (#112), for the "returned" task: (kind id, kind, HR's note)
+    pub returned: Vec<(String, String, String)>,
 }
 
 /// The Bank and ID fields an Employee may propose (#111), as (`employee_sensitive` column,
@@ -38,6 +40,9 @@ pub(crate) const BANK: [(&str, &str); 3] = [
 pub(crate) fn label(field: &str) -> &'static str {
     if let Some((_, l)) = BANK.iter().find(|(f, _)| *f == field) {
         return l;
+    }
+    if field.starts_with("document:") {
+        return "Document";
     }
     match field.rsplit('.').next().unwrap_or(field) {
         "phone" if field.starts_with("contact:") => "Emergency phone",
@@ -232,6 +237,66 @@ pub async fn send_changes() -> Result<(), ServerFnError> {
     }
 }
 
+/// E4's data (#112): the Employee's Documents, their uploads waiting for HR as (kind · filename,
+/// sent on), and the Document kinds they can send.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct OwnDocuments {
+    pub docs: Vec<crate::Doc>,
+    pub waiting: Vec<(String, String)>,
+    pub kinds: Vec<(String, String)>,
+}
+
+/// E4 for the signed-in User's own record (`ViewDocuments`, `ProposeDocument`).
+#[server]
+pub async fn my_documents() -> Result<OwnDocuments, ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| {
+        let Some(kinds) = crate::documents::own_kinds(c, &user).await? else {
+            return Ok(None);
+        };
+        let me = crate::authorize::actor(c, &user).await?;
+        let id = me.employee_id.to_string();
+        let Some(docs) = crate::documents::list(c, &user, &id).await? else {
+            return Ok(None);
+        };
+        let changes = crate::tray::mine(c, &id).await?;
+        let fmt = changes.date_format.clone();
+        let waiting = changes
+            .pending
+            .into_iter()
+            .filter(|(f, ..)| f.starts_with("document:"))
+            .map(|(_, _, new, on)| (new.unwrap_or_default(), crate::format::date(&on, &fmt)))
+            .collect();
+        Ok(Some(OwnDocuments {
+            docs,
+            waiting,
+            kinds,
+        }))
+    })
+    .await
+    .map_err(|e| crate::internal("my documents", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Sign in to see your documents."))
+}
+
+/// E1 and E3's task for each upload HR returned (#112): HR's note, and "Upload again".
+fn returned(changes: &Changes) -> impl IntoView + use<> {
+    changes
+        .returned
+        .iter()
+        .map(|(kind_id, kind, note)| {
+            view! {
+                <section class="psec">
+                    <div class="ret" role="alert">
+                        <b>{format!("Your {} was returned", kind.to_lowercase())}</b>
+                        <p>{note.clone()}</p>
+                        <a class="pbtn pri" href=format!("/me/documents?kind={kind_id}")>"Upload again"</a>
+                    </div>
+                </section>
+            }
+        })
+        .collect_view()
+}
+
 /// The value of an E3 row, or "Missing" when there is none.
 fn value_view(v: Option<String>) -> AnyView {
     match v {
@@ -391,6 +456,7 @@ pub fn Profile() -> impl IntoView {
                             let s = if n == 1 { "" } else { "s" };
                             view! { <section class="psec"><p class="okbar" role="status">{format!("{n} change{s} sent to {to}. They stay marked \u{201c}With HR\u{201d} until approved.")}</p></section> }
                         });
+                        let ret = returned(&changes);
                         let n = changes.draft.len();
                         let tray = (n > 0).then(|| {
                             // shortcut: drafts list in field order, not the order they were made; add a created_at order if it matters
@@ -416,6 +482,7 @@ pub fn Profile() -> impl IntoView {
                                     </div>
                                 </div>
                                 {banner}
+                                {ret}
                                 <section class="psec">
                                     <Alert message=Signal::derive(move || failure(send.value().get()))/>
                                 </section>
@@ -426,7 +493,10 @@ pub fn Profile() -> impl IntoView {
                                     <div class="pcard">{bank}</div>
                                     <p class="mt-2 text-xs text-ink-3">"Only you and HR can see this."</p>
                                 </section>
-                                <section class="psec"><h2>"Documents"</h2><div class="pcard">{docs}</div></section>
+                                <section class="psec">
+                                    <h2>"Documents"</h2><div class="pcard">{docs}</div>
+                                    <a class="pbtn mt-3" href="/me/documents">"Upload a document"</a>
+                                </section>
                                 <section class="psec"><h2>"Set by HR"</h2><div class="pcard">{rows(&hr)}</div></section>
                                 <section class="psec pb-6"><a class="pbtn" href="/me/account">"Account and your data"</a></section>
                                 {tray}
@@ -514,6 +584,103 @@ pub fn EditField() -> impl IntoView {
     }
 }
 
+/// E4 Documents (#112, not designed: built from E3's patterns): the Employee's Documents and
+/// uploads waiting for HR, and an upload form posted to `/api/my-documents`, a plain multipart
+/// form that comes back with `?problem=` when it refuses or `?sent=1`. Complete without
+/// JavaScript.
+#[component]
+pub fn Documents() -> impl IntoView {
+    let mine = Resource::new(|| (), |_| my_documents());
+    let query = use_query_map();
+    view! {
+        <Title text="Documents — HRMS"/>
+        <Suspense fallback=skeleton>
+            {move || Suspend::new(async move {
+                match mine.await {
+                    Ok(m) => {
+                        let q = query.read_untracked();
+                        let problem = q.get("problem").map(|p| match p.as_str() {
+                            "type" => "That file can't be sent. Choose a PDF or a photo (JPEG, PNG, WebP or HEIC).",
+                            "size" => "That file is over 10 MB. Choose a smaller one, or take a photo of the page instead.",
+                            "kind" => "Choose what kind of document it is.",
+                            "date" => "Enter a real expiry date, or leave it blank.",
+                            _ => "Choose a file to send.",
+                        }.to_owned());
+                        let sent = q.get("sent").is_some().then(|| view! {
+                            <section class="psec"><p class="okbar" role="status">"Sent to HR. It joins your record once they approve it."</p></section>
+                        });
+                        let pick = q.get("kind");
+                        let sending = crate::sending();
+                        let docs = if m.docs.is_empty() && m.waiting.is_empty() {
+                            view! { <p class="p-4 text-sm text-ink-2">"No documents yet. Send your first one below."</p> }.into_any()
+                        } else {
+                            view! {
+                                {m.waiting.into_iter().map(|(what, on)| view! {
+                                    <div class="prow">
+                                        <span><small>"Sent "{on}</small><b class="break-words">{what}</b></span>
+                                        <span class="end"><span class="chip pending">"With HR"</span></span>
+                                    </div>
+                                }).collect_view()}
+                                {m.docs.into_iter().map(|d| {
+                                    let v = d.expires.map_or(d.filename, |e| format!("Expires {e}"));
+                                    view! { <Row label=d.kind value=Some(v)/> }
+                                }).collect_view()}
+                            }.into_any()
+                        };
+                        const BOX: &str = "min-h-12 w-full rounded-md border border-line-input bg-surface px-3 text-base focus:border-action focus:outline-2 focus:outline-action";
+                        let form = if m.kinds.is_empty() {
+                            view! { <p class="text-sm text-ink-2">"HR hasn't set up document kinds yet, so there's nothing to send."</p> }.into_any()
+                        } else {
+                            view! {
+                                <form method="post" action="/api/my-documents" enctype="multipart/form-data" novalidate
+                                    class="grid gap-4" aria-label="Send a document" on:submit=move |_| sending.set(true)>
+                                    <Alert message=Signal::stored(problem)/>
+                                    <label class="grid gap-1.5 text-sm font-medium text-ink-2">
+                                        "What it is"
+                                        <select class=BOX name="kind">
+                                            {m.kinds.into_iter().map(|(k, name)| {
+                                                let on = pick.as_deref() == Some(k.as_str());
+                                                view! { <option value=k selected=on>{name}</option> }
+                                            }).collect_view()}
+                                        </select>
+                                    </label>
+                                    <label class="grid gap-1.5 text-sm font-medium text-ink-2">
+                                        "Expires (optional)"
+                                        <input class=BOX type="date" name="expires_on"/>
+                                    </label>
+                                    <label class="grid gap-1.5 text-sm font-medium text-ink-2">
+                                        "File"
+                                        <input class="text-base text-ink" type="file" name="file" aria-describedby="file-note"
+                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/jpeg,image/png,image/webp,image/heic"/>
+                                        <span id="file-note" class="text-xs font-normal text-ink-3">"A PDF or a photo, up to 10 MB. HR checks it before it joins your record."</span>
+                                    </label>
+                                    <button type="submit" class="pbtn pri" disabled=move || sending.get()
+                                        aria-busy=move || sending.get().to_string()>
+                                        {move || if sending.get() { "Sending" } else { "Send to HR" }}
+                                    </button>
+                                </form>
+                            }.into_any()
+                        };
+                        view! {
+                            <main class="phone pb-8">
+                                <div class="px-5 pt-3"><a class="link inline-flex min-h-11 items-center" href="/me">"‹ My profile"</a></div>
+                                <h1 class="px-5 text-lg font-semibold">"Documents"</h1>
+                                {sent}
+                                <section class="psec"><div class="pcard">{docs}</div></section>
+                                <section class="psec"><h2>"Send a document"</h2>{form}</section>
+                            </main>
+                        }.into_any()
+                    }
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <main class="phone p-5"><Failed message=m retry=move |_| mine.refetch() page=true/></main> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
 /// The phone's bottom tab bar, in place of the rail below 768px.
 // shortcut: no unread dot on Notifications yet; it comes with E5 (#113)
 #[component]
@@ -546,6 +713,7 @@ pub fn Home() -> impl IntoView {
                 match home.await {
                     Ok((company, first, last, hello, missing)) => {
                         let changes = waiting.await.unwrap_or_default();
+                        let ret = returned(&changes);
                         let fmt = changes.date_format.clone();
                         let waiting = (!changes.pending.is_empty()).then(|| view! {
                             <section class="psec">
@@ -588,6 +756,7 @@ pub fn Home() -> impl IntoView {
                                     <span class="av me" role="img" aria-label=format!("{first} {last}")>{ini(&format!("{first} {last}"))}</span>
                                 </div>
                                 <h1 class="px-5 pt-2 text-xl font-semibold">{format!("{hello}, {first}")}</h1>
+                                {ret}
                                 <section class="psec" aria-label="To do">{task}</section>
                                 {waiting}
                             </main>

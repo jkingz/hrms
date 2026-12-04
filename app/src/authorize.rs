@@ -40,6 +40,8 @@ pub enum Action {
     /// Documents of any kind: see them listed, download a non-sensitive one
     ViewDocuments,
     UploadDocument,
+    /// E4: send a Document to HR as a Proposed change (#112)
+    ProposeDocument,
     RecordLeave,
     OverrideLeave,
     EditLeaveDates,
@@ -102,8 +104,8 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         DecideLeave => hr || report,
         // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
         RevealPay | RevealSensitive | ViewSensitiveFieldHistory | ViewDocuments => hr || own,
-        ProposePersonalEdit | ProposeSensitiveEdit | RequestLeave | CancelLeave
-        | DownloadOwnData | ChangeOwnPassword => own,
+        ProposePersonalEdit | ProposeSensitiveEdit | ProposeDocument | RequestLeave
+        | CancelLeave | DownloadOwnData | ChangeOwnPassword => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
         | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard => hr,
@@ -177,6 +179,8 @@ mod tests {
         // Documents: all, upload / never / self, read-only
         (ViewDocuments, "YYY .Y. Y."),
         (UploadDocument, "YYY ... .."),
+        // E4: self, sent to HR as a Proposed change (#112)
+        (ProposeDocument, ".Y. .Y. Y."),
         // Leave: all: record, override, edit dates / reports: approve, decline / self: request, cancel
         (RecordLeave, "YYY ... .."),
         (OverrideLeave, "YYY ... .."),
