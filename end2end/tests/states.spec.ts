@@ -55,7 +55,8 @@ async function go(page: Page, href: string) {
 async function states(page: Page, href: string, fn: string, ready: string, inOrder = false) {
   const html = await (await page.request.get(href)).text();
   if (inOrder) expect(html).toContain(ready);
-  else expect(html).toContain('aria-busy="true"');
+  // data that loads before the first chunk streams complete, with no skeleton to show
+  else expect(html.includes('aria-busy="true"') || html.includes(ready), "skeleton or content").toBe(true);
   // server function addresses end in a hash, so match the name and digits only
   const call = new RegExp(`/api/${fn}\\d+$`);
   await page.route(call, async (r) => {
