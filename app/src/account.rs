@@ -28,7 +28,51 @@ pub async fn export(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Opti
     if authorize(&me, Action::DownloadOwnData, &own).is_err() {
         return Ok(None);
     }
-    let id = me.employee_id.to_string();
+    export_of(c, user, &me.employee_id.to_string())
+        .await
+        .map(Some)
+}
+
+/// HR's copy of an archived Employee's data (`DownloadEmployeeData`, #116): the same zip as
+/// their own E6 download, and the download itself is in the Access log. None for anyone else,
+/// or for an Employee who isn't archived.
+#[cfg(feature = "ssr")]
+pub async fn export_archived(
+    c: &mut sqlx::PgConnection,
+    user: &str,
+    employee: &str,
+) -> sqlx::Result<Option<Export>> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let me = actor(c, user).await?;
+    let Ok(id) = employee.parse() else {
+        return Ok(None);
+    };
+    let them = Target::Employee {
+        id,
+        manager_id: None,
+    };
+    if authorize(&me, Action::DownloadEmployeeData, &them).is_err() {
+        return Ok(None);
+    }
+    let archived: bool = sqlx::query_scalar(
+        "select exists (select from employee e join company co on co.id = e.company_id
+                        where e.id = $1::uuid and e.delete_after is null
+                          and e.end_date < (now() at time zone co.time_zone)::date)",
+    )
+    .bind(employee)
+    .fetch_one(&mut *c)
+    .await?;
+    if !archived {
+        return Ok(None);
+    }
+    crate::employees::log_view(c, user, employee, "data_download").await?;
+    export_of(c, user, employee).await.map(Some)
+}
+
+/// Everything `GET /me/data.zip` holds for Employee `id`, read as `user`, who is allowed.
+#[cfg(feature = "ssr")]
+async fn export_of(c: &mut sqlx::PgConnection, user: &str, id: &str) -> sqlx::Result<Export> {
+    let id = id.to_owned();
     let json = async |c: &mut sqlx::PgConnection, sql: &'static str| -> sqlx::Result<String> {
         sqlx::query_scalar(sql).bind(&id).fetch_one(c).await
     };
@@ -90,7 +134,7 @@ pub async fn export(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Opti
             documents.push((format!("documents/{}-{safe}", n + 1), key));
         }
     }
-    Ok(Some(Export {
+    Ok(Export {
         files: vec![
             ("record.json", record),
             ("history.json", history),
@@ -98,7 +142,7 @@ pub async fn export(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Opti
             ("requests.json", requests),
         ],
         documents,
-    }))
+    })
 }
 
 /// Sets a new password for the signed-in User (`ChangeOwnPassword`) after checking the current

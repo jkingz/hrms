@@ -1,10 +1,12 @@
-//! `GET /me/data.zip` (#115): the signed-in User's own data, zipped as it is read and streamed.
-//! Nothing is written to disk or storage. Who may download is decided in `app::account`.
+//! `GET /me/data.zip` (#115): the signed-in User's own data, and `GET /people/{id}/data.zip`
+//! (#116): HR's copy of an archived Employee's, zipped as it is read and streamed. Nothing is
+//! written to disk or storage. Who may download is decided in `app::account`.
 
 use crate::documents::{Docs, signed_in};
 use app::{account, db::in_company};
 use axum::{
     body::Body,
+    extract::Path,
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -76,19 +78,34 @@ pub async fn download(d: Docs, headers: HeaderMap) -> Response {
     let Some((company, user)) = signed_in(&d.pool, &headers).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let data = match in_company(&d.pool, &company, async |c| account::export(c, &user).await).await
-    {
+    let data = in_company(&d.pool, &company, async |c| account::export(c, &user).await).await;
+    stream(d, data, "my-data.zip")
+}
+
+pub async fn download_archived(d: Docs, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let Some((company, user)) = signed_in(&d.pool, &headers).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let data = in_company(&d.pool, &company, async |c| {
+        account::export_archived(c, &user, &id).await
+    })
+    .await;
+    stream(d, data, "employee-data.zip")
+}
+
+fn stream(d: Docs, data: sqlx::Result<Option<account::Export>>, filename: &str) -> Response {
+    let data = match data {
         Ok(Some(data)) => data,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
-            tracing::error!(error = %e, "export own data");
+            tracing::error!(error = %e, "export data");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
     let (tx, rx) = tokio::sync::mpsc::channel::<Chunk>(4);
     tokio::spawn(async move {
         if let Err(e) = pack(&d, data, &tx).await {
-            tracing::error!(error = %e, "zip own data");
+            tracing::error!(error = %e, "zip data");
             // ends the body in error, so the browser doesn't keep a truncated zip
             let _ = tx.send(Err(io::Error::other("zip failed"))).await;
         }
@@ -98,7 +115,7 @@ pub async fn download(d: Docs, headers: HeaderMap) -> Response {
             (header::CONTENT_TYPE, "application/zip"),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"my-data.zip\"",
+                &format!("attachment; filename=\"{filename}\""),
             ),
             (header::CACHE_CONTROL, "no-store"),
         ],

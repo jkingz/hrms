@@ -526,6 +526,8 @@ pub struct Record {
     pub completeness: Option<Vec<String>>,
     /// The JOB and PERSONAL fields changed in the last 7 days that this viewer sees.
     pub recent: Vec<String>,
+    /// For HR (`DownloadEmployeeData`), once archived: offer their data download (#116).
+    pub data_download: bool,
 }
 
 /// S10's Field history for one Employee: when the record was created, and each change after.
@@ -739,6 +741,9 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         if authorize(&me, Action::ViewCompleteness, &target).is_ok() {
             record.completeness = employees::missing(c, &id).await?;
         }
+        // HR always gets Completeness above, so None means archived
+        record.data_download = authorize(&me, Action::DownloadEmployeeData, &target).is_ok()
+            && record.completeness.is_none();
         // only fields this viewer sees, so a manager can't tell a Personal field changed
         record.recent = employees::recent(c, &id).await?;
         record
@@ -3427,6 +3432,9 @@ fn ProfilePage() -> impl IntoView {
                                     })}
                                     {record.previously.clone().map(|end| view! {
                                         <p class="text-sm text-ink-3">{format!("Previously employed until {end}")}</p>
+                                    })}
+                                    {record.data_download.then(|| view! {
+                                        <a class="btn mt-2" href=format!("/people/{id}/data.zip") download>"Download their data"</a>
                                     })}
                                 </div>
                             </div>
