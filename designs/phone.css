@@ -30,7 +30,8 @@ body{background:var(--color-bg)}
 .tabbar a{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--color-ink-3);text-decoration:none;position:relative}
 .tabbar a svg{width:22px;height:22px}
 .tabbar a[aria-current]{color:var(--color-action);font-weight:600}
-.tabbar .dot{position:absolute;top:8px;left:calc(50% + 6px);width:8px;height:8px;border-radius:50%;background:var(--color-pending)}
+/* E5's unread count (#113) */
+.tabbar .dot{position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--color-pending);color:#fff;font-size:10px;line-height:16px;font-weight:600;text-align:center}
 /* Changes tray (E3, #107): edits collect in an ink tray above the tab bar and go to HR as one. */
 .prow.changed{background:var(--color-action-tint)}
 .fsub{margin-top:2px}

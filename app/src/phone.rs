@@ -278,6 +278,78 @@ pub async fn my_documents() -> Result<OwnDocuments, ServerFnError> {
         .ok_or_else(|| ServerFnError::new("Sign in to see your documents."))
 }
 
+/// E5's list (#113): what happened, the day in the Company's format, and whether it was unread.
+pub type Note = (String, String, bool);
+
+/// E5 for the signed-in User (`ViewOwnNotifications`): their own Notifications, newest first.
+/// Reading them marks them read.
+#[server]
+pub async fn my_notifications() -> Result<Vec<Note>, ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let r = crate::auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let own = Target::Employee {
+            id: me.employee_id,
+            manager_id: None,
+        };
+        if authorize(&me, Action::ViewOwnNotifications, &own).is_err() {
+            return Ok(None);
+        }
+        // shortcut: the newest 100 only; page them if anyone keeps more
+        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+            "select n.body, (n.created_at at time zone co.time_zone)::date::text, co.date_format,
+                    n.read_at is null
+             from notification n join company co on co.id = n.company_id
+             where n.user_id = $1::uuid order by n.created_at desc limit 100",
+        )
+        .bind(&user)
+        .fetch_all(&mut *c)
+        .await?;
+        sqlx::query(
+            "update notification set read_at = now() where user_id = $1::uuid and read_at is null",
+        )
+        .bind(&user)
+        .execute(&mut *c)
+        .await?;
+        Ok(Some(
+            rows.into_iter()
+                .map(|(body, on, fmt, unread)| (body, crate::format::date(&on, &fmt), unread))
+                .collect(),
+        ))
+    })
+    .await
+    .map_err(|e| crate::internal("my notifications", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Sign in to see your notifications."))
+}
+
+/// The count on the Notifications tab: the signed-in User's unread Notifications.
+#[server]
+pub async fn unread_count() -> Result<i64, ServerFnError> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let r = crate::auth::in_session(async |c, user| {
+        let me = actor(c, &user).await?;
+        let own = Target::Employee {
+            id: me.employee_id,
+            manager_id: None,
+        };
+        if authorize(&me, Action::ViewOwnNotifications, &own).is_err() {
+            return Ok(None);
+        }
+        sqlx::query_scalar(
+            "select count(*) from notification where user_id = $1::uuid and read_at is null",
+        )
+        .bind(&user)
+        .fetch_one(c)
+        .await
+        .map(Some)
+    })
+    .await
+    .map_err(|e| crate::internal("unread count", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Sign in to see your notifications."))
+}
+
 /// E1 and E3's task for each upload HR returned (#112): HR's note, and "Upload again".
 fn returned(changes: &Changes) -> impl IntoView + use<> {
     changes
@@ -681,10 +753,55 @@ pub fn Documents() -> impl IntoView {
     }
 }
 
-/// The phone's bottom tab bar, in place of the rail below 768px.
-// shortcut: no unread dot on Notifications yet; it comes with E5 (#113)
+/// E5 Notifications (#113, not designed: built from E3's patterns): HR's decisions on the
+/// Employee's changes, newest first, the unread ones marked New. Opening it marks them read.
+/// Complete without JavaScript.
+// shortcut: decisions on changes only; leave decisions come with M5
 #[component]
-pub fn TabBar(links: &'static [Destination]) -> impl IntoView {
+pub fn Notifications() -> impl IntoView {
+    let list = Resource::new(|| (), |_| my_notifications());
+    view! {
+        <Title text="Notifications — HRMS"/>
+        <Suspense fallback=skeleton>
+            {move || Suspend::new(async move {
+                match list.await {
+                    Ok(notes) => {
+                        let rows = if notes.is_empty() {
+                            view! {
+                                <p class="p-4 text-sm text-ink-2">
+                                    "Nothing yet. When HR approves or declines a change you sent from "
+                                    <a class="link" href="/me">"your profile"</a>", it shows here."
+                                </p>
+                            }.into_any()
+                        } else {
+                            notes.into_iter().map(|(body, on, unread)| view! {
+                                <div class="prow">
+                                    <span><small>{on}</small><b class="break-words">{body}</b></span>
+                                    {unread.then(|| view! { <span class="end"><span class="chip pending">"New"</span></span> })}
+                                </div>
+                            }).collect_view().into_any()
+                        };
+                        view! {
+                            <main class="phone">
+                                <h1 class="px-5 pt-4 text-xl font-semibold">"Notifications"</h1>
+                                <section class="psec"><div class="pcard">{rows}</div></section>
+                            </main>
+                        }.into_any()
+                    }
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <main class="phone p-5"><Failed message=m retry=move |_| list.refetch() page=true/></main> }.into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+/// The phone's bottom tab bar, in place of the rail below 768px, with the unread count on
+/// Notifications.
+#[component]
+pub fn TabBar(links: &'static [Destination], badge: Option<i64>) -> impl IntoView {
     view! {
         <div class="tabbar md:hidden">
             <nav aria-label="Main">
@@ -693,6 +810,10 @@ pub fn TabBar(links: &'static [Destination]) -> impl IntoView {
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                             aria-hidden="true" inner_html=icon></svg>
                         {label}
+                        {badge.filter(|_| href == "/notifications").map(|n| view! {
+                            <span class="sr-only">{format!(", {n} unread")}</span>
+                            <span class="dot" aria-hidden="true">{n}</span>
+                        })}
                     </A>
                 }).collect_view()}
             </nav>

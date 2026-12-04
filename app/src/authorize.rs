@@ -66,6 +66,8 @@ pub enum Action {
     Offboard,
     DownloadOwnData,
     ChangeOwnPassword,
+    /// E5: read one's own Notifications, which marks them read (#113)
+    ViewOwnNotifications,
 }
 
 /// A refusal. It carries nothing, so it can't leak the target or its values.
@@ -105,7 +107,7 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
         RevealPay | RevealSensitive | ViewSensitiveFieldHistory | ViewDocuments => hr || own,
         ProposePersonalEdit | ProposeSensitiveEdit | ProposeDocument | RequestLeave
-        | CancelLeave | DownloadOwnData | ChangeOwnPassword => own,
+        | CancelLeave | DownloadOwnData | ChangeOwnPassword | ViewOwnNotifications => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
         | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard => hr,
@@ -207,6 +209,8 @@ mod tests {
         // Download own data: everyone, for themselves
         (DownloadOwnData, ".Y. .Y. Y."),
         (ChangeOwnPassword, ".Y. .Y. Y."),
+        // Own Notifications: everyone, their own only (#113)
+        (ViewOwnNotifications, ".Y. .Y. Y."),
     ];
 
     #[test]
