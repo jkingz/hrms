@@ -82,7 +82,9 @@ pub fn Homepage() -> impl IntoView {
         </div></div>
         <div class="wrap">
             <div class="record"><div class="rec" role="img" aria-label="The employee record for Marisol Ortega, an Operations Coordinator at the sample company Brightwell. Her job details are shown, while her salary, bank account and tax ID are hidden behind Reveal buttons. A phone number she changed waits for HR to approve, and a list of recent changes shows who changed what and when.">
-                <div class="rail" aria-hidden="true"><i>"B"</i><b></b><b class="on"></b><b></b><b></b><b></b></div>
+                <div class="rail" aria-hidden="true"><i>"B"</i>{[crate::INBOX, crate::PEOPLE, crate::LEAVE, crate::PAYROLL, crate::SETTINGS].into_iter().enumerate().map(|(n, icon)| view! {
+                    <b class:on=n == 1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" inner_html=icon></svg></b>
+                }).collect_view()}</div>
                 <div aria-hidden="true">
                     <div class="bar">"People /"<strong>"Marisol Ortega"</strong></div>
                     <div class="who">

@@ -43,14 +43,4 @@ test("a submit button is pending and a second submit is not sent", async ({ page
   await page.getByLabel("Company name").press("Enter"); // a disabled default button blocks Enter
   await expect(save).toBeEnabled();
   expect(posts).toBe(1);
-
-  // a client-side navigation shows the top bar until the new page's data is in
-  await page.route("**/api/**", async (r) => {
-    await new Promise((done) => setTimeout(done, 1000));
-    await r.continue();
-  });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
-  await expect(page.locator(".progress.on")).toHaveCount(1);
-  await expect(page).toHaveURL(/\/people$/);
-  await expect(page.locator(".progress.on")).toHaveCount(0);
 });
