@@ -25,6 +25,8 @@ pub struct Changes {
     pub hr: Option<String>,
     /// Uploads HR returned (#112), for the "returned" task: (kind id, kind, HR's note)
     pub returned: Vec<(String, String, String)>,
+    /// What HR asked for and is still open (#114), for its task
+    pub asked: Vec<crate::ask::Asked>,
 }
 
 /// The Bank and ID fields an Employee may propose (#111), as (`employee_sensitive` column,
@@ -350,6 +352,30 @@ pub async fn unread_count() -> Result<i64, ServerFnError> {
         .ok_or_else(|| ServerFnError::new("Sign in to see your notifications."))
 }
 
+/// E1 and E3's task for each open Ask (#114): what HR asked for, and the button that does it.
+fn asked(changes: &Changes) -> impl IntoView + use<> {
+    changes
+        .asked
+        .iter()
+        .map(|(what, href, button, on, by, note)| {
+            let why = match note {
+                Some(n) => format!("{by} in HR: {n}"),
+                None => format!("{by} in HR asked for it."),
+            };
+            view! {
+                <section class="psec">
+                    <div class="task">
+                        <span class="from">{format!("Asked {on}")}</span>
+                        <b>{what.clone()}</b>
+                        <p>{why}</p>
+                        <a class="pbtn pri" href=href.clone()>{button.clone()}</a>
+                    </div>
+                </section>
+            }
+        })
+        .collect_view()
+}
+
 /// E1 and E3's task for each upload HR returned (#112): HR's note, and "Upload again".
 fn returned(changes: &Changes) -> impl IntoView + use<> {
     changes
@@ -477,8 +503,9 @@ fn skeleton() -> impl IntoView {
 #[component]
 pub fn Profile() -> impl IntoView {
     let me = Resource::new(|| (), |_| my_profile());
-    let tray = Resource::new(|| (), |_| my_changes());
     let send = ServerAction::<SendChanges>::new();
+    // read again once sent, so a sent field's Ask task goes (#114)
+    let tray = Resource::new(move || send.version().get(), |_| my_changes());
     let sent = use_query_map();
     view! {
         <Title text="My profile — HRMS"/>
@@ -528,7 +555,7 @@ pub fn Profile() -> impl IntoView {
                             let s = if n == 1 { "" } else { "s" };
                             view! { <section class="psec"><p class="okbar" role="status">{format!("{n} change{s} sent to {to}. They stay marked \u{201c}With HR\u{201d} until approved.")}</p></section> }
                         });
-                        let ret = returned(&changes);
+                        let ret = (asked(&changes), returned(&changes));
                         let n = changes.draft.len();
                         let tray = (n > 0).then(|| {
                             // shortcut: drafts list in field order, not the order they were made; add a created_at order if it matters
@@ -834,7 +861,7 @@ pub fn Home() -> impl IntoView {
                 match home.await {
                     Ok((company, first, last, hello, missing)) => {
                         let changes = waiting.await.unwrap_or_default();
-                        let ret = returned(&changes);
+                        let ret = (asked(&changes), returned(&changes));
                         let fmt = changes.date_format.clone();
                         let waiting = (!changes.pending.is_empty()).then(|| view! {
                             <section class="psec">

@@ -343,7 +343,9 @@ pub async fn propose(
     let e = ("change_request_item", item.as_str(), field.as_str());
     crate::tray::audit(c, user, &id, e, (None, Some(&shown)), &request).await?;
     let e = ("change_request", request.as_str(), "status");
-    crate::tray::audit(c, user, &id, e, (None, Some("pending")), &request)
+    crate::tray::audit(c, user, &id, e, (None, Some("pending")), &request).await?;
+    let asked = [format!("document:{kind_id}")];
+    crate::ask::store::clear(c, user, &id, &asked, &request)
         .await
         .map(Ok)
 }

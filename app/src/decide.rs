@@ -706,6 +706,12 @@ pub async fn review(
     let missing = crate::employees::missing(c, &employee)
         .await?
         .unwrap_or_default();
+    let asked = sqlx::query_scalar(
+        "select field from ask where employee_id::text = $1 and done_at is null",
+    )
+    .bind(&employee)
+    .fetch_all(&mut *c)
+    .await?;
     let shown = |f: &str, v: Option<String>| {
         crate::tray::hide(f, v.filter(|v| !v.is_empty())).map(|v| crate::phone::shown(f, &v, &fmt))
     };
@@ -752,6 +758,7 @@ pub async fn review(
             )
             .collect(),
         missing,
+        asked,
     })))
 }
 

@@ -67,6 +67,7 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 | Settings, import, export, invites, offboarding | Yes | No | No |
 | Download own data | Yes | Yes | Yes |
 | Own notifications | Self | Self | Self |
+| Ask an Employee for a missing detail or document | Yes | No | No |
 
 - "Manager" is computed from `employee.manager_id`, not stored, so it can never go out of date.
 - Leave goes to the manager on record when it's submitted (`leave_request.approver_id`). With no manager, it goes to HR and the inbox flags it. A later change of manager doesn't re-route pending leave. When an approver's login is disabled, their pending leave moves to HR with the same flag.

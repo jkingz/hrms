@@ -273,6 +273,12 @@ pub async fn send(
     .await?;
     let e = ("change_request", request.as_str(), "status");
     audit(c, user, id, e, (Some("draft"), Some("pending")), &request).await?;
+    let fields: Vec<String> =
+        sqlx::query_scalar("select field from change_request_item where request_id = $1::uuid")
+            .bind(&request)
+            .fetch_all(&mut *c)
+            .await?;
+    crate::ask::store::clear(c, user, id, &fields, &request).await?;
     Ok(Ok(n as usize))
 }
 
@@ -340,7 +346,9 @@ pub async fn mine(c: &mut PgConnection, id: &str) -> sqlx::Result<Changes> {
         })
         .collect();
     let returned = crate::documents::returned(&mut *c, id).await?;
+    let asked = crate::ask::store::open(c, id, &date_format).await?;
     Ok(Changes {
+        asked,
         returned,
         draft,
         pending,

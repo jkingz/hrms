@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 pub mod account;
+pub mod ask;
 #[cfg(feature = "ssr")]
 pub mod auth;
 #[cfg(feature = "ssr")]
@@ -3443,6 +3444,7 @@ fn ProfilePage() -> impl IntoView {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
                             })}
                             <invites::InviteSection id=id.clone()/>
+                            <ask::AskSection employee=id.clone()/>
                             {record.history.clone().map(|history| view! { <HistorySection history/> })}
                             {record.documents.clone().map(|docs| view! {
                                 <DocumentsSection id=id.clone() docs kinds=record.upload.clone()

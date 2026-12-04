@@ -68,6 +68,8 @@ pub enum Action {
     ChangeOwnPassword,
     /// E5: read one's own Notifications, which marks them read (#113)
     ViewOwnNotifications,
+    /// Ask an Employee for a missing detail or a Document (#114)
+    AskEmployee,
 }
 
 /// A refusal. It carries nothing, so it can't leak the target or its values.
@@ -110,7 +112,8 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         | CancelLeave | DownloadOwnData | ChangeOwnPassword | ViewOwnNotifications => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
         | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
-        | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard => hr,
+        | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard
+        | AskEmployee => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -211,6 +214,8 @@ mod tests {
         (ChangeOwnPassword, ".Y. .Y. Y."),
         // Own Notifications: everyone, their own only (#113)
         (ViewOwnNotifications, ".Y. .Y. Y."),
+        // Ask an Employee for a missing detail or a Document: HR admin only (#114)
+        (AskEmployee, "YYY ... .."),
     ];
 
     #[test]

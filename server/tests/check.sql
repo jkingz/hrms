@@ -63,6 +63,21 @@ begin
         end;
     end;
 
+    -- an Ask (0008): one open per field, another once it's done
+    insert into ask (company_id, employee_id, field, asked_by_name) values (a, ea, 'phone', 'Hal H');
+    begin
+        insert into ask (company_id, employee_id, field, asked_by_name) values (a, ea, 'phone', 'Hal H');
+        assert false, 'a second open Ask for one field should fail';
+    exception when unique_violation then null;
+    end;
+    update ask set done_at = now() where employee_id = ea;
+    insert into ask (company_id, employee_id, field, asked_by_name) values (a, ea, 'phone', 'Hal H');
+    -- RLS: another tenant can't see it
+    perform set_config('app.company_id', b::text, true);
+    select count(*) into n from ask;
+    assert n = 0, 'RLS: B should see no Asks of A';
+    perform set_config('app.company_id', a::text, true);
+
     -- overlapping pending/approved leave is blocked; withdrawn and cancelled are ignored
     insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days)
         values (a, ea, lt, '2026-12-01', '2026-12-03', 3);
