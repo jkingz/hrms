@@ -1,0 +1,437 @@
+// M5 Leave (#152): Balances and submitting a leave request, against Postgres.
+use app::leave::store::{Refusal, balances, request};
+use sqlx::PgPool;
+
+/// Acme with Annual (20 a year, carried over, overflow unpaid), Sick (Untracked), Training
+/// (5 a year, overflow blocked) and Unpaid (Untracked, not paid), and MLK Day on 19 Jan 2026; Hana (HR admin) manages Ruth; Sam has no manager.
+/// Returns (Ruth's User, Ruth's Employee, Sam's User, Hana's Employee).
+async fn acme(pool: &PgPool) -> (String, String, String, String) {
+    sqlx::query_as(
+        "with c as (insert into company (name) values ('Acme') returning id),
+              t as (insert into leave_type (company_id, name, paid, yearly_allowance, carry_over, overflow_as_unpaid)
+                    select id, n, n <> 'Unpaid', a, n = 'Annual', n = 'Annual' from c,
+                           (values ('Annual', 20::numeric), ('Sick', null), ('Training', 5), ('Unpaid', null)) v(n, a)),
+              h as (insert into holiday (company_id, day, name) select id, '2026-01-19', 'MLK Day' from c),
+              hana as (insert into employee (company_id, first_name, last_name, work_email, start_date)
+                       select id, 'Hana', 'Kim', 'hana@acme.test', '2024-01-01' from c returning id, company_id),
+              e as (insert into employee (company_id, first_name, last_name, work_email, start_date, manager_id)
+                    select company_id, n, 'X', n || '@acme.test', '2024-01-01', case when n = 'Ruth' then hana.id end
+                    from hana, unnest('{Ruth,Sam}'::text[]) n returning id, company_id, first_name),
+              u as (insert into app_user (company_id, employee_id, email, role)
+                    select company_id, id, first_name || '@acme.test', 'employee'::user_role from e
+                    union all select company_id, id, 'hana@acme.test', 'hr_admin'::user_role from hana
+                    returning id, employee_id)
+         select (select u.id::text from u join e on e.id = u.employee_id where first_name = 'Ruth'),
+                (select id::text from e where first_name = 'Ruth'),
+                (select u.id::text from u join e on e.id = u.employee_id where first_name = 'Sam'),
+                (select id::text from hana)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Books leave for Employee `e` straight into the tables, one month row per request.
+async fn booked(
+    pool: &PgPool,
+    e: &str,
+    kind: &str,
+    start: &str,
+    end: &str,
+    days: i32,
+    status: &str,
+) {
+    sqlx::query(
+        "with r as (insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days, status, decision_reason)
+                    select e.company_id, e.id, t.id, $3::date, $4::date, $5, $6::leave_status, 'no'
+                    from employee e join leave_type t on t.company_id = e.company_id and t.name = $2
+                    where e.id = $1::uuid returning id, company_id, start_date, days)
+         insert into leave_request_month (company_id, request_id, month, days)
+         select company_id, id, date_trunc('month', start_date)::date, days from r",
+    )
+    .bind(e).bind(kind).bind(start).bind(end).bind(days).bind(status)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_balance_is_allowance_carried_over_and_adjustment_less_approved_days(pool: PgPool) {
+    let (_, ruth, ..) = acme(&pool).await;
+    sqlx::query(
+        "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance, carried_over, adjustment)
+         select e.company_id, e.id, t.id, 2026, 20, 5, -1 from employee e join leave_type t on t.name = 'Annual'
+         where e.id = $1::uuid",
+    )
+    .bind(&ruth)
+    .execute(&pool)
+    .await
+    .unwrap();
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-03-02",
+        "2026-03-04",
+        3,
+        "approved",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-04-06",
+        "2026-04-07",
+        2,
+        "pending",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-05-04",
+        "2026-05-08",
+        5,
+        "declined",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2025-03-03",
+        "2025-03-03",
+        1,
+        "approved",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Sick",
+        "2026-02-02",
+        "2026-02-03",
+        2,
+        "approved",
+    )
+    .await;
+
+    let mut c = pool.acquire().await.unwrap();
+    let now = balances(&mut c, &ruth, 2026).await.unwrap();
+    let names: Vec<&str> = now.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["Annual", "Sick", "Training", "Unpaid"]);
+    let annual = &now[0];
+    assert_eq!(annual.left(), Some(21.0), "20 + 5 - 1 - 3");
+    assert_eq!(annual.pending, 2.0, "pending shown apart, not taken off");
+    let sick = &now[1];
+    assert_eq!(sick.left(), None, "an Untracked leave type has no Balance");
+    assert_eq!(sick.approved, 2.0, "it only counts days taken");
+
+    // a Leave year with no Allowance row yet starts from the Leave type's
+    let next = balances(&mut c, &ruth, 2027).await.unwrap();
+    assert_eq!(next[0].left(), Some(20.0));
+    assert_eq!(next[2].left(), Some(5.0));
+}
+
+/// Leave type `name`'s id.
+async fn kind(pool: &PgPool, name: &str) -> String {
+    sqlx::query_scalar("select id::text from leave_type where name = $1")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Each stored month of request `id` as (month, days, Unpaid days).
+async fn months(pool: &PgPool, id: &str) -> Vec<(String, f64, f64)> {
+    sqlx::query_as(
+        "select month::text, days::float8, unpaid_days::float8 from leave_request_month
+         where request_id = $1::uuid order by month",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_request_is_counted_split_by_month_and_sent_to_the_manager(pool: PgPool) {
+    let (ruth_user, ruth, sam_user, hana) = acme(&pool).await;
+    let annual = kind(&pool, "Annual").await;
+    let mut c = pool.acquire().await.unwrap();
+
+    let sent = request(
+        &mut c,
+        &ruth_user,
+        &annual,
+        "2026-01-19",
+        "2026-01-23",
+        "Family visit",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(sent.approver.as_deref(), Some("Hana Kim"));
+    let (days, status, approver, note): (f64, String, Option<String>, Option<String>) = sqlx::query_as(
+        "select days::float8, status::text, approver_id::text, note from leave_request where id = $1::uuid",
+    )
+    .bind(&sent.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (days, status.as_str(), approver, note.as_deref()),
+        (4.0, "pending", Some(hana), Some("Family visit"))
+    );
+    assert_eq!(
+        months(&pool, &sent.id).await,
+        [("2026-01-01".into(), 4.0, 0.0)]
+    );
+    let history: i64 = sqlx::query_scalar(
+        "select count(*) from field_change where entity = 'leave_request' and entity_id = $1::uuid and employee_id = $2::uuid",
+    )
+    .bind(&sent.id)
+    .bind(&ruth)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(history > 0, "the request is in field history");
+    let b = balances(&mut c, &ruth, 2026).await.unwrap();
+    assert_eq!((b[0].left(), b[0].pending), (Some(20.0), 4.0));
+
+    // overlapping it is refused, naming the request it overlaps
+    let again = request(
+        &mut c,
+        &ruth_user,
+        &annual,
+        "2026-01-22",
+        "2026-01-26",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        again.unwrap_err(),
+        Refusal::Overlap {
+            id: sent.id.clone(),
+            start: "2026-01-19".into(),
+            end: "2026-01-23".into()
+        }
+    );
+
+    // no manager on record: it goes to HR
+    let sams = request(
+        &mut c,
+        &sam_user,
+        &annual,
+        "2026-02-02",
+        "2026-02-02",
+        "",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(sams.approver, None);
+
+    // only weekend days: nothing to request
+    let weekend = request(
+        &mut c,
+        &sam_user,
+        &annual,
+        "2026-01-24",
+        "2026-01-25",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(weekend.unwrap_err(), Refusal::NoWorkingDays);
+    // a Leave type that isn't one
+    let nope = request(
+        &mut c,
+        &sam_user,
+        &ruth,
+        "2026-03-02",
+        "2026-03-02",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(nope.unwrap_err(), Refusal::NoSuchType);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn days_beyond_the_balance_go_unpaid_only_when_asked_and_allowed(pool: PgPool) {
+    let (ruth_user, ruth, ..) = acme(&pool).await;
+    let (annual, training) = (kind(&pool, "Annual").await, kind(&pool, "Training").await);
+    sqlx::query(
+        "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance, adjustment)
+         select e.company_id, e.id, t.id, 2026, 20, -18 from employee e join leave_type t on t.name = 'Annual'
+         where e.id = $1::uuid",
+    )
+    .bind(&ruth)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+
+    // 2 Annual days left, 4 asked: refused until sent as unpaid, then the last 2 are unpaid
+    let short = request(
+        &mut c,
+        &ruth_user,
+        &annual,
+        "2026-03-02",
+        "2026-03-05",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        short.unwrap_err(),
+        Refusal::Short {
+            left: 2.0,
+            need: 4,
+            as_unpaid: true
+        }
+    );
+    let sent = request(
+        &mut c,
+        &ruth_user,
+        &annual,
+        "2026-03-02",
+        "2026-03-05",
+        "",
+        true,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        months(&pool, &sent.id).await,
+        [("2026-03-01".into(), 4.0, 2.0)]
+    );
+    let unpaid: f64 =
+        sqlx::query_scalar("select unpaid_days::float8 from leave_request where id = $1::uuid")
+            .bind(&sent.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(unpaid, 2.0);
+    // only the 2 paid days are spoken for: the Unpaid days don't come off the Balance
+    let b = balances(&mut c, &ruth, 2026).await.unwrap();
+    assert_eq!((b[0].left(), b[0].pending), (Some(2.0), 2.0));
+
+    // Training blocks instead: 5 a year, 6 asked
+    let blocked = request(
+        &mut c,
+        &ruth_user,
+        &training,
+        "2026-04-06",
+        "2026-04-13",
+        "",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        blocked.unwrap_err(),
+        Refusal::Short {
+            left: 5.0,
+            need: 6,
+            as_unpaid: false
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn across_the_new_year_each_leave_year_pays_for_its_own_days(pool: PgPool) {
+    let (ruth_user, ruth, ..) = acme(&pool).await;
+    let annual = kind(&pool, "Annual").await;
+    // 2025 has 1 Annual day left, 2026 the full 20
+    sqlx::query(
+        "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance)
+         select e.company_id, e.id, t.id, 2025, 1 from employee e join leave_type t on t.name = 'Annual'
+         where e.id = $1::uuid",
+    )
+    .bind(&ruth)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    // Mon 29 Dec 2025 – Fri 2 Jan 2026: 3 days in 2025, 2 in 2026
+    let sent = request(
+        &mut c,
+        &ruth_user,
+        &annual,
+        "2025-12-29",
+        "2026-01-02",
+        "",
+        true,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        months(&pool, &sent.id).await,
+        [
+            ("2025-12-01".into(), 3.0, 2.0),
+            ("2026-01-01".into(), 2.0, 0.0)
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn untracked_leave_has_no_balance_and_unpaid_kinds_are_all_unpaid(pool: PgPool) {
+    let (ruth_user, ..) = acme(&pool).await;
+    let (sick, unpaid) = (kind(&pool, "Sick").await, kind(&pool, "Unpaid").await);
+    let mut c = pool.acquire().await.unwrap();
+    // 10 working days of each, far beyond any Balance
+    let s = request(
+        &mut c,
+        &ruth_user,
+        &sick,
+        "2026-06-01",
+        "2026-06-12",
+        "",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        months(&pool, &s.id).await,
+        [("2026-06-01".into(), 10.0, 0.0)]
+    );
+    let u = request(
+        &mut c,
+        &ruth_user,
+        &unpaid,
+        "2026-07-06",
+        "2026-07-17",
+        "",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        months(&pool, &u.id).await,
+        [("2026-07-01".into(), 10.0, 10.0)]
+    );
+    // an Untracked leave type counts every day, unpaid or not
+    let ruth: String =
+        sqlx::query_scalar("select employee_id::text from app_user where id = $1::uuid")
+            .bind(&ruth_user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let b = balances(&mut c, &ruth, 2026).await.unwrap();
+    assert_eq!((b[1].pending, b[3].pending), (10.0, 10.0));
+}
