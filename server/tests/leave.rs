@@ -435,3 +435,219 @@ async fn untracked_leave_has_no_balance_and_unpaid_kinds_are_all_unpaid(pool: Pg
     let b = balances(&mut c, &ruth, 2026).await.unwrap();
     assert_eq!((b[1].pending, b[3].pending), (10.0, 10.0));
 }
+
+/// Hana's User, the HR admin.
+async fn hana_user(pool: &PgPool) -> String {
+    sqlx::query_scalar("select id::text from app_user where role = 'hr_admin'")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// User `user` asks for Annual leave from `from` to `to`; the request's id.
+async fn annual_leave(pool: &PgPool, user: &str, from: &str, to: &str) -> String {
+    let annual = kind(pool, "Annual").await;
+    let mut c = pool.acquire().await.unwrap();
+    request(&mut c, user, &annual, from, to, "", false)
+        .await
+        .unwrap()
+        .unwrap()
+        .id
+}
+
+async fn waiting(pool: &PgPool, user: &str) -> Vec<String> {
+    let mut c = pool.acquire().await.unwrap();
+    app::decide_leave::store::queue(&mut c, user)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn leave_waits_on_its_approver_and_hr_has_the_leave_with_no_manager(pool: PgPool) {
+    use app::decide_leave::store::{count, decide};
+    let (ruth_user, ruth, sam_user, _) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    // Ruth, an Employee-role User, becomes Sam's Manager
+    sqlx::query("update employee set manager_id = $1::uuid where first_name = 'Sam'")
+        .bind(&ruth)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ruths = annual_leave(&pool, &ruth_user, "2026-03-02", "2026-03-03").await;
+    let sams = annual_leave(&pool, &sam_user, "2026-03-02", "2026-03-06").await;
+    // Hana has no Manager, so her own leave goes to HR
+    let hanas = annual_leave(&pool, &hana_user, "2026-04-06", "2026-04-07").await;
+
+    assert_eq!(
+        waiting(&pool, &ruth_user).await,
+        std::slice::from_ref(&sams),
+        "a Manager: their Direct report's leave only"
+    );
+    assert_eq!(
+        waiting(&pool, &hana_user).await,
+        [ruths.clone(), hanas],
+        "HR: their report's, and the leave with no Manager"
+    );
+    assert!(waiting(&pool, &sam_user).await.is_empty());
+    let mut c = pool.acquire().await.unwrap();
+    assert_eq!(count(&mut c, &ruth_user).await.unwrap(), 1);
+
+    // nobody decides leave that waits on someone else
+    let not_yours = Err("Only the approver on record can decide this request.".to_owned());
+    assert_eq!(
+        decide(&mut c, &ruth_user, &ruths, true, "").await.unwrap(),
+        not_yours,
+        "not her own"
+    );
+    assert_eq!(
+        decide(&mut c, &sam_user, &sams, true, "").await.unwrap(),
+        not_yours
+    );
+    // shortcut: HR deciding a Manager's request is the Override (#154)
+    assert_eq!(
+        decide(&mut c, &hana_user, &sams, true, "").await.unwrap(),
+        not_yours
+    );
+    let status: String =
+        sqlx::query_scalar("select status::text from leave_request where id = $1::uuid")
+            .bind(&sams)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "pending");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn deciding_writes_history_notifies_the_employee_and_moves_the_balance(pool: PgPool) {
+    use app::decide_leave::store::{decide, detail};
+    let (ruth_user, ruth, sam_user, hana) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    let ruths = annual_leave(&pool, &ruth_user, "2026-03-02", "2026-03-06").await;
+    let sams = annual_leave(&pool, &sam_user, "2026-03-05", "2026-03-05").await;
+    let mut c = pool.acquire().await.unwrap();
+
+    // S15 before deciding: 20 → 15, and nobody else on Ruth's team is off (Sam has no Manager)
+    let r = detail(&mut c, &hana_user, &ruths).await.unwrap().unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.balance, r.can_decide),
+        ("pending", Some((20.0, 15.0, 2026)), true)
+    );
+    assert!(r.overlap.is_empty());
+    assert_eq!(r.history.len(), 1);
+    assert!(r.history[0].0.starts_with("Requested by Ruth X"));
+    // Sam joins Hana's team: his day off overlaps Ruth's request
+    sqlx::query("update employee set manager_id = $1::uuid where first_name = 'Sam'")
+        .bind(&hana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = detail(&mut c, &hana_user, &ruths).await.unwrap().unwrap();
+    assert_eq!(r.overlap.len(), 1);
+    assert_eq!(
+        (r.overlap[0].0.as_str(), r.overlap[0].2.as_str()),
+        ("Sam X", "pending")
+    );
+
+    // declining needs a reason, and writes nothing without one
+    let no_reason = Err("Couldn't decline: give a reason, which the Employee will see.".to_owned());
+    assert_eq!(
+        decide(&mut c, &hana_user, &ruths, false, "").await.unwrap(),
+        no_reason
+    );
+
+    let done = decide(&mut c, &hana_user, &ruths, true, "")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(done.starts_with("Approved Ruth's leave, "), "{done}");
+    let b = balances(&mut c, &ruth, 2026).await.unwrap();
+    assert_eq!(
+        (b[0].left(), b[0].pending),
+        (Some(15.0), 0.0),
+        "approved days come off the Balance"
+    );
+    let r = detail(&mut c, &ruth_user, &ruths).await.unwrap().unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.balance, r.can_decide),
+        ("approved", Some((20.0, 15.0, 2026)), false)
+    );
+    assert!(
+        r.history[1].0.starts_with("Approved by Hana Kim"),
+        "{:?}",
+        r.history
+    );
+    let again = decide(&mut c, &hana_user, &ruths, false, "No")
+        .await
+        .unwrap();
+    assert_eq!(
+        again,
+        Err("This request was decided or withdrawn already. Reload to see it now.".to_owned())
+    );
+
+    // Sam had no Manager when he sent his, so it stays HR's to decide, with the reason he sees
+    decide(&mut c, &hana_user, &sams, false, "Stocktake that day")
+        .await
+        .unwrap()
+        .unwrap();
+    let r = detail(&mut c, &sam_user, &sams).await.unwrap().unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.balance),
+        ("declined", None),
+        "declined leave takes nothing"
+    );
+    assert_eq!(r.history[1].0, "Declined by Hana Kim: Stocktake that day");
+    // Ruth neither decides nor owns it, so she can't open it
+    assert!(detail(&mut c, &ruth_user, &sams).await.unwrap().is_none());
+
+    let notes: Vec<(String, String, String)> = sqlx::query_as(
+        "select u.email::text, n.kind, n.body from notification n join app_user u on u.id = n.user_id
+         where n.subject_type = 'leave_request' order by n.created_at, u.email",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(
+        (notes[0].0.as_str(), notes[0].1.as_str()),
+        ("Ruth@acme.test", "leave_approved")
+    );
+    assert!(
+        notes[0].2.starts_with("Annual leave, ") && notes[0].2.ends_with(", approved."),
+        "{notes:?}"
+    );
+    assert_eq!(
+        (notes[1].0.as_str(), notes[1].1.as_str()),
+        ("Sam@acme.test", "leave_declined")
+    );
+    assert!(
+        notes[1].2.ends_with("declined: Stocktake that day"),
+        "{notes:?}"
+    );
+    let history: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "select field, old_value, new_value from field_change
+         where entity = 'leave_request' and entity_id = $1::uuid and changed_by = $2::uuid order by id",
+    )
+    .bind(&sams)
+    .bind(&hana_user)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [
+            (
+                "status".into(),
+                Some("pending".into()),
+                Some("declined".into())
+            ),
+            (
+                "decision_reason".into(),
+                None,
+                Some("Stocktake that day".into())
+            ),
+        ]
+    );
+}

@@ -11,6 +11,7 @@ pub mod authorize;
 pub mod db;
 #[cfg(feature = "ssr")]
 pub mod decide;
+pub mod decide_leave;
 #[cfg(feature = "ssr")]
 pub mod documents;
 #[cfg(feature = "ssr")]
@@ -89,6 +90,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=NotFound/>
                     <Route path=(StaticSegment("leave"), StaticSegment("request")) view=leave::RequestLeave ssr=SsrMode::InOrder/>
+                    <Route path=(StaticSegment("leave"), StaticSegment("requests"), ParamSegment("id")) view=decide_leave::LeaveRequestPage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
@@ -1260,13 +1262,23 @@ fn SignedIn() -> impl IntoView {
     provide_context(fix);
     let decide = ServerAction::<inbox::DecideChange>::new();
     provide_context(decide);
+    let decide_leave = ServerAction::<decide_leave::DecideLeave>::new();
+    provide_context(decide_leave);
     // HR's Inbox count, or an Employee's unread Notifications (#113); refetched after a fix and
     // on each navigation (an import adds rows)
     let count = Resource::new(
-        move || (fix.version().get(), decide.version().get(), path.get()),
-        move |(_, _, path)| async move {
+        move || {
+            (
+                fix.version().get(),
+                decide.version().get(),
+                decide_leave.version().get(),
+                path.get(),
+            )
+        },
+        move |(_, _, _, path)| async move {
             match me.await {
                 Ok(Some((_, true, _))) => inbox::inbox_count().await.ok(),
+                Ok(Some((_, false, true))) => decide_leave::leave_count().await.ok(),
                 // none on E5 itself, which marks them read
                 Ok(Some((_, false, false))) if path != "/notifications" => {
                     phone::unread_count().await.ok()
@@ -1502,12 +1514,26 @@ fn HomePage() -> impl IntoView {
     let setup = Resource::new(|| (), |_| setup_status());
     let fix = expect_context::<ServerAction<inbox::FixImportRow>>();
     let decide = expect_context::<ServerAction<inbox::DecideChange>>();
-    // only HR (who sees the checklist) has an inbox
+    let decide_leave = expect_context::<ServerAction<decide_leave::DecideLeave>>();
+    // HR (who sees the checklist) has the whole inbox; a Manager, their team's leave
     let rows = Resource::new(
-        move || (fix.version().get(), decide.version().get()),
+        move || {
+            (
+                fix.version().get(),
+                decide.version().get(),
+                decide_leave.version().get(),
+            )
+        },
         move |_| async move {
-            match setup.await {
-                Ok(Some(_)) => Some((inbox::rows_to_fix().await, inbox::approvals().await)),
+            match (setup.await, me.await) {
+                (Ok(Some(_)), _) => Some((
+                    inbox::rows_to_fix().await,
+                    decide_leave::leave_queue().await,
+                    inbox::approvals().await,
+                )),
+                (Ok(None), Ok(Some((_, false, true)))) => {
+                    Some((Ok(vec![]), decide_leave::leave_queue().await, Ok(vec![])))
+                }
                 _ => None,
             }
         },
@@ -1518,12 +1544,13 @@ fn HomePage() -> impl IntoView {
                 match me.await {
                     // E1 is the Employee's home; HR admins and managers are unchanged
                     Ok(Some((_, false, false))) => view! { <phone::Home/> }.into_any(),
-                    Ok(Some((name, ..))) => {
+                    Ok(Some((name, _, manager))) => {
                         let page = match setup.await {
                             Ok(Some(s)) => {
                                 let done = steps_done(&s).iter().all(|d| *d);
-                                inbox::home(rows.await, fix, decide, view! { <Checklist setup=s/> }.into_any(), done)
+                                inbox::home(rows.await, fix, decide, decide_leave, view! { <Checklist setup=s/> }.into_any(), done, true)
                             }
+                            Ok(None) if manager => inbox::home(rows.await, fix, decide, decide_leave, ().into_any(), true, false),
                             Ok(None) => view! { <h1 class="text-xl font-semibold text-ink">{name}</h1> }.into_any(),
                             r => {
                                 let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
