@@ -651,3 +651,98 @@ async fn deciding_writes_history_notifies_the_employee_and_moves_the_balance(poo
         ]
     );
 }
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_team_calendar_shows_managers_their_reports_and_hr_everyone(pool: PgPool) {
+    use app::team_leave::store::month;
+    let (ruth_user, ruth, sam_user, hana) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    // Ruth, an Employee-role User, becomes Sam's Manager; Hana (HR) manages Ruth
+    let sam: String = sqlx::query_scalar(
+        "update employee set manager_id = $1::uuid where first_name = 'Sam' returning id::text",
+    )
+    .bind(&ruth)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for (e, start, end, status) in [
+        (&sam, "2026-01-05", "2026-01-09", "approved"),
+        (&sam, "2026-01-26", "2026-02-03", "pending"),
+        (&sam, "2026-01-20", "2026-01-20", "declined"),
+        (&sam, "2026-02-16", "2026-02-16", "approved"),
+        (&ruth, "2026-01-12", "2026-01-13", "approved"),
+    ] {
+        booked(&pool, e, "Annual", start, end, 1, status).await;
+    }
+    let mut c = pool.acquire().await.unwrap();
+    let names = |cal: &app::team_leave::Calendar| -> Vec<String> {
+        cal.people.iter().map(|p| p.name.clone()).collect()
+    };
+
+    let mgr = month(&mut c, &ruth_user, "2026-01", "").await.unwrap();
+    assert!(mgr.allowed && mgr.teams.is_empty());
+    assert_eq!(
+        names(&mgr),
+        ["Sam X"],
+        "a Manager sees only their Direct reports"
+    );
+    let sams: Vec<(&str, &str, bool)> = mgr.people[0]
+        .leave
+        .iter()
+        .map(|o| (o.start.as_str(), o.end.as_str(), o.pending))
+        .collect();
+    assert_eq!(
+        sams,
+        [
+            ("2026-01-05", "2026-01-09", false),
+            ("2026-01-26", "2026-02-03", true)
+        ],
+        "pending and approved touching January; not declined, not February's"
+    );
+    assert_eq!(
+        mgr.holidays,
+        [("2026-01-19".to_owned(), "MLK Day".to_owned())]
+    );
+    assert_eq!(mgr.month, "2026-01-01");
+
+    let all = month(&mut c, &hana_user, "2026-01", "").await.unwrap();
+    assert_eq!(
+        names(&all),
+        ["Hana Kim", "Ruth X", "Sam X"],
+        "HR sees everyone"
+    );
+    assert_eq!(
+        all.teams,
+        [
+            (hana.clone(), "Hana Kim".to_owned()),
+            (ruth.clone(), "Ruth X".to_owned())
+        ]
+    );
+    let team = month(&mut c, &hana_user, "2026-01", &ruth).await.unwrap();
+    assert_eq!(
+        (names(&team), team.team.as_str()),
+        (vec!["Sam X".to_owned()], ruth.as_str())
+    );
+    let unknown = month(&mut c, &hana_user, "2026-01", &sam).await.unwrap();
+    assert_eq!(
+        (names(&unknown).len(), unknown.team.as_str()),
+        (3, ""),
+        "not a team: everyone"
+    );
+
+    let own = month(&mut c, &sam_user, "2026-01", "").await.unwrap();
+    assert!(
+        !own.allowed && own.people.is_empty(),
+        "no Direct reports, no calendar"
+    );
+    // even naming Ruth's team, a Manager sees nothing past their own reports
+    let other = month(&mut c, &ruth_user, "2026-01", &hana).await.unwrap();
+    assert_eq!(names(&other), ["Sam X"]);
+
+    let now = month(&mut c, &ruth_user, "next week", "").await.unwrap();
+    assert!(
+        now.month.len() == 10 && now.month.ends_with("-01"),
+        "this month: {}",
+        now.month
+    );
+}

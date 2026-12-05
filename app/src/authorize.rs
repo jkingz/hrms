@@ -46,6 +46,8 @@ pub enum Action {
     OverrideLeave,
     EditLeaveDates,
     DecideLeave,
+    /// S14: see an Employee's leave on the team calendar (#160)
+    ViewTeamLeave,
     RequestLeave,
     CancelLeave,
     ViewFieldHistory,
@@ -107,7 +109,7 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
     // no `_` arm, so a new Action must be placed here to compile; give it a test TABLE row too
     let allowed = match action {
         ViewDirectory | ViewPersonal | ViewFieldHistory => hr || report || own,
-        DecideLeave => hr || report,
+        DecideLeave | ViewTeamLeave => hr || report,
         // Managers never: pay, bank and ID numbers, sensitive Documents (TRD §3)
         RevealPay | RevealSensitive | ViewSensitiveFieldHistory | ViewDocuments => hr || own,
         ProposePersonalEdit | ProposeSensitiveEdit | ProposeDocument | RequestLeave
@@ -193,6 +195,8 @@ mod tests {
         (OverrideLeave, "YYY ... .."),
         (EditLeaveDates, "YYY ... .."),
         (DecideLeave, "YYY Y.. .."),
+        // Team leave calendar: all / reports (#160)
+        (ViewTeamLeave, "YYY Y.. .."),
         (RequestLeave, ".Y. .Y. Y."),
         (CancelLeave, ".Y. .Y. Y."),
         // Field history: all / reports, without pay or sensitive fields / self
