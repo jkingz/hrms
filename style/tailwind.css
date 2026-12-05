@@ -31,3 +31,19 @@
 @import "./leave.css" layer(components);
 
 @source "../app/src";
+
+/* Phone sizes (design-system §13): 44px targets, and 16px input text so iOS doesn't zoom on focus.
+   Unlayered, so it wins over the token defaults and utilities. */
+@layer base {
+  /* A grid's implicit column is auto, so it grows to its widest child (a long select, a table) and
+     pushes the page sideways on a phone. Implicit columns fill the grid instead; explicit ones are
+     untouched, and auto-cols-auto opts a grid out. */
+  .grid { grid-auto-columns: minmax(0, 1fr); }
+  /* a select sizes to its longest option; this lets it shrink to its column */
+  select { max-width: 100%; }
+}
+
+@media (width < 768px) {
+  :root { --size-control: 44px; --size-control-sm: 44px; --size-input: 44px; }
+  input:not([type=checkbox], [type=radio]), select, textarea { font-size: 16px; }
+}

@@ -1770,7 +1770,7 @@ fn Checklist(setup: Setup) -> impl IntoView {
     }
 }
 
-const ROW: &str = "grid grid-cols-[var(--size-label-col)_minmax(0,1fr)] gap-4 border-t border-line-2 py-2.5 first:border-t-0";
+const ROW: &str = "grid grid-cols-[var(--size-label-col)_minmax(0,1fr)] gap-4 max-md:grid-cols-1 max-md:gap-0.5 wrap-anywhere border-t border-line-2 py-2.5 first:border-t-0";
 
 /// One labelled input; `hint` sits under it and describes it.
 #[component]
@@ -1810,7 +1810,7 @@ fn PasswordField(
                     type=move || if shown.get() { "text" } else { "password" }
                     autocomplete=autocomplete aria-describedby=hint.map(|_| "password-hint")/>
                 <button type="button" aria-pressed=move || shown.get().to_string()
-                    class="absolute top-1 right-1 h-7 rounded-xs px-2 text-sm font-medium text-action"
+                    class="absolute top-1 right-1 h-7 rounded-xs px-2 text-sm font-medium text-action max-md:top-0 max-md:right-0 max-md:h-11"
                     on:click=move |_| shown.update(|s| *s = !*s)>
                     {move || if shown.get() { "Hide" } else { "Show" }}
                     <span class="sr-only">" password"</span>
@@ -1857,7 +1857,7 @@ fn AuthCard(
             <span class="logo !m-0" aria-hidden="true">"H"</span>
             "HRMS"
         </a>
-        <div class="grid justify-center px-6 pt-4 pb-16 min-[900px]:pt-12">
+        <div class="grid auto-cols-auto justify-center px-6 pt-4 pb-16 min-[900px]:pt-12">
             <div class="w-[min(420px,calc(100vw-48px))] rounded-lg border border-line bg-surface p-8">
                 <a class="link -mt-3 mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm" href="/">
                     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1897,7 +1897,7 @@ pub(crate) fn sending() -> RwSignal<bool> {
 #[component]
 fn Submit(pending: Signal<bool>, idle: &'static str, busy: &'static str) -> impl IntoView {
     view! {
-        <button type="submit" class="btn pri mt-1 min-h-10 w-full justify-center"
+        <button type="submit" class="btn pri mt-1 min-h-10 w-full justify-center max-md:min-h-11"
             disabled=move || pending.get() aria-busy=move || pending.get().to_string()>
             {move || pending.get().then(|| view! {
                 <span aria-hidden="true" class="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white motion-reduce:animate-none"></span>
@@ -2090,7 +2090,7 @@ const SECTIONS: [(&str, &str); 7] = [
     ("history", "History"),
     ("access_log", "Access log"),
 ];
-const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 font-medium text-ink-2 no-underline \
+const SECTION_LINK: &str = "-mx-2.5 rounded-sm px-2.5 py-2 max-md:py-3 font-medium text-ink-2 no-underline \
     hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:text-ink \
     aria-[current=page]:shadow-[inset_0_0_0_1px_var(--color-line)]";
 
@@ -2157,7 +2157,7 @@ fn form_bar(
 const FIX_ONE: &str = "1 thing to fix before you continue. Nothing else was lost.";
 const SELECT: &str = "h-(--size-input) rounded-sm border border-line-input bg-surface px-2.5 text-md \
     text-ink focus:border-action focus:outline-2 focus:outline-action aria-invalid:border-danger";
-const OPTION: &str = "flex min-h-9 cursor-pointer items-center gap-2 rounded-sm border \
+const OPTION: &str = "flex min-h-9 max-md:min-h-11 cursor-pointer items-center gap-2 rounded-sm border \
     border-line-input px-3 font-medium text-ink has-checked:border-action has-checked:bg-action-tint \
     has-checked:shadow-[inset_0_0_0_1px_var(--color-action)] has-focus-visible:outline-2 \
     has-focus-visible:outline-offset-2 has-focus-visible:outline-action";
@@ -2424,7 +2424,8 @@ fn LeaveForm(
                 </tr>
             })}
             <tr class="border-t border-line-2 align-top" hidden=move || removed.get()>
-                <td class="py-2 pr-2">
+                // the name stays in view while the row scrolls sideways (design-system §13)
+                <td class="sticky left-0 z-1 bg-surface py-2 pr-2">
                     <input type="hidden" name=f("id") value=r.id.clone() disabled=move || removed.get()/>
                     <input class=INPUT name=f("name") value=r.name.clone() aria-label="Leave type name"
                         disabled=move || removed.get()
@@ -2480,11 +2481,11 @@ fn LeaveForm(
                 "The kinds of leave people can take and how many days each gets a year.")}
             <div class="grid gap-4 px-6 pt-5 pb-6">
                 <Alert message=alert/>
-                <div class="overflow-x-auto">
+                <div class="relative overflow-x-auto">
                     <table class="w-full min-w-170 border-collapse text-left">
                         <thead>
                             <tr class="text-xs font-semibold text-ink-3">
-                                <th class="pb-2 font-semibold">"Leave type"</th>
+                                <th class="sticky left-0 z-1 bg-surface pb-2 font-semibold">"Leave type"</th>
                                 <th class="pb-2 text-center font-semibold">"Paid"</th>
                                 <th class="pb-2 font-semibold">"Days a year"</th>
                                 <th class="pb-2 text-center font-semibold">"Carry over unused days"</th>
@@ -3101,7 +3102,7 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
             .cloned()
             .collect::<Vec<_>>()
     };
-    let td = "border-t border-line-2 px-4 py-2.5 align-middle";
+    let td = "border-t border-line-2 px-4 py-2.5 align-middle max-md:border-0 max-md:p-0 max-md:empty:hidden";
     let th = "whitespace-nowrap border-b border-line px-4 py-2.5 text-left text-sm font-regular text-ink-3";
     let empty = |title: String, text: &'static str, actions: AnyView| {
         view! {
@@ -3135,7 +3136,7 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
                 <div class="flex flex-wrap gap-1.5 min-[1100px]:ml-auto" role="group" aria-label="Status">
                     {STATUSES.into_iter().zip(counts).map(|((s, label, _), n)| view! {
                         <button type="button" aria-pressed=move || (status.get() == s).to_string()
-                            class="min-h-7 rounded-sm border border-line bg-surface px-2.5 text-sm font-medium text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface"
+                            class="min-h-7 max-md:min-h-11 rounded-sm border border-line bg-surface px-2.5 text-sm font-medium text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface"
                             on:click=move |_| status.set(s)>
                             {label}" "<span class="tabular-nums">{n}</span>
                         </button>
@@ -3170,36 +3171,38 @@ fn Directory(rows: Vec<Person>, hr: bool) -> impl IntoView {
                 let n = list.len();
                 let of = STATUSES.into_iter().zip(counts).find(|((k, ..), _)| *k == s).map_or(current, |(_, c)| c);
                 view! {
-                    <div class="overflow-x-auto">
-                        <table class="w-full border-collapse">
-                            <thead><tr>
-                                <th class=th>"Name"</th>
-                                <th class=th>"Job title"</th>
-                                <th class=th.to_owned() + " max-[1099px]:hidden">"Department"</th>
-                                <th class=th.to_owned() + " max-[1279px]:hidden">"Manager"</th>
-                                <th class=th>"Status"</th>
+                    <div class="relative overflow-x-auto">
+                        // below 768 each row is a card: name on its own line, title and status under it.
+                        // display:block drops a table's semantics, so the roles put them back.
+                        <table class="w-full border-collapse max-md:block" role="table">
+                            <thead class="max-md:sr-only" role="rowgroup"><tr role="row">
+                                <th class=th role="columnheader">"Name"</th>
+                                <th class=th role="columnheader">"Job title"</th>
+                                <th class=th.to_owned() + " max-[1099px]:hidden" role="columnheader">"Department"</th>
+                                <th class=th.to_owned() + " max-[1279px]:hidden" role="columnheader">"Manager"</th>
+                                <th class=th role="columnheader">"Status"</th>
                             </tr></thead>
-                            <tbody>
+                            <tbody class="max-md:block" role="rowgroup">
                                 {list.into_iter().map(|(id, name, email, title, department, manager, status, incomplete)| {
                                     let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
                                     let label = STATUSES.iter().find(|(k, ..)| *k == status).map_or("", |(_, l, _)| l);
                                     let chip = if status == "employed" { "chip ok" } else { "chip" };
                                     let none = || view! { <span class="text-ink-3">"None"</span> };
                                     view! {
-                                        <tr class="hover:bg-surface-hover [&:first-child>td]:border-t-0">
-                                            <td class=td>
+                                        <tr class="hover:bg-surface-hover [&:first-child>td]:border-t-0 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:border-t max-md:border-line-2 max-md:px-4 max-md:py-3 max-md:first:border-t-0 max-md:relative" role="row">
+                                            <td class=td.to_owned() + " max-md:basis-full" role="cell">
                                                 <div class="flex items-center gap-2.5">
                                                     <span class="av" aria-hidden="true">{initials}</span>
                                                     <span>
-                                                        <a class="font-medium text-ink no-underline hover:text-action" href=format!("/people/{id}")>{name}</a>
-                                                        <small class="block text-xs text-ink-3">{email}</small>
+                                                        <a class="font-medium text-ink no-underline hover:text-action max-md:after:absolute max-md:after:inset-0" href=format!("/people/{id}")>{name}</a>
+                                                        <small class="block text-xs text-ink-3 wrap-anywhere">{email}</small>
                                                     </span>
                                                 </div>
                                             </td>
-                                            <td class=td>{title}</td>
-                                            <td class=td.to_owned() + " max-[1099px]:hidden">{department}</td>
-                                            <td class=td.to_owned() + " max-[1279px]:hidden">{manager.map_or_else(|| none().into_any(), |m| m.into_any())}</td>
-                                            <td class=td><span class=chip>{label}</span>{incomplete.then(|| view! { " "<span class="chip">"Incomplete"</span> })}</td>
+                                            <td class=td role="cell">{title}</td>
+                                            <td class=td.to_owned() + " max-[1099px]:hidden" role="cell">{department}</td>
+                                            <td class=td.to_owned() + " max-[1279px]:hidden" role="cell">{manager.map_or_else(|| none().into_any(), |m| m.into_any())}</td>
+                                            <td class=td role="cell"><span class=chip>{label}</span>{incomplete.then(|| view! { " "<span class="chip">"Incomplete"</span> })}</td>
                                         </tr>
                                     }
                                 }).collect_view()}
