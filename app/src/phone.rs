@@ -780,10 +780,9 @@ pub fn Documents() -> impl IntoView {
     }
 }
 
-/// E5 Notifications (#113, not designed: built from E3's patterns): HR's decisions on the
-/// Employee's changes, newest first, the unread ones marked New. Opening it marks them read.
-/// Complete without JavaScript.
-// shortcut: decisions on changes only; leave decisions come with M5
+/// E5 Notifications (#113, not designed: built from E3's patterns): decisions on the Employee's
+/// changes and leave (#153), newest first, the unread ones marked New. Opening it marks them
+/// read. Complete without JavaScript.
 #[component]
 pub fn Notifications() -> impl IntoView {
     let list = Resource::new(|| (), |_| my_notifications());
@@ -796,8 +795,8 @@ pub fn Notifications() -> impl IntoView {
                         let rows = if notes.is_empty() {
                             view! {
                                 <p class="p-4 text-sm text-ink-2">
-                                    "Nothing yet. When HR approves or declines a change you sent from "
-                                    <a class="link" href="/me">"your profile"</a>", it shows here."
+                                    "Nothing yet. When your leave, or a change you sent from "
+                                    <a class="link" href="/me">"your profile"</a>", is approved or declined, it shows here."
                                 </p>
                             }.into_any()
                         } else {

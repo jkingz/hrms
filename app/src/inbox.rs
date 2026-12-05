@@ -1,9 +1,11 @@
-//! S7 Inbox, HR's home (#98, TRD §11): computed on each load, nothing stored. For now its only
-//! items are proposed changes to approve (#108) and rows of finished imports that didn't become Employees, fixed here one at a time.
+//! S7 Inbox, HR's home (#98, TRD §11): computed on each load, nothing stored. Its items are rows of
+//! finished imports that didn't become Employees, fixed here one at a time; leave waiting on the
+//! User (#153), which for HR is leave from Employees with no Manager; and proposed changes to
+//! approve (#108). A Manager's home is the same inbox with their Direct reports' leave only.
 //! With nothing to fix, home is the S3 setup checklist until setup is done, then "You're up to date";
 //! `?item=setup` opens the checklist from the queue. Chips and groups follow S7 (#104).
-// shortcut: imports and proposed changes are the only items; leave and reminders join in M5
 
+use crate::decide_leave::{DecideLeave, LeavePane, Request};
 use crate::{Alert, INPUT, INTERNAL, LABEL, failure};
 use leptos::form::ActionForm;
 use leptos::prelude::*;
@@ -133,7 +135,8 @@ pub async fn inbox_count() -> Result<i64, ServerFnError> {
     crate::auth::in_session(async |c, user| {
         let imports = crate::import::to_fix_count(c, &user).await?;
         let changes = crate::decide::count(c, &user).await?;
-        Ok(imports.zip(changes).map(|(a, b)| a + b))
+        let leave = crate::decide_leave::store::count(c, &user).await?;
+        Ok(imports.zip(changes).map(|(a, b)| a + b + leave))
     })
     .await
     .map_err(|e| crate::internal("inbox count", e))?
@@ -188,24 +191,29 @@ pub async fn decide_change(
 }
 
 /// Item types in chip order: the `?type=` value, its chip label and its queue group.
-// shortcut: Pinned and Reminders join with their items (M5–M7)
-const KINDS: [(&str, &str, &str); 2] = [
+// shortcut: Pinned and Reminders join with their items (M6–M7)
+const KINDS: [(&str, &str, &str); 3] = [
     ("imports", "Imports", "Blocking"),
+    ("leave", "Leave", "Leave requests"),
     ("approvals", "Approvals", "Approvals"),
 ];
 
-/// The split queue and pane: chips, then the queue (imports with rows to fix, then proposed
-/// changes), then the setup checklist while it's unfinished. `rows` and `approvals` are never
-/// both empty.
+/// The split queue and pane: chips, then the queue (imports with rows to fix, then leave, then
+/// proposed changes), then the setup checklist while it's unfinished. `rows`, `leave` and
+/// `approvals` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
+/// leave is its own group.
 #[component]
 pub fn Inbox(
     rows: Vec<RowToFix>,
+    leave: Vec<Request>,
     approvals: Vec<Approval>,
     item: Option<String>,
     kind: Option<String>,
     setup_done: bool,
+    hr: bool,
     fix: ServerAction<FixImportRow>,
     decide: ServerAction<DecideChange>,
+    decide_leave: ServerAction<DecideLeave>,
 ) -> impl IntoView {
     let mut jobs: Vec<(String, String, usize)> = vec![];
     for r in &rows {
@@ -215,17 +223,19 @@ pub fn Inbox(
         }
     }
     let kind = kind.filter(|k| KINDS.iter().any(|(t, ..)| t == k));
-    let (imports, changes) = (jobs.len(), approvals.len());
-    // a type filter hides the other kind's items, and the pane follows the first one left
-    let (show_jobs, show_changes) = match kind.as_deref() {
-        Some("imports") => (true, false),
-        Some("approvals") => (false, true),
-        _ => (true, true),
+    let (imports, leaves, changes) = (jobs.len(), leave.len(), approvals.len());
+    // a type filter hides the other kinds' items, and the pane follows the first one left
+    let (show_jobs, show_leave, show_changes) = match kind.as_deref() {
+        Some("imports") => (true, false, false),
+        Some("leave") => (false, true, false),
+        Some("approvals") => (false, false, true),
+        _ => (true, true, true),
     };
     let ids = jobs
         .iter()
         .filter(|_| show_jobs)
         .map(|j| &j.0)
+        .chain(leave.iter().filter(|_| show_leave).map(|r| &r.id))
         .chain(
             approvals
                 .iter()
@@ -239,7 +249,7 @@ pub fn Inbox(
         .or(ids.first())
         .map(|id| (*id).clone())
         .unwrap_or_default();
-    let n = imports + changes;
+    let n = imports + leaves + changes;
     let summary = if n == 1 {
         "1 thing needs you.".to_owned()
     } else {
@@ -248,7 +258,7 @@ pub fn Inbox(
     let chip = "inline-flex min-h-7 items-center rounded-sm border border-line bg-surface px-2.5 text-sm font-medium \
         text-ink-2 aria-[current=true]:border-ink aria-[current=true]:bg-ink aria-[current=true]:text-surface";
     let chips = std::iter::once(("", "All", n))
-        .chain(KINDS.iter().zip([imports, changes]).map(|((t, label, _), c)| (*t, *label, c)))
+        .chain(KINDS.iter().zip([imports, leaves, changes]).map(|((t, label, _), c)| (*t, *label, c)))
         .filter(|(_, _, count)| *count > 0)
         .map(|(t, label, count)| {
             let href = if t.is_empty() { "/".to_owned() } else { format!("/?type={t}") };
@@ -260,7 +270,9 @@ pub fn Inbox(
         .as_ref()
         .map_or(String::new(), |k| format!("type={k}&"));
     let failed = move || {
-        matches!(fix.value().get(), Some(Err(_))) || matches!(decide.value().get(), Some(Err(_)))
+        matches!(fix.value().get(), Some(Err(_)))
+            || matches!(decide.value().get(), Some(Err(_)))
+            || matches!(decide_leave.value().get(), Some(Err(_)))
     };
     let item_class = "grid w-full gap-0.5 border-t border-line-2 px-5 py-3 hover:bg-surface-hover \
         aria-[current=true]:bg-action-tint aria-[current=true]:shadow-[inset_0_0_0_1.5px_var(--color-action)]";
@@ -279,6 +291,36 @@ pub fn Inbox(
             }
         })
         .collect_view();
+    let leave_queue = leave
+        .iter()
+        .filter(|_| show_leave)
+        .map(|r| {
+            let current = r.id == selected;
+            let (title, sub) = if r.approver.is_none() {
+                (format!("{} has no manager", r.who), format!("Their {} leave request came to you · {}", r.kind.to_lowercase(), r.dates))
+            } else {
+                (format!("{} wants {} off", r.who, r.dates), format!("{} leave · {}", r.kind, crate::decide_leave::working(r.days)))
+            };
+            let clash = r.overlap.first().map(|(who, ..)| {
+                let first = who.split(' ').next().unwrap_or_default().to_owned();
+                view! { <span class="chip pending mt-1.5 justify-self-start">{format!("Overlaps {first}")}</span> }
+            });
+            view! {
+                <li><a class=item_class href=format!("/?{prefix}item={}", r.id) aria-current=current.then_some("true")
+                    class=("!bg-danger-tint", move || current && failed()) on:click=move |_| decide_leave.clear()>
+                    <b class="font-medium">{title}</b>
+                    <span class="text-sm text-ink-2">{sub}</span>
+                    {clash}
+                    {move || (current && failed()).then(|| view! { <span class="chip danger mt-1.5 justify-self-start">"Couldn't decide"</span> })}
+                </a></li>
+            }
+        })
+        .collect_view();
+    let (blocking_leave, own_leave) = if hr {
+        (Some(leave_queue), None)
+    } else {
+        (None, Some(leave_queue))
+    };
     let approval_queue = approvals
         .iter()
         .filter(|_| show_changes)
@@ -331,9 +373,12 @@ pub fn Inbox(
             }
             .into_any()
         }
-        None => match approvals.into_iter().find(|a| a.id == selected) {
-            Some(a) => view! { <ApprovalPane a decide/> }.into_any(),
-            None => ().into_any(),
+        None => match leave.into_iter().find(|r| r.id == selected) {
+            Some(r) => view! { <LeavePane r decide=decide_leave/> }.into_any(),
+            None => match approvals.into_iter().find(|a| a.id == selected) {
+                Some(a) => view! { <ApprovalPane a decide/> }.into_any(),
+                None => ().into_any(),
+            },
         },
     };
     view! {
@@ -344,12 +389,16 @@ pub fn Inbox(
                     <p class="mt-1 mb-3 text-ink-2">{summary}</p>
                     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">{chips}</div>
                 </div>
-                {(show_jobs && imports > 0).then(|| view! {
+                {((show_jobs && imports > 0) || (hr && show_leave && leaves > 0)).then(|| view! {
                     <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[0].2}</h2>
-                    <ul>{queue}</ul>
+                    <ul>{queue}{blocking_leave}</ul>
+                })}
+                {(!hr && show_leave && leaves > 0).then(|| view! {
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[1].2}</h2>
+                    <ul>{own_leave}</ul>
                 })}
                 {(show_changes && changes > 0).then(|| view! {
-                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[1].2}</h2>
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[2].2}</h2>
                     <ul>{approval_queue}</ul>
                 })}
                 {(!setup_done && kind.is_none()).then(|| view! {
@@ -446,15 +495,20 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "row" } else { "rows" }
 }
 
-/// S7's empty state, once setup is done and nothing needs HR.
+/// S7's empty state, once setup is done and nothing needs HR, or a Manager.
 // shortcut: "Coming up" lists nothing yet: leavers' last days arrive with offboarding (S13), the payroll export in M6, expiring documents in M7
 #[component]
-fn UpToDate() -> impl IntoView {
+fn UpToDate(hr: bool) -> impl IntoView {
+    let says = if hr {
+        "Nothing needs you right now. New requests, profile changes and reminders will show up here."
+    } else {
+        "No leave requests from your team. New ones show up here, with who else is off."
+    };
     view! {
         <div class="grid min-h-[60vh] place-items-center text-center">
             <div class="grid max-w-[420px] justify-items-center gap-2">
                 <h1 class="text-xl font-semibold text-ink">"You're up to date"</h1>
-                <p class="text-ink-2">"Nothing needs you right now. New requests, profile changes and reminders will show up here."</p>
+                <p class="text-ink-2">{says}</p>
             </div>
         </div>
     }
@@ -504,20 +558,24 @@ fn RowCard(r: RowToFix, fix: ServerAction<FixImportRow>) -> impl IntoView {
     }
 }
 
-/// The import rows and the proposed changes, as loaded.
+/// The import rows, the leave and the proposed changes, as loaded.
 pub type Queue = (
     Result<Vec<RowToFix>, ServerFnError>,
+    Result<Vec<Request>, ServerFnError>,
     Result<Vec<Approval>, ServerFnError>,
 );
 
-/// HR home: the inbox when something needs HR; with nothing, the checklist until setup is done
-/// (and at `?item=setup`), then "You're up to date". A decision's result, with Undo, sits above.
+/// HR's or a Manager's home: the inbox when something needs them; with nothing, HR's checklist
+/// until setup is done (and at `?item=setup`), then "You're up to date". A decision's result,
+/// with Undo for a change, sits above.
 pub fn home(
     rows: Option<Queue>,
     fix: ServerAction<FixImportRow>,
     decide: ServerAction<DecideChange>,
+    decide_leave: ServerAction<DecideLeave>,
     checklist: AnyView,
     setup_done: bool,
+    hr: bool,
 ) -> AnyView {
     let done = move || {
         fix.value().get().and_then(Result::ok).map(|added| match added {
@@ -548,6 +606,11 @@ pub fn home(
             </div>
         })
     };
+    let leave_toast = move || {
+        decide_leave.value().get().and_then(Result::ok).map(|text| view! {
+            <div role="status" class="fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-md bg-ink px-4 py-3 text-sm text-surface">{text}</div>
+        })
+    };
     // tracked, so picking a queue item re-renders the page
     let (item, kind) = {
         let q = use_query_map().read();
@@ -556,16 +619,19 @@ pub fn home(
     let setup = item.as_deref() == Some("setup");
     // the result sits above the view, so it outlives the last row leaving the inbox
     let page = match rows {
-        Some((Ok(rows), Ok(approvals))) if !(rows.is_empty() && approvals.is_empty()) && !setup => {
-            view! { <Inbox rows approvals item kind setup_done fix decide/> }.into_any()
+        Some((Ok(rows), Ok(leave), Ok(approvals)))
+            if !(rows.is_empty() && leave.is_empty() && approvals.is_empty()) && !setup =>
+        {
+            view! { <Inbox rows leave approvals item kind setup_done hr fix decide decide_leave/> }
+                .into_any()
         }
-        Some((Ok(_), Ok(_))) if setup_done && !setup => view! { <UpToDate/> }.into_any(),
-        Some((Err(e), _) | (_, Err(e))) if !setup => {
+        Some((Ok(_), Ok(_), Ok(_))) if setup_done && !setup => view! { <UpToDate hr/> }.into_any(),
+        Some((Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e))) if !setup => {
             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
             // the rows come from HR's home page, so Retry reloads it
             view! { <crate::Failed message=m retry=|_| { _ = window().location().reload(); }/> {checklist} }.into_any()
         }
         _ => checklist,
     };
-    view! { {done} {page} {toast} }.into_any()
+    view! { {done} {page} {toast} {leave_toast} }.into_any()
 }
