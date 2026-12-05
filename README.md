@@ -75,6 +75,14 @@ Then, with the server up:
 npm test --prefix end2end
 ```
 
+`tests/visual.spec.ts` compares each page at 360, 768 and 1280 with a baseline in `end2end/tests/visual.spec.ts-snapshots/`. The baselines are Linux renders, as in CI, so the test skips on macOS. After an intended visual change, with the release server up, re-render them in Playwright's Linux image (needs Docker) and commit the PNGs:
+
+```bash
+npm run test:visual:update --prefix end2end
+```
+
+When it fails in CI, the run's `playwright-results` artifact holds the expected, actual and diff images.
+
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs this chain, then the end-to-end tests against the release build, against Postgres 19 on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and a WebAssembly size limit (1 MB gzipped). The container image builds in [.github/workflows/image.yml](.github/workflows/image.yml) on every push to `main`, and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow. On `main` it also pushes the image and deploys staging (below).
 
 ## Docker

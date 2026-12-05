@@ -2481,7 +2481,8 @@ fn LeaveForm(
                 "The kinds of leave people can take and how many days each gets a year.")}
             <div class="grid gap-4 px-6 pt-5 pb-6">
                 <Alert message=alert/>
-                <div class="relative overflow-x-auto">
+                // focusable, so the sideways scroll works by keyboard even with no rows (axe scrollable-region-focusable)
+                <div class="relative overflow-x-auto" tabindex="0" role="region" aria-label="Leave types">
                     <table class="w-full min-w-170 border-collapse text-left">
                         <thead>
                             <tr class="text-xs font-semibold text-ink-3">

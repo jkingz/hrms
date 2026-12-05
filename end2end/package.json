@@ -2,7 +2,8 @@
   "name": "hrms-end2end",
   "private": true,
   "scripts": {
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:visual:update": "./visual-update.sh"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

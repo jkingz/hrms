@@ -92,6 +92,13 @@ jobs:
           target/release/server &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/healthz
           npm test --prefix end2end
+      # a visual diff's expected, actual and diff images (tests/visual.spec.ts)
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: end2end/test-results/
+          retention-days: 7
 
   audit:
     name: dependency audit
