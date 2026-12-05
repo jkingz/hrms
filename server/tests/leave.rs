@@ -506,11 +506,7 @@ async fn leave_waits_on_its_approver_and_hr_has_the_leave_with_no_manager(pool: 
         decide(&mut c, &sam_user, &sams, true, "").await.unwrap(),
         not_yours
     );
-    // shortcut: HR deciding a Manager's request is the Override (#154)
-    assert_eq!(
-        decide(&mut c, &hana_user, &sams, true, "").await.unwrap(),
-        not_yours
-    );
+    // HR deciding it instead is the Override (#154), in its own test
     let status: String =
         sqlx::query_scalar("select status::text from leave_request where id = $1::uuid")
             .bind(&sams)
@@ -649,5 +645,191 @@ async fn deciding_writes_history_notifies_the_employee_and_moves_the_balance(poo
                 Some("Stocktake that day".into())
             ),
         ]
+    );
+}
+
+/// Sam reports to Ruth, an Employee-role User, and asks for Annual leave from `from` to `to`.
+async fn sams_leave(pool: &PgPool, from: &str, to: &str) -> (String, String, String, String) {
+    let (ruth_user, ruth, sam_user, _) = acme(pool).await;
+    sqlx::query("update employee set manager_id = $1::uuid where first_name = 'Sam'")
+        .bind(&ruth)
+        .execute(pool)
+        .await
+        .unwrap();
+    let id = annual_leave(pool, &sam_user, from, to).await;
+    (ruth_user, sam_user, hana_user(pool).await, id)
+}
+
+/// Each Notification about leave as (whose, kind, body), oldest first.
+async fn told(pool: &PgPool) -> Vec<(String, String, String)> {
+    sqlx::query_as(
+        "select u.email::text, n.kind, n.body from notification n join app_user u on u.id = n.user_id
+         where n.subject_type = 'leave_request' order by n.created_at, n.kind",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_decides_instead_of_the_manager_and_both_are_told(pool: PgPool) {
+    use app::decide_leave::store::{decide, detail, redate};
+    let (ruth_user, sam_user, hana_user, sams) =
+        sams_leave(&pool, "2026-03-02", "2026-03-03").await;
+    let mut c = pool.acquire().await.unwrap();
+
+    let as_hr = detail(&mut c, &hana_user, &sams).await.unwrap().unwrap();
+    assert_eq!(
+        (as_hr.can_decide, as_hr.overriding, as_hr.can_redate),
+        (true, true, true)
+    );
+    let as_manager = detail(&mut c, &ruth_user, &sams).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            as_manager.can_decide,
+            as_manager.overriding,
+            as_manager.can_redate
+        ),
+        (true, false, false)
+    );
+    // the approver on record can't change the dates
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        redate(
+            &mut tx,
+            &ruth_user,
+            &sams,
+            "2026-03-02",
+            "2026-03-02",
+            "Shorter"
+        )
+        .await
+        .unwrap(),
+        Err("Only HR admins can change the dates of leave.".to_owned())
+    );
+    drop(tx);
+
+    decide(&mut c, &hana_user, &sams, true, "")
+        .await
+        .unwrap()
+        .unwrap();
+    let r = detail(&mut c, &sam_user, &sams).await.unwrap().unwrap();
+    assert_eq!(
+        r.history[1].0,
+        "Approved by Hana Kim (HR), instead of Ruth X"
+    );
+    let notes = told(&pool).await;
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.0 == "Sam@acme.test" && n.1 == "leave_approved"),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().any(|n| n.0 == "Ruth@acme.test"
+            && n.1 == "leave_overridden"
+            && n.2.starts_with("Hana Kim approved Sam's Annual leave")
+            && n.2.ends_with("instead of you.")),
+        "{notes:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_changes_the_dates_recounting_days_and_months_or_nothing_changes(pool: PgPool) {
+    use app::decide_leave::store::{detail, redate};
+    // Mon 26 Jan – Fri 6 Feb 2026: 10 Working days
+    let (_, sam_user, hana_user, sams) = sams_leave(&pool, "2026-01-26", "2026-02-06").await;
+    annual_leave(&pool, &sam_user, "2026-03-02", "2026-03-03").await;
+    let fail = |why: &str| Err(format!("Couldn't change the dates: {why}"));
+    let mut tx = pool.begin().await.unwrap();
+    let r = |from: &'static str, to: &'static str, why: &'static str| (from, to, why);
+    for ((from, to, why), want) in [
+        (
+            r("2026-01-26", "2026-02-06", "Same"),
+            Err("These are the dates already. Choose new ones, or approve it as it is.".to_owned()),
+        ),
+        (
+            r("2026-01-28", "2026-02-03", ""),
+            Err("Couldn't change the dates: say why, which the Employee will see.".to_owned()),
+        ),
+        (
+            r("2026-01-31", "2026-02-01", "Weekend"),
+            fail("these days are all weekends or holidays."),
+        ),
+        (
+            r("2026-03-03", "2026-03-04", "Clash"),
+            fail(&format!(
+                "Sam already has leave on {}.",
+                app::leave::range("2026-03-02", "2026-03-03", "YYYY-MM-DD")
+            )),
+        ),
+    ] {
+        assert_eq!(
+            redate(&mut tx, &hana_user, &sams, from, to, why)
+                .await
+                .unwrap(),
+            want
+        );
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(
+        months(&pool, &sams).await,
+        [
+            ("2026-01-01".into(), 5.0, 0.0),
+            ("2026-02-01".into(), 5.0, 0.0)
+        ],
+        "a refusal leaves the months as they were"
+    );
+
+    // Wed 28 Jan – Tue 3 Feb: 3 + 2 Working days, approved
+    let mut tx = pool.begin().await.unwrap();
+    let done = redate(
+        &mut tx,
+        &hana_user,
+        &sams,
+        "2026-01-28",
+        "2026-02-03",
+        "Agreed by phone",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    tx.commit().await.unwrap();
+    let dates = app::leave::range("2026-01-28", "2026-02-03", "YYYY-MM-DD");
+    assert_eq!(done, format!("Changed Sam's leave to {dates} and approved"));
+    assert_eq!(
+        months(&pool, &sams).await,
+        [
+            ("2026-01-01".into(), 3.0, 0.0),
+            ("2026-02-01".into(), 2.0, 0.0)
+        ]
+    );
+    let mut c = pool.acquire().await.unwrap();
+    let r = detail(&mut c, &sam_user, &sams).await.unwrap().unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.days, r.balance),
+        ("approved", 5.0, Some((20.0, 15.0, 2026)))
+    );
+    let was = app::leave::range("2026-01-26", "2026-02-06", "YYYY-MM-DD");
+    assert_eq!(
+        r.history[1].0,
+        format!("Dates changed by Hana Kim from {was} to {dates}: Agreed by phone")
+    );
+    assert_eq!(
+        r.history[2].0,
+        "Approved by Hana Kim (HR), instead of Ruth X"
+    );
+    let notes = told(&pool).await;
+    assert!(
+        notes.iter().any(|n| n.0 == "Sam@acme.test"
+            && n.2 == format!("Annual leave changed to {dates} and approved: Agreed by phone")),
+        "{notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.0 == "Ruth@acme.test" && n.1 == "leave_overridden"),
+        "{notes:?}"
     );
 }

@@ -423,7 +423,7 @@ pub async fn leave_form(
         let (plan, problem) = if from.is_empty() || to.is_empty() {
             (None, None)
         } else {
-            match store::plan(c, &me, &kind, &from, &to).await? {
+            match store::plan(c, &me, &kind, &from, &to, None).await? {
                 Ok(p) => (Some(p), None),
                 Err(r) => (None, Some(say(&r, &date_format))),
             }
@@ -944,12 +944,14 @@ pub mod store {
     }
 
     /// What Employee `employee` asking for Leave type `kind` from `start` to `end` comes to.
+    /// `except` is a request being re-dated (#154), which doesn't overlap itself.
     pub async fn plan(
         c: &mut PgConnection,
         employee: &str,
         kind: &str,
         start: &str,
         end: &str,
+        except: Option<&str>,
     ) -> sqlx::Result<Result<Plan, Refusal>> {
         let (Some(from), Some(to)) = (count::day_number(start), count::day_number(end)) else {
             return Ok(Err(Refusal::BadDates));
@@ -1018,11 +1020,13 @@ pub mod store {
             "select id::text, start_date::text, end_date::text from leave_request
              where employee_id = $1::uuid and status in ('pending', 'approved')
                and daterange(start_date, end_date, '[]') && daterange($2::date, $3::date, '[]')
+               and id::text is distinct from $4
              order by start_date limit 1",
         )
         .bind(employee)
         .bind(start)
         .bind(end)
+        .bind(except)
         .fetch_optional(&mut *c)
         .await?;
         Ok(Ok(Plan {
@@ -1067,7 +1071,7 @@ pub mod store {
         if !crate::employees::lock(c, &employee).await? {
             return Ok(Err(Refusal::NotAllowed));
         }
-        let plan = match plan(c, &employee, kind, start, end).await? {
+        let plan = match plan(c, &employee, kind, start, end, None).await? {
             Ok(p) => p,
             Err(r) => return Ok(Err(r)),
         };
