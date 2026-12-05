@@ -119,7 +119,8 @@ fn Upload() -> impl IntoView {
                 on:submit=move |_| sent.set(true)>
                 <label class=LABEL>
                     "CSV file"
-                    <input class="text-md text-ink" type="file" name="file" accept=".csv,text/csv"/>
+                    // a file input's width is its button plus its label, too wide for a phone; percentages don't shrink it here
+                    <input class="text-md text-ink max-md:w-48" type="file" name="file" accept=".csv,text/csv"/>
                 </label>
                 <div class="flex flex-wrap justify-center gap-2">
                     <button type="submit" class="btn pri" disabled=move || sent.get()>"Upload"</button>
