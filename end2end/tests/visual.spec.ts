@@ -1,6 +1,7 @@
 // Visual baselines and axe at 360, 768 and 1280 (design-system §13, #126). A diff fails CI.
-// Baselines are Linux renders, as in CI, so macOS skips them; update them in Playwright's Linux
-// image with `npm run test:visual:update --prefix end2end` (README, Run).
+// Glyphs missing from the site's fonts (the ← arrow) fall back to system fonts, which differ from
+// machine to machine, so it runs only in Playwright's Linux image, in CI and in
+// `npm run test:visual --prefix end2end` (README, Run), which sets VISUAL.
 // shortcut: signed-out pages and an HR admin's only; Employee and manager pages need a second user,
 // which takes psql, missing from that image. Add them when the invite flow can make one in the UI.
 import { test, expect, type Page } from "@playwright/test";
@@ -8,7 +9,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 
 test.beforeEach(({}, info) => {
   test.skip(info.project.name !== "desktop", "sets its own widths");
-  test.skip(process.platform !== "linux", "baselines are Linux renders");
+  test.skip(!process.env.VISUAL, "runs in Playwright's Linux image: npm run test:visual");
 });
 
 async function shoot(page: Page, who: string, paths: string[]) {

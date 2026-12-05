@@ -92,6 +92,9 @@ jobs:
           target/release/server &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/healthz
           npm test --prefix end2end
+          # the visual baselines were rendered in this image; host networking keeps the server at 127.0.0.1
+          docker run --rm --network host -e VISUAL=1 -v "$PWD/end2end":/e2e -w /e2e \
+            mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test visual --project desktop
       # a visual diff's expected, actual and diff images (tests/visual.spec.ts)
       - if: failure()
         uses: actions/upload-artifact@v4

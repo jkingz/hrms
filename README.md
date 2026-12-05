@@ -75,10 +75,11 @@ Then, with the server up:
 npm test --prefix end2end
 ```
 
-`tests/visual.spec.ts` compares each page at 360, 768 and 1280 with a baseline in `end2end/tests/visual.spec.ts-snapshots/`. The baselines are Linux renders, as in CI, so the test skips on macOS. After an intended visual change, with the release server up, re-render them in Playwright's Linux image (needs Docker) and commit the PNGs:
+`tests/visual.spec.ts` compares each page at 360, 768 and 1280 with a baseline in `end2end/tests/visual.spec.ts-snapshots/`. Fonts differ between machines, so it runs only in Playwright's Linux image, in CI and here (needs Docker, and skips in a plain `npm test`). After an intended visual change, with the release server up, re-render the baselines and commit the PNGs:
 
 ```bash
-npm run test:visual:update --prefix end2end
+npm run test:visual --prefix end2end          # compare
+npm run test:visual:update --prefix end2end   # re-render
 ```
 
 When it fails in CI, the run's `playwright-results` artifact holds the expected, actual and diff images.

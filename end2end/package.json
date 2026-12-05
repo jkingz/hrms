@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "test": "playwright test",
-    "test:visual:update": "./visual-update.sh"
+    "test:visual:update": "./visual.sh --update-snapshots",
+    "test:visual": "./visual.sh"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
