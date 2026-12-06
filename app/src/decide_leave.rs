@@ -2,7 +2,9 @@
 //! decides it: the approver on record, which is the Employee's Manager when they sent it, or HR
 //! when they had none (flagged "missing manager"). S15 shows one request in any state; the
 //! approver approves it, or declines it with a reason, and the Employee is notified in the same
-//! transaction. Balances follow on their own: they sum approved days.
+//! transaction. Balances follow on their own: they sum approved days. An HR admin may decide
+//! instead of another approver, or change the dates (the Override, #154): the approver on
+//! record is told too, and S15's history says so.
 
 use crate::{Alert, Failed, INPUT, INTERNAL, LABEL, Skeleton, failure, signed_in, signed_in_page};
 use leptos::form::ActionForm;
@@ -22,6 +24,9 @@ pub struct Request {
     /// The Leave type's name
     pub kind: String,
     pub dates: String,
+    /// ISO first and last day, for Edit dates.
+    pub start: String,
+    pub end: String,
     pub days: f64,
     pub unpaid: f64,
     pub status: String,
@@ -38,6 +43,10 @@ pub struct Request {
     pub history: Vec<(String, String)>,
     /// Whether the asking User may approve or decline it now.
     pub can_decide: bool,
+    /// They would decide it as HR, instead of the approver on record (the Override).
+    pub overriding: bool,
+    /// They may change its dates: HR, while it is pending or approved.
+    pub can_redate: bool,
 }
 
 /// The inbox's leave: pending requests waiting on the signed-in User, oldest first.
@@ -67,21 +76,28 @@ pub async fn leave_request(id: String) -> Result<Option<Request>, ServerFnError>
         .ok_or_else(|| ServerFnError::new("Sign in to see this request."))
 }
 
-/// The approver's decision on request `id`: `verdict` is "approve", or "decline" with the
-/// `reason` the Employee will see. Returns what happened, for the toast.
+/// The approver's decision on request `id`: `verdict` is "approve", "decline" with the
+/// `reason` the Employee will see, or "redate" to `from`–`to` (ISO) with the reason, which
+/// approves it (HR). Returns what happened, for the toast.
 #[server]
 pub async fn decide_leave(
     id: String,
     verdict: String,
     #[server(default)] reason: String,
+    #[server(default)] from: String,
+    #[server(default)] to: String,
 ) -> Result<String, ServerFnError> {
-    let verb = if verdict == "decline" {
-        "decline"
-    } else {
-        "approve"
+    let verb = match verdict.as_str() {
+        "decline" => "decline",
+        "redate" => "change the dates",
+        _ => "approve",
     };
     let r = crate::auth::in_session(async |c, user| {
-        store::decide(c, &user, &id, verdict == "approve", reason.trim()).await
+        if verdict == "redate" {
+            store::redate(c, &user, &id, &from, &to, reason.trim()).await
+        } else {
+            store::decide(c, &user, &id, verdict == "approve", reason.trim()).await
+        }
     })
     .await
     .map_err(|e| {
@@ -118,6 +134,13 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
             Some(m) if !r.can_decide => view! {
                 <p class="rounded-md bg-bg px-4 py-2.5 text-sm text-ink-2">"Waiting for "<b class="font-semibold text-ink">{m.clone()}</b>{format!(", {}'s manager.", r.first)}</p>
             }.into_any(),
+            Some(m) if r.overriding => {
+                let first = m.split(' ').next().unwrap_or_default().to_owned();
+                view! {
+                    <p class="rounded-md bg-bg px-4 py-2.5 text-sm text-ink-2">"Waiting for "<b class="font-semibold text-ink">{m.clone()}</b>
+                        {format!(", {}'s manager. You can decide instead. {first} will see that you did.", r.first)}</p>
+                }.into_any()
+            }
             Some(_) => ().into_any(),
             None => view! {
                 <div class="grid gap-1 rounded-md border border-pending-line bg-pending-tint px-4 py-3 text-sm">
@@ -172,24 +195,67 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
         field("approve", r.id.clone()),
         field("decline", r.id.clone()),
     );
-    let actions = (open && r.can_decide).then(|| {
+    let decide_forms = (open && r.can_decide).then(|| {
+        view! {
+            <ActionForm action=decide attr:novalidate=true>
+                {approve_fields}
+                <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>"Approve"</button>
+            </ActionForm>
+            <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
+                {decline_fields}
+                <details class="grid gap-2">
+                    <summary class="btn cursor-pointer">"Decline…"</summary>
+                    <label class=LABEL>
+                        {reason_label}
+                        <textarea class=INPUT name="reason" rows="3" maxlength="500"></textarea>
+                    </label>
+                    <button type="submit" class="btn justify-self-start" disabled=pending>"Decline"</button>
+                </details>
+            </ActionForm>
+        }
+    });
+    let hint = match &r.approver {
+        Some(m) => format!(
+            "{} and {m} see this note. The change is logged in {}'s history",
+            r.first, r.first
+        ),
+        None => format!(
+            "{} sees this note. The change is logged in their history",
+            r.first
+        ),
+    };
+    let hint_id = format!("redate-{}", r.id);
+    let (redate_id, start, end) = (r.id.clone(), r.start.clone(), r.end.clone());
+    let redate_form = r.can_redate.then(|| {
+        view! {
+            <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
+                <input type="hidden" name="id" value=redate_id/>
+                <input type="hidden" name="verdict" value="redate"/>
+                <details class="grid gap-3">
+                    <summary class="btn cursor-pointer">"Edit dates…"</summary>
+                    <div class="grid gap-3 rounded-md border border-action-line bg-action-tint p-3.5">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label class=LABEL>"First day"<input class=INPUT type="date" name="from" value=start/></label>
+                            <label class=LABEL>"Last day"<input class=INPUT type="date" name="to" value=end/></label>
+                        </div>
+                        <label class=LABEL>
+                            "Why you're changing it"
+                            <textarea class=INPUT name="reason" rows="3" maxlength="500" aria-describedby=hint_id.clone()></textarea>
+                            <span id=hint_id class="text-xs font-normal text-ink-3">{hint}</span>
+                        </label>
+                        <button type="submit" class="btn pri justify-self-start" disabled=pending>
+                            {if open { "Save change and approve" } else { "Save change" }}
+                        </button>
+                    </div>
+                </details>
+            </ActionForm>
+        }
+    });
+    let actions = (decide_forms.is_some() || redate_form.is_some()).then(|| {
         view! {
             <div class="flex flex-wrap items-start gap-2 border-t border-line px-6 py-4">
-                <ActionForm action=decide attr:novalidate=true>
-                    {approve_fields}
-                    <button type="submit" class="btn pri" disabled=pending aria-busy=move || pending().to_string()>"Approve"</button>
-                </ActionForm>
-                <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
-                    {decline_fields}
-                    <details class="grid gap-2">
-                        <summary class="btn cursor-pointer">"Decline…"</summary>
-                        <label class=LABEL>
-                            {reason_label}
-                            <textarea class=INPUT name="reason" rows="3" maxlength="500"></textarea>
-                        </label>
-                        <button type="submit" class="btn justify-self-start" disabled=pending>"Decline"</button>
-                    </details>
-                </ActionForm>
+                {decide_forms}
+                {redate_form}
             </div>
         }
     });
@@ -278,29 +344,75 @@ pub mod store {
     const GONE: &str = "This request isn't here any more. Reload to see the inbox now.";
     const DECIDED: &str = "This request was decided or withdrawn already. Reload to see it now.";
     const NOT_YOURS: &str = "Only the approver on record can decide this request.";
+    const ONLY_HR: &str = "Only HR admins can change the dates of leave.";
+    const NO_WHY: &str = "Couldn't change the dates: say why, which the Employee will see.";
+    const LONG_WHY: &str = "Couldn't change the dates: keep the reason to 500 characters.";
+    const SAME: &str = "These are the dates already. Choose new ones, or approve it as it is.";
     const NO_REASON: &str = "Couldn't decline: give a reason, which the Employee will see.";
     const LONG_REASON: &str = "Couldn't decline: keep the reason to 500 characters.";
 
     /// Whose request, and who approves it: (employee, approver).
     type Owner = (String, Option<String>);
 
-    /// The User may decide leave of `employee` whose approver on record is `approver`: that
-    /// approver, or HR when there is none. HR deciding another approver's request is an Override.
-    // shortcut: HR deciding a request that waits on a Manager is the Override (#154), refused here until then
-    fn may_decide(me: &Actor, (employee, approver): &Owner) -> bool {
-        let (Ok(id), Ok(manager_id)) = (
-            employee.parse::<uuid::Uuid>(),
-            approver
-                .as_deref()
-                .map(str::parse::<uuid::Uuid>)
-                .transpose(),
-        ) else {
-            return false;
+    /// The request's Target: its Employee, with the approver on record in the Manager's place.
+    fn target((employee, approver): &Owner) -> Option<Target> {
+        Some(Target::Employee {
+            id: employee.parse().ok()?,
+            manager_id: approver.as_deref().map(str::parse).transpose().ok()?,
+        })
+    }
+
+    /// How the User may decide leave of `employee` whose approver on record is `approver`:
+    /// Some(false) as that approver (HR when there is none), Some(true) as HR instead of another
+    /// approver (the Override), None not at all.
+    fn decides_as(me: &Actor, owner: &Owner) -> Option<bool> {
+        let target = target(owner)?;
+        let Target::Employee { manager_id, .. } = target else {
+            return None;
         };
-        let target = Target::Employee { id, manager_id };
-        authorize(me, Action::DecideLeave, &target).is_ok()
-            && (manager_id == Some(me.employee_id)
-                || (manager_id.is_none() && me.role == Role::HrAdmin))
+        if manager_id == Some(me.employee_id) || (manager_id.is_none() && me.role == Role::HrAdmin)
+        {
+            authorize(me, Action::DecideLeave, &target)
+                .ok()
+                .map(|_| false)
+        } else {
+            authorize(me, Action::OverrideLeave, &target)
+                .ok()
+                .map(|_| true)
+        }
+    }
+
+    fn may_decide(me: &Actor, owner: &Owner) -> bool {
+        decides_as(me, owner).is_some()
+    }
+
+    fn may_redate(me: &Actor, owner: &Owner) -> bool {
+        target(owner).is_some_and(|t| authorize(me, Action::EditLeaveDates, &t).is_ok())
+    }
+
+    /// A Notification about request `id` for its Employee, or with `approver` for its approver on
+    /// record; nothing for someone without a login.
+    async fn tell(
+        c: &mut PgConnection,
+        id: &str,
+        approver: bool,
+        kind: &str,
+        body: &str,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "insert into notification (company_id, user_id, kind, subject_type, subject_id, body)
+             select r.company_id, u.id, $3, 'leave_request', r.id, $4
+             from leave_request r
+             join app_user u on u.employee_id = case when $2 then r.approver_id else r.employee_id end
+             where r.id::text = $1",
+        )
+        .bind(id)
+        .bind(approver)
+        .bind(kind)
+        .bind(body)
+        .execute(c)
+        .await
+        .map(|_| ())
     }
 
     /// The asking User may see this request on S15: they may decide it, they're HR, or it's theirs.
@@ -446,35 +558,67 @@ pub mod store {
                 .bind(id)
                 .fetch_one(&mut *c)
                 .await?;
-        let history: Vec<(String, String, String)> = sqlx::query_as(
-            "select f.new_value, coalesce(f.changed_by_name, 'Someone'),
-                    (f.changed_at at time zone co.time_zone)::date::text
+        // status changes, and each change of dates with its reason (written together, so they
+        // share a changed_at); `instead` when HR decided in the approver on record's place
+        type Line = (String, Option<String>, Option<String>, String, String, bool);
+        let rows: Vec<Line> = sqlx::query_as(
+            "select f.field, f.old_value, f.new_value, coalesce(f.changed_by_name, 'Someone'),
+                    (f.changed_at at time zone co.time_zone)::date::text,
+                    r.approver_id is not null and u.employee_id is distinct from r.approver_id
              from field_change f join company co on co.id = f.company_id
-             where f.entity = 'leave_request' and f.entity_id::text = $1 and f.field = 'status'
+             join leave_request r on r.id = f.entity_id
+             left join app_user u on u.id = f.changed_by
+             where f.entity = 'leave_request' and f.entity_id::text = $1
+               and f.field in ('status', 'start_date', 'end_date', 'override_reason')
              order by f.changed_at, f.id",
         )
         .bind(id)
         .fetch_all(&mut *c)
         .await?;
-        let history = history
-            .into_iter()
-            .map(|(s, by, on)| {
-                let what = match s.as_str() {
-                    "pending" => format!("Requested by {by}"),
-                    "approved" => format!("Approved by {by}"),
-                    "declined" => match &reason {
-                        Some(why) => format!("Declined by {by}: {why}"),
-                        None => format!("Declined by {by}"),
-                    },
-                    "withdrawn" => format!("Withdrawn by {by}"),
-                    other => format!("{} by {by}", capitalise(other)),
-                };
-                (what, date(&on, &fmt))
-            })
-            .collect();
+        let mut history = Vec::new();
+        let (mut from, mut to) = ((None, None), (None, None));
+        for (field, old, new, by, on, instead) in rows {
+            let on = date(&on, &fmt);
+            let by_hr = match (&approver, instead) {
+                (Some(a), true) => format!("{by} (HR), instead of {a}"),
+                _ => by.clone(),
+            };
+            let what = match (field.as_str(), new.as_deref().unwrap_or_default()) {
+                ("start_date", _) => {
+                    from = (old, new);
+                    continue;
+                }
+                ("end_date", _) => {
+                    to = (old, new);
+                    continue;
+                }
+                ("override_reason", why) => match (&from, &to) {
+                    ((Some(s0), Some(s1)), (Some(e0), Some(e1))) => format!(
+                        "Dates changed by {by} from {} to {}: {why}",
+                        range(s0, e0, &fmt),
+                        range(s1, e1, &fmt)
+                    ),
+                    _ => format!("Dates changed by {by}: {why}"),
+                },
+                (_, "pending") => format!("Requested by {by}"),
+                (_, "approved") => format!("Approved by {by_hr}"),
+                (_, "declined") => match &reason {
+                    Some(why) => format!("Declined by {by_hr}: {why}"),
+                    None => format!("Declined by {by_hr}"),
+                },
+                (_, "withdrawn") => format!("Withdrawn by {by}"),
+                (_, other) => format!("{} by {by}", capitalise(other)),
+            };
+            history.push((what, on));
+        }
         Ok(Some(Request {
             id: id.to_owned(),
             can_decide: status == "pending" && may_decide(&me, &owner),
+            overriding: status == "pending" && decides_as(&me, &owner) == Some(true),
+            can_redate: matches!(status.as_str(), "pending" | "approved")
+                && may_redate(&me, &owner),
+            start: start.clone(),
+            end: end.clone(),
             employee,
             who,
             first,
@@ -540,9 +684,9 @@ pub mod store {
         let Some((employee, approver, status, first, kind, start, end, fmt)) = row else {
             return Ok(Err(GONE.into()));
         };
-        if !may_decide(&me, &(employee, approver)) {
+        let Some(instead) = decides_as(&me, &(employee, approver)) else {
             return Ok(Err(NOT_YOURS.into()));
-        }
+        };
         if status != "pending" {
             return Ok(Err(DECIDED.into()));
         }
@@ -585,18 +729,212 @@ pub mod store {
             Some(why) => format!("{kind} leave, {dates}, declined: {why}"),
             None => format!("{kind} leave, {dates}, approved."),
         };
-        // an Employee without a login has no Notifications to read
-        sqlx::query(
-            "insert into notification (company_id, user_id, kind, subject_type, subject_id, body)
-             select r.company_id, u.id, 'leave_' || r.status::text, 'leave_request', r.id, $2
-             from leave_request r join app_user u on u.employee_id = r.employee_id
-             where r.id::text = $1",
+        tell(c, id, false, &format!("leave_{new}"), &body).await?;
+        let verb = if approve { "Approved" } else { "Declined" };
+        if instead {
+            let me_name = name(c, &me).await?;
+            let what = format!(
+                "{me_name} {} {first}'s {kind} leave, {dates}, instead of you.",
+                verb.to_lowercase()
+            );
+            tell(c, id, true, "leave_overridden", &what).await?;
+        }
+        Ok(Ok(format!("{verb} {first}'s leave, {dates}")))
+    }
+
+    async fn name(c: &mut PgConnection, me: &Actor) -> sqlx::Result<String> {
+        sqlx::query_scalar(
+            "select first_name || ' ' || last_name from employee where id = $1::uuid",
+        )
+        .bind(me.employee_id.to_string())
+        .fetch_one(c)
+        .await
+    }
+
+    /// HR changes pending or approved request `id` to `from`–`to` (ISO) because of `reason`,
+    /// which approves it (EditLeaveDates). The days, Unpaid days and month split are recounted
+    /// under E2's rules; days beyond the Balance go unpaid where the Leave type allows it.
+    /// Writes the request, its months, Field history and Notifications for the Employee and,
+    /// when it's someone else, the approver on record. Ok(Err) leaves nothing written.
+    pub async fn redate(
+        c: &mut PgConnection,
+        user: &str,
+        id: &str,
+        from: &str,
+        to: &str,
+        reason: &str,
+    ) -> sqlx::Result<Result<String, String>> {
+        use crate::leave::store::{Refusal, plan};
+        let me = actor(c, user).await?;
+        let row: Option<Held> = sqlx::query_as(
+            "select r.employee_id::text, r.approver_id::text, r.status::text, e.first_name,
+                    t.name, r.start_date::text, r.end_date::text, co.date_format
+             from leave_request r join employee e on e.id = r.employee_id
+             join leave_type t on t.id = r.leave_type_id join company co on co.id = r.company_id
+             where r.id::text = $1 for update of r",
         )
         .bind(id)
-        .bind(body)
-        .execute(c)
+        .fetch_optional(&mut *c)
         .await?;
-        let verb = if approve { "Approved" } else { "Declined" };
-        Ok(Ok(format!("{verb} {first}'s leave, {dates}")))
+        let Some((employee, approver, status, first, kind, start, end, fmt)) = row else {
+            return Ok(Err(GONE.into()));
+        };
+        let owner = (employee.clone(), approver.clone());
+        if !may_redate(&me, &owner) {
+            return Ok(Err(ONLY_HR.into()));
+        }
+        if !matches!(status.as_str(), "pending" | "approved") {
+            return Ok(Err(DECIDED.into()));
+        }
+        if reason.is_empty() {
+            return Ok(Err(NO_WHY.into()));
+        }
+        if reason.chars().count() > 500 {
+            return Ok(Err(LONG_WHY.into()));
+        }
+        if (from, to) == (start.as_str(), end.as_str()) {
+            return Ok(Err(SAME.into()));
+        }
+        let type_id: String =
+            sqlx::query_scalar("select leave_type_id::text from leave_request where id::text = $1")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+        // its own days must not count against the new dates, so they go first; a refusal undoes that
+        sqlx::query("savepoint redate").execute(&mut *c).await?;
+        sqlx::query("delete from leave_request_month where request_id::text = $1")
+            .bind(id)
+            .execute(&mut *c)
+            .await?;
+        let p = match plan(c, &employee, &type_id, from, to, Some(id)).await? {
+            Ok(p)
+                if p.counted > 0
+                    && p.overlap.is_none()
+                    && (p.short == 0 || p.kind.overflow_as_unpaid) =>
+            {
+                p
+            }
+            other => {
+                let why = match other {
+                    Err(Refusal::NoSuchType) => format!("{kind} leave isn't offered any more."),
+                    Err(_) => "choose a first and a last day.".to_owned(),
+                    Ok(p) => match p.overlap {
+                        Some((_, s, e)) => {
+                            format!("{first} already has leave on {}.", range(&s, &e, &fmt))
+                        }
+                        None if p.counted == 0 => {
+                            "these days are all weekends or holidays.".to_owned()
+                        }
+                        None => {
+                            let left: f64 =
+                                p.years.iter().filter_map(|y| y.1).map(|l| l.max(0.0)).sum();
+                            format!(
+                                "{first} has {} days left, and these dates need {}.",
+                                crate::leave::days(left),
+                                p.counted
+                            )
+                        }
+                    },
+                };
+                sqlx::query("rollback to savepoint redate")
+                    .execute(&mut *c)
+                    .await?;
+                return Ok(Err(format!("Couldn't change the dates: {why}")));
+            }
+        };
+        for (year, ..) in &p.years {
+            sqlx::query(
+                "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance)
+                 select r.company_id, r.employee_id, t.id, $2, t.yearly_allowance
+                 from leave_request r join leave_type t on t.id = r.leave_type_id
+                 where r.id::text = $1 and t.yearly_allowance is not null
+                 on conflict do nothing",
+            )
+            .bind(id)
+            .bind(*year as i16)
+            .execute(&mut *c)
+            .await?;
+        }
+        // Field history from the old row and the new values, then the new values
+        sqlx::query(
+            "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value, new_value,
+                                       source, changed_by, changed_by_name)
+             select r.company_id, r.employee_id, 'leave_request', r.id, f.field, f.old, f.new,
+                    'manual', u.id, e.first_name || ' ' || e.last_name
+             from leave_request r
+             join app_user u on u.id = $2::uuid join employee e on e.id = u.employee_id
+             cross join lateral (values (1, 'start_date', r.start_date::text, $3),
+                                        (2, 'end_date', r.end_date::text, $4),
+                                        (3, 'days', r.days::text, $5::numeric(6, 2)::text),
+                                        (4, 'unpaid_days', r.unpaid_days::text, $6::numeric(6, 2)::text),
+                                        (5, 'override_reason', null, $7),
+                                        (6, 'status', r.status::text, 'approved')) f(n, field, old, new)
+             -- both days always, so the history can say from what to what
+             where r.id::text = $1 and (f.old is distinct from f.new or f.n <= 2)
+             order by f.n",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(from)
+        .bind(to)
+        .bind(p.counted as i32)
+        .bind(p.unpaid as i32)
+        .bind(reason)
+        .execute(&mut *c)
+        .await?;
+        sqlx::query(
+            "update leave_request set start_date = $2::date, end_date = $3::date, days = $4, unpaid_days = $5,
+                    status = 'approved', decided_by = $6::uuid, decided_at = now()
+             where id::text = $1",
+        )
+        .bind(id)
+        .bind(from)
+        .bind(to)
+        .bind(p.counted as i32)
+        .bind(p.unpaid as i32)
+        .bind(user)
+        .execute(&mut *c)
+        .await?;
+        for (month, days, unpaid) in &p.months {
+            sqlx::query(
+                "insert into leave_request_month (company_id, request_id, month, days, unpaid_days)
+                 select company_id, id, $2::date, $3, $4 from leave_request where id::text = $1",
+            )
+            .bind(id)
+            .bind(month)
+            .bind(*days as i32)
+            .bind(*unpaid as i32)
+            .execute(&mut *c)
+            .await?;
+        }
+        let dates = range(from, to, &fmt);
+        let and = if status == "pending" {
+            " and approved"
+        } else {
+            ""
+        };
+        tell(
+            c,
+            id,
+            false,
+            "leave_redated",
+            &format!("{kind} leave changed to {dates}{and}: {reason}"),
+        )
+        .await?;
+        if approver.is_some() && approver != Some(me.employee_id.to_string()) {
+            let me_name = name(c, &me).await?;
+            let who: String = sqlx::query_scalar(
+                "select e.first_name || ' ' || e.last_name from leave_request r join employee e on e.id = r.employee_id
+                 where r.id::text = $1",
+            )
+            .bind(id)
+            .fetch_one(&mut *c)
+            .await?;
+            let body = format!(
+                "{me_name} changed {who}'s {kind} leave to {dates}{and}, instead of you: {reason}"
+            );
+            tell(c, id, true, "leave_overridden", &body).await?;
+        }
+        Ok(Ok(format!("Changed {first}'s leave to {dates}{and}")))
     }
 }
