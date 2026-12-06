@@ -298,6 +298,42 @@ mod tests {
     }
 
     #[test]
+    fn two_companies_see_the_same_leave_and_pay_in_their_own_formats() {
+        let show = |df, nf, currency| {
+            [
+                date("2026-01-19", df),
+                crate::leave::range("2026-01-19", "2026-01-23", df),
+                crate::decide_leave::working(1.5, nf),
+                crate::leave::days(1234.5, nf),
+                crate::leave::days(-2.0, nf),
+                money("4850.5", currency, nf),
+            ]
+        };
+        assert_eq!(
+            show("D MMM YYYY", "1,234.56", "USD"),
+            [
+                "19 Jan 2026",
+                "19 Jan – 23 Jan",
+                "1.5 working days",
+                "1,234.5",
+                "-2",
+                "USD 4,850.50"
+            ]
+        );
+        assert_eq!(
+            show("DD/MM/YYYY", "1.234,56", "EUR"),
+            [
+                "19/01/2026",
+                "19/01 – 23/01",
+                "1,5 working days",
+                "1.234,5",
+                "-2",
+                "EUR 4.850,50"
+            ]
+        );
+    }
+
+    #[test]
     fn typed_amounts_read_in_the_company_format() {
         let p = |t, c, f| parse_amount(t, c, f);
         assert_eq!(p("3,900.00", "USD", "1,234.56").as_deref(), Some("3900.00"));

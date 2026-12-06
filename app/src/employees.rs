@@ -1126,8 +1126,8 @@ pub async fn history_of(
     documents: bool,
     hr: bool,
 ) -> sqlx::Result<History> {
-    let (created, f): (String, String) = sqlx::query_as(
-        "select (e.created_at at time zone co.time_zone)::date::text, co.date_format
+    let (created, f, nf): (String, String, String) = sqlx::query_as(
+        "select (e.created_at at time zone co.time_zone)::date::text, co.date_format, co.number_format
          from employee e join company co on co.id = e.company_id where e.id::text = $1",
     )
     .bind(id)
@@ -1193,11 +1193,20 @@ pub async fn history_of(
                     "expires_on",
                 ]
                 .contains(&field.as_str());
+                let counted = match entity.as_str() {
+                    "leave_request" => ["days", "unpaid_days"].contains(&field.as_str()),
+                    "leave_allowance" => !field.contains("adjustment_reason"),
+                    _ => false,
+                };
                 let show = |v: Option<String>| {
                     if masked {
                         None
                     } else {
-                        v.map(|v| if dated { date(&v, &f) } else { v })
+                        v.map(|v| match v.parse::<f64>() {
+                            Ok(n) if counted => crate::leave::days(n, &nf),
+                            _ if dated => date(&v, &f),
+                            _ => v,
+                        })
                     }
                 };
                 Event {
