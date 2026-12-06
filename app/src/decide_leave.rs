@@ -34,6 +34,8 @@ pub struct Request {
     pub requested: String,
     /// The approver on record, by name; None when it went to HR.
     pub approver: Option<String>,
+    /// The approver on record's login is disabled, so it waits on HR instead (#159).
+    pub approver_disabled: bool,
     /// The Leave year's Balance before → after this request, with the year; None when
     /// Untracked, or when the request no longer counts (declined, withdrawn, cancelled).
     pub balance: Option<(f64, f64, i64)>,
@@ -138,6 +140,11 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
     let open = r.status == "pending";
     let state = match r.status.as_str() {
         "pending" => match &r.approver {
+            Some(m) if r.approver_disabled => view! {
+                <p class="grid gap-1 rounded-md border border-pending-line bg-pending-tint px-4 py-3 text-sm">
+                    <b class="font-semibold text-ink">{format!("{m}'s login is disabled, so this request came to HR.")}</b>
+                </p>
+            }.into_any(),
             Some(m) if !r.can_decide => view! {
                 <p class="rounded-md bg-bg px-4 py-2.5 text-sm text-ink-2">"Waiting for "<b class="font-semibold text-ink">{m.clone()}</b>{format!(", {}'s manager.", r.first)}</p>
             }.into_any(),
@@ -469,12 +476,14 @@ pub mod store {
         me.role == Role::HrAdmin || owner.0 == me.employee_id.to_string() || may_decide(me, owner)
     }
 
-    /// How many pending requests wait on `user`: theirs to approve, plus HR's with no approver.
+    /// How many pending requests wait on `user`: theirs to approve, plus HR's with no approver
+    /// or one whose login is disabled (#159).
     pub async fn count(c: &mut PgConnection, user: &str) -> sqlx::Result<i64> {
         let me = actor(c, user).await?;
         sqlx::query_scalar(
             "select count(*) from leave_request r where r.status = 'pending'
-               and (r.approver_id = $1::uuid or (r.approver_id is null and $2))",
+               and (r.approver_id = $1::uuid and not exists (select 1 from app_user a where a.employee_id = r.approver_id and a.disabled_at is not null)
+                    or $2 and (r.approver_id is null or exists (select 1 from app_user a where a.employee_id = r.approver_id and a.disabled_at is not null)))",
         )
         .bind(me.employee_id.to_string())
         .bind(me.role == Role::HrAdmin)
@@ -488,7 +497,8 @@ pub mod store {
         let me = actor(c, user).await?;
         let ids: Vec<String> = sqlx::query_scalar(
             "select r.id::text from leave_request r where r.status = 'pending'
-               and (r.approver_id = $1::uuid or (r.approver_id is null and $2))
+               and (r.approver_id = $1::uuid and not exists (select 1 from app_user a where a.employee_id = r.approver_id and a.disabled_at is not null)
+                    or $2 and (r.approver_id is null or exists (select 1 from app_user a where a.employee_id = r.approver_id and a.disabled_at is not null)))
              order by r.created_at",
         )
         .bind(me.employee_id.to_string())
@@ -566,6 +576,12 @@ pub mod store {
         if !may_see(&me, &owner) {
             return Ok(None);
         }
+        let approver_disabled: bool = sqlx::query_scalar(
+            "select exists (select 1 from app_user where employee_id::text = $1 and disabled_at is not null)",
+        )
+        .bind(&owner.1)
+        .fetch_one(&mut *c)
+        .await?;
         let year: i64 = start[..4].parse().unwrap_or_default();
         // the days this request takes from its first Leave year's Balance
         let this: f64 = sqlx::query_scalar(
@@ -687,6 +703,7 @@ pub mod store {
             note,
             requested: date(&requested, &fmt),
             approver,
+            approver_disabled,
             balance,
             overlap: overlap
                 .into_iter()

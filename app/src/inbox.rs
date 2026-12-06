@@ -296,7 +296,9 @@ pub fn Inbox(
         .filter(|_| show_leave)
         .map(|r| {
             let current = r.id == selected;
-            let (title, sub) = if r.approver.is_none() {
+            let (title, sub) = if let Some(a) = r.approver.as_ref().filter(|_| r.approver_disabled) {
+                (format!("{a}'s login is disabled"), format!("{}'s {} leave request came to you · {}", r.who, r.kind.to_lowercase(), r.dates))
+            } else if r.approver.is_none() {
                 (format!("{} has no manager", r.who), format!("Their {} leave request came to you · {}", r.kind.to_lowercase(), r.dates))
             } else {
                 (format!("{} wants {} off", r.who, r.dates), format!("{} leave · {}", r.kind, crate::decide_leave::working(r.days)))
