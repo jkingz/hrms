@@ -1,0 +1,62 @@
+# Renders the README's roadmap and data model (scripts/readme-diagrams.mjs) and publishes them
+# to the readme-assets branch, which the README links to, so they follow merges and issue changes.
+name: README diagrams
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'migrations/**'
+      - 'docs/implementation-plan.md'
+      - 'scripts/readme-diagrams.mjs'
+      - '.github/workflows/readme-diagrams.yml'
+  issues:
+    types: [opened, edited, closed, reopened, deleted, milestoned, demilestoned]
+  workflow_dispatch:
+
+permissions:
+  contents: write # pushes to readme-assets only
+  issues: read
+
+concurrency:
+  group: readme-diagrams
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Apply the migrations
+        run: for f in migrations/*.sql; do psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: Render
+        run: node scripts/readme-diagrams.mjs out
+      - name: Publish to readme-assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q origin readme-assets; then
+            git worktree add -q --detach pub FETCH_HEAD
+          else
+            git worktree add -q --detach pub
+            git -C pub switch -q --orphan readme-assets-new
+          fi
+          cp out/*.svg pub/
+          git -C pub add roadmap.svg data-model.svg
+          if git -C pub diff --cached --quiet; then echo "Diagrams unchanged"; exit 0; fi
+          git -C pub commit -qm "chore: refresh README diagrams"
+          git -C pub push -q origin HEAD:refs/heads/readme-assets
