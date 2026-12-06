@@ -1228,3 +1228,217 @@ async fn hr_records_leave_for_someone_approved_on_entry_under_e2s_rules(pool: Pg
     .unwrap();
     assert_eq!(archived.err(), Some(Refusal::NotAllowed));
 }
+
+/// Field history of Employee `e` on S9's Leave, oldest first, as (field, old, new).
+async fn leave_history(pool: &PgPool, e: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut c = pool.acquire().await.unwrap();
+    let mut h: Vec<_> = app::employees::history_of(&mut c, e, true, true, true)
+        .await
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|v| v.section == "Leave")
+        .map(|v| (v.field, v.old, v.new))
+        .collect();
+    h.reverse();
+    h
+}
+
+// #157: a starter's Allowance in their first Leave year is HR's to set, and only that year's
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_sets_a_starters_allowance_for_their_first_leave_year_only(pool: PgPool) {
+    use app::leave::store::first_year_allowance;
+    let (ruth_user, ruth, _, _) = acme(&pool).await;
+    let (hana_user, annual, sick) = (
+        hana_user(&pool).await,
+        kind(&pool, "Annual").await,
+        kind(&pool, "Sick").await,
+    );
+    // a starter this Leave year, so the test holds whatever year it runs in
+    let y: i32 = sqlx::query_scalar(
+        "update employee set start_date = now()::date where id = $1::uuid returning extract(year from start_date)::int",
+    )
+    .bind(&ruth)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let y = i64::from(y);
+    let mut c = pool.acquire().await.unwrap();
+
+    first_year_allowance(&mut c, &hana_user, &ruth, &annual, "15")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        balances(&mut c, &ruth, y).await.unwrap()[0].allowance,
+        Some(15.0)
+    );
+    assert_eq!(
+        balances(&mut c, &ruth, y + 1).await.unwrap()[0].allowance,
+        Some(20.0),
+        "later years keep the type's"
+    );
+    first_year_allowance(&mut c, &hana_user, &ruth, &annual, "16.5")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        leave_history(&pool, &ruth).await,
+        [
+            (
+                format!("Annual allowance {y}"),
+                Some("20".to_owned()),
+                Some("15".to_owned())
+            ),
+            (
+                format!("Annual allowance {y}"),
+                Some("15".to_owned()),
+                Some("16.5".to_owned())
+            ),
+        ]
+    );
+
+    // refused: not HR, an Untracked type, not a number, and anyone past their first Leave year
+    let sam: String = sqlx::query_scalar("select id::text from employee where first_name = 'Sam'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (user, who, k, days) in [
+        (&ruth_user, &ruth, &annual, "30"),
+        (&hana_user, &ruth, &sick, "5"),
+        (&hana_user, &ruth, &annual, "lots"),
+        (&hana_user, &ruth, &annual, ""),
+        (&hana_user, &sam, &annual, "15"),
+    ] {
+        let r = first_year_allowance(&mut c, user, who, k, days)
+            .await
+            .unwrap();
+        assert!(r.is_err(), "{who} {k} {days}: {r:?}");
+    }
+    assert_eq!(
+        balances(&mut c, &ruth, y).await.unwrap()[0].allowance,
+        Some(16.5)
+    );
+    assert_eq!(
+        balances(&mut c, &sam, 2024).await.unwrap()[0].allowance,
+        Some(20.0)
+    );
+    assert_eq!(
+        balances(&mut c, &sam, y).await.unwrap()[0].allowance,
+        Some(20.0)
+    );
+}
+
+// #157: an Adjustment adds to or takes off a Balance, always with a reason, and shows in history
+#[sqlx::test(migrations = "../migrations")]
+async fn an_adjustment_needs_a_reason_adds_up_and_shows_in_field_history(pool: PgPool) {
+    use app::leave::store::adjust;
+    let (ruth_user, ruth, ..) = acme(&pool).await;
+    let (hana_user, annual, sick) = (
+        hana_user(&pool).await,
+        kind(&pool, "Annual").await,
+        kind(&pool, "Sick").await,
+    );
+    let mut c = pool.acquire().await.unwrap();
+
+    adjust(
+        &mut c,
+        &hana_user,
+        &ruth,
+        &annual,
+        2026,
+        "+2",
+        "Worked the Christmas party",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    adjust(
+        &mut c,
+        &hana_user,
+        &ruth,
+        &annual,
+        2026,
+        "−0.5",
+        "Left early on 3 March",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let b = &balances(&mut c, &ruth, 2026).await.unwrap()[0];
+    assert_eq!((b.adjustment, b.left()), (1.5, Some(21.5)), "20 + 2 − 0.5");
+    assert_eq!(
+        balances(&mut c, &ruth, 2027).await.unwrap()[0].adjustment,
+        0.0,
+        "one Leave year only"
+    );
+    let s = |v: &str| Some(v.to_owned());
+    assert_eq!(
+        leave_history(&pool, &ruth).await,
+        [
+            ("Annual adjustment 2026".to_owned(), s("0"), s("2")),
+            (
+                "Annual adjustment reason 2026".to_owned(),
+                None,
+                s("Worked the Christmas party")
+            ),
+            ("Annual adjustment 2026".to_owned(), s("2"), s("1.5")),
+            (
+                "Annual adjustment reason 2026".to_owned(),
+                None,
+                s("Left early on 3 March")
+            ),
+        ]
+    );
+
+    // refused: no reason, not HR, an Untracked type, not a number, nothing to add
+    for (user, k, by, why) in [
+        (&hana_user, &annual, "1", "  "),
+        (&ruth_user, &annual, "5", "Because"),
+        (&hana_user, &sick, "1", "Because"),
+        (&hana_user, &annual, "one", "Because"),
+        (&hana_user, &annual, "0", "Because"),
+    ] {
+        let r = adjust(&mut c, user, &ruth, k, 2026, by, why).await.unwrap();
+        assert!(r.is_err(), "{k} {by} {why:?}: {r:?}");
+    }
+    assert_eq!(
+        balances(&mut c, &ruth, 2026).await.unwrap()[0].adjustment,
+        1.5
+    );
+}
+
+// #157, TRD §6: a Rehire's Balances start fresh, with nothing from the earlier employment
+#[sqlx::test(migrations = "../migrations")]
+async fn a_rehires_balances_start_fresh(pool: PgPool) {
+    use app::leave::store::adjust;
+    let (_, ruth, ..) = acme(&pool).await;
+    let (hana_user, annual) = (hana_user(&pool).await, kind(&pool, "Annual").await);
+    let mut c = pool.acquire().await.unwrap();
+    adjust(&mut c, &hana_user, &ruth, &annual, 2026, "3", "Overtime")
+        .await
+        .unwrap()
+        .unwrap();
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-03-02",
+        "2026-03-04",
+        3,
+        "approved",
+    )
+    .await;
+    let again: String = sqlx::query_scalar(
+        "with old as (update employee set end_date = '2026-06-30', delete_after = now() + interval '6 years'
+                      where id = $1::uuid returning company_id, first_name, last_name, id)
+         insert into employee (company_id, first_name, last_name, work_email, start_date, previous_employee_id)
+         select company_id, first_name, last_name, 'ruth2@acme.test', '2026-09-01', id from old returning id::text",
+    )
+    .bind(&ruth)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let b = &balances(&mut c, &again, 2026).await.unwrap()[0];
+    assert_eq!((b.adjustment, b.approved, b.left()), (0.0, 0.0, Some(20.0)));
+}

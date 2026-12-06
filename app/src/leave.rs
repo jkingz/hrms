@@ -897,13 +897,37 @@ pub fn RequestLeave() -> impl IntoView {
 pub struct LeaveOnProfile {
     pub home: LeaveHome,
     pub record: bool,
+    /// The viewer may edit Balances (`EditBalance`, #157).
+    pub edit: bool,
+    /// This Leave year is the Employee's first, so its Allowance may be edited.
+    pub first_year: bool,
 }
 
-/// S9's Leave section (#156): read-only for a Manager; HR also gets Record leave.
+/// S9's Leave section (#156): read-only for a Manager; HR also gets Record leave and, at
+/// `?edit=leave`, a form per tracked Balance (#157).
 #[component]
 pub fn LeaveSection(id: String, leave: LeaveOnProfile) -> impl IntoView {
-    let saved = use_query_map().read_untracked().get("saved").as_deref() == Some("leave");
-    let LeaveOnProfile { home: l, record } = leave;
+    let q = use_query_map();
+    let saved = q.read_untracked().get("saved");
+    let LeaveOnProfile {
+        home: l,
+        record,
+        edit,
+        first_year,
+    } = leave;
+    let editing = edit && q.read_untracked().get("edit").as_deref() == Some("leave");
+    let note = match saved.as_deref() {
+        Some("leave") => Some("Leave recorded"),
+        Some("balance") => Some("Balance saved"),
+        _ => None,
+    };
+    let forms = editing.then(|| {
+        let year = l.year;
+        l.balances.iter().filter(|b| b.allowance.is_some()).map(|b| view! {
+            <BalanceForms id=id.clone() kind=b.type_id.clone() name=b.name.clone() year first_year
+                allowance=days(b.allowance.unwrap_or_default())/>
+        }).collect_view()
+    });
     let fmt = l.date_format.clone();
     let balances = l.balances.iter().map(|b| {
         let value = match b.allowance {
@@ -935,15 +959,119 @@ pub fn LeaveSection(id: String, leave: LeaveOnProfile) -> impl IntoView {
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h2 id="leave-h" class="text-lg font-semibold text-ink">"Leave"</h2>
                 <span class="text-sm text-ink-2">{l.year}</span>
-                {saved.then(|| view! { <span class="text-sm text-ok" role="status">"Leave recorded"</span> })}
-                {record.then(|| view! {
-                    <a class="btn ml-auto" href=format!("/leave/request?for={id}")>"Record leave"</a>
-                })}
+                {note.map(|n| view! { <span class="text-sm text-ok" role="status">{n}</span> })}
+                <div class="ml-auto flex flex-wrap gap-2">
+                    {(edit && !editing).then(|| view! {
+                        <a class="btn" href=format!("/people/{id}?edit=leave#leave")>"Edit balances"</a>
+                    })}
+                    {record.then(|| view! {
+                        <a class="btn" href=format!("/leave/request?for={id}")>"Record leave"</a>
+                    })}
+                </div>
             </div>
             <dl class="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">{balances}</dl>
+            {forms.map(|f| view! {
+                <div class="mt-5 grid gap-4">
+                    {f}
+                    <a class="btn justify-self-end" href=format!("/people/{id}#leave")>"Done"</a>
+                </div>
+            })}
             {requests}
         </section>
     }
+}
+
+/// S9 (#157): one tracked Leave type's first-year Allowance (in the first Leave year only) and
+/// an Adjustment with its reason, each its own form so either saves alone.
+#[component]
+fn BalanceForms(
+    id: String,
+    kind: String,
+    name: String,
+    year: i64,
+    first_year: bool,
+    allowance: String,
+) -> impl IntoView {
+    let set = ServerAction::<SaveAllowance>::new();
+    let add = ServerAction::<AdjustBalance>::new();
+    let set_alert = Signal::derive(move || failure(set.value().get()));
+    let add_alert = Signal::derive(move || failure(add.value().get()));
+    let none = || Signal::stored(false);
+    let allowance_form = first_year.then({
+        let (id, kind, label) = (id.clone(), kind.clone(), format!("{name} allowance"));
+        move || view! {
+                <ActionForm action=set attr:novalidate=true attr:aria-label=label
+                    attr:class="grid gap-3">
+                    <input type="hidden" name="id" value=id/>
+                    <input type="hidden" name="kind" value=kind/>
+                    <Alert message=set_alert/>
+                    <div class="flex flex-wrap items-end gap-3">
+                        <crate::Checked label="Allowance this first Leave year, in days" name="days" value=allowance
+                            hint="Their first year only; later years use the Leave type's." bad=none() error=|| ""/>
+                        <button type="submit" class="btn" disabled=move || set.pending().get()>"Save allowance"</button>
+                    </div>
+                </ActionForm>
+    }});
+    view! {
+        <fieldset class="grid gap-4 rounded-md border border-line px-4 py-4">
+            <legend class="px-1 font-semibold text-ink">{name.clone()}</legend>
+            {allowance_form}
+            <ActionForm action=add attr:novalidate=true attr:aria-label=format!("{name} adjustment")
+                attr:class="grid gap-3">
+                <input type="hidden" name="id" value=id/>
+                <input type="hidden" name="kind" value=kind/>
+                <input type="hidden" name="year" value=year/>
+                <Alert message=add_alert/>
+                <div class="grid gap-3 sm:grid-cols-[10rem_1fr]">
+                    <crate::Checked label="Adjustment, in days" name="by" placeholder="2 or -1.5" bad=none() error=|| ""/>
+                    <crate::Checked label="Reason" name="reason" hint="Shown in field history." bad=none() error=|| ""/>
+                </div>
+                <button type="submit" class="btn justify-self-start" disabled=move || add.pending().get()>"Add adjustment"</button>
+            </ActionForm>
+        </fieldset>
+    }
+}
+
+/// Back on S9 with "Balance saved", or the reason it wasn't.
+#[cfg(feature = "ssr")]
+fn balance_saved(id: &str, r: Option<Result<(), String>>) -> Result<(), ServerFnError> {
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}?saved=balance#leave"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new("Sign in to edit balances.")),
+    }
+}
+
+/// S9 (#157): Employee `id`'s first-year Allowance of Leave type `kind`.
+#[server]
+pub async fn save_allowance(id: String, kind: String, days: String) -> Result<(), ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| {
+        store::first_year_allowance(c, &user, &id, &kind, &days).await
+    })
+    .await
+    .map_err(|e| crate::internal("save allowance", e))?;
+    balance_saved(&id, r)
+}
+
+/// S9 (#157): an Adjustment of `by` days, with `reason`, to Employee `id`'s Balance of
+/// Leave type `kind` in Leave `year`.
+#[server]
+pub async fn adjust_balance(
+    id: String,
+    kind: String,
+    year: i64,
+    by: String,
+    reason: String,
+) -> Result<(), ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| {
+        store::adjust(c, &user, &id, &kind, year, &by, &reason).await
+    })
+    .await
+    .map_err(|e| crate::internal("adjust balance", e))?;
+    balance_saved(&id, r)
 }
 
 /// E1's leave: this year's Balances, Request leave, and pending and coming leave.
@@ -1083,10 +1211,16 @@ pub mod store {
         c: &mut PgConnection,
         id: &str,
         record: bool,
+        edit: bool,
     ) -> sqlx::Result<LeaveOnProfile> {
-        let (year, date_format): (i32, String) = sqlx::query_as(
-            "select extract(year from now() at time zone time_zone)::int, date_format from company",
+        // shortcut: S9 shows this Leave year only, so someone starting in a later year gets their
+        // first-year Allowance edited once that year comes; add a year picker if HR asks sooner.
+        let (year, date_format, first_year): (i32, String, bool) = sqlx::query_as(
+            "select extract(year from now() at time zone co.time_zone)::int, co.date_format,
+                    extract(year from e.start_date) = extract(year from now() at time zone co.time_zone)
+             from company co join employee e on e.company_id = co.id where e.id::text = $1",
         )
+        .bind(id)
         .fetch_one(&mut *c)
         .await?;
         let balances = balances(c, id, year.into()).await?;
@@ -1106,7 +1240,12 @@ pub mod store {
             requests,
             date_format,
         };
-        Ok(LeaveOnProfile { home, record })
+        Ok(LeaveOnProfile {
+            home,
+            record,
+            edit,
+            first_year,
+        })
     }
 
     /// What Employee `employee` asking for Leave type `kind` from `start` to `end` comes to.
@@ -1256,6 +1395,175 @@ pub mod store {
             return Ok(Err(Refusal::NotAllowed));
         }
         save(c, user, employee, kind, start, end, note, as_unpaid, true).await
+    }
+
+    /// HR admin `user` sets current Employee `employee`'s Allowance of tracked Leave type `kind`
+    /// to `typed` days for their first Leave year, the one they start in, while it's this Leave
+    /// year or later (`EditBalance`, #157). Writes Field history; `Err` is what to tell them.
+    pub async fn first_year_allowance(
+        c: &mut PgConnection,
+        user: &str,
+        employee: &str,
+        kind: &str,
+        typed: &str,
+    ) -> sqlx::Result<Result<(), String>> {
+        if let Err(m) = crate::may(c, user, employee, Action::EditBalance).await? {
+            return Ok(Err(m));
+        }
+        let Ok(Some(days)) = crate::settings::days(typed) else {
+            return Ok(Err("Enter the days as a number, like 15 or 12.5.".into()));
+        };
+        let (year, now): (i32, i32) = sqlx::query_as(
+            "select extract(year from e.start_date)::int,
+                    extract(year from now() at time zone co.time_zone)::int
+             from employee e join company co on co.id = e.company_id where e.id = $1::uuid",
+        )
+        .bind(employee)
+        .fetch_one(&mut *c)
+        .await?;
+        if year < now {
+            return Ok(Err(
+                "The Allowance can be changed only in someone's first Leave year. Add an Adjustment instead.".into(),
+            ));
+        }
+        let old: Option<String> = sqlx::query_scalar(
+            "select trim_scale(coalesce(a.allowance, t.yearly_allowance))::text
+             from leave_type t
+             left join leave_allowance a on a.leave_type_id = t.id and a.employee_id = $1::uuid and a.year = $3
+             where t.id::text = $2 and t.yearly_allowance is not null and t.archived_at is null",
+        )
+        .bind(employee)
+        .bind(kind)
+        .bind(year as i16)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some(old) = old else {
+            return Ok(Err(
+                "Choose a type of leave that has a yearly allowance.".into()
+            ));
+        };
+        if old == days {
+            return Ok(Ok(()));
+        }
+        sqlx::query(
+            "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance)
+             select company_id, id, $2::uuid, $3, $4::numeric from employee where id = $1::uuid
+             on conflict (employee_id, leave_type_id, year) do update set allowance = excluded.allowance",
+        )
+        .bind(employee)
+        .bind(kind)
+        .bind(year as i16)
+        .bind(&days)
+        .execute(&mut *c)
+        .await?;
+        balance_history(
+            c,
+            user,
+            employee,
+            kind,
+            &[(format!("allowance {year}"), Some(old), days)],
+        )
+        .await?;
+        Ok(Ok(()))
+    }
+
+    /// HR admin `user` adds `typed` days ("2", "+2", "-1.5" or "−1.5") to current Employee
+    /// `employee`'s Balance of tracked Leave type `kind` in Leave `year`, with `reason`
+    /// (`EditBalance`, #157). Writes Field history; `Err` is what to tell them.
+    pub async fn adjust(
+        c: &mut PgConnection,
+        user: &str,
+        employee: &str,
+        kind: &str,
+        year: i64,
+        typed: &str,
+        reason: &str,
+    ) -> sqlx::Result<Result<(), String>> {
+        if let Err(m) = crate::may(c, user, employee, Action::EditBalance).await? {
+            return Ok(Err(m));
+        }
+        let t = typed.trim();
+        let (minus, t) = match t.strip_prefix(['-', '−']) {
+            Some(rest) => (true, rest),
+            None => (false, t.strip_prefix('+').unwrap_or(t)),
+        };
+        let by = match crate::settings::days(t) {
+            Ok(Some(d)) if d != "0" => {
+                if minus {
+                    format!("-{d}")
+                } else {
+                    d
+                }
+            }
+            _ => {
+                return Ok(Err(
+                    "Enter the days to add, like 2, or to take off, like -1.5.".into(),
+                ));
+            }
+        };
+        let reason = reason.trim();
+        if reason.is_empty() {
+            return Ok(Err("Say why the Balance changes.".into()));
+        }
+        if reason.chars().count() > 500 {
+            return Ok(Err("Keep the reason to 500 characters.".into()));
+        }
+        let year = i16::try_from(year).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+        let changed: Option<(String, String)> = sqlx::query_as(
+            "insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance, adjustment)
+             select e.company_id, e.id, t.id, $3, t.yearly_allowance, $4::numeric
+             from employee e join leave_type t on t.company_id = e.company_id
+             where e.id = $1::uuid and t.id::text = $2 and t.yearly_allowance is not null and t.archived_at is null
+             on conflict (employee_id, leave_type_id, year)
+                do update set adjustment = leave_allowance.adjustment + excluded.adjustment
+             returning trim_scale(adjustment - $4::numeric)::text, trim_scale(adjustment)::text",
+        )
+        .bind(employee)
+        .bind(kind)
+        .bind(year)
+        .bind(&by)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some((old, new)) = changed else {
+            return Ok(Err(
+                "Choose a type of leave that has a yearly allowance.".into()
+            ));
+        };
+        let rows = [
+            (format!("adjustment {year}"), Some(old), new),
+            (format!("adjustment_reason {year}"), None, reason.to_owned()),
+        ];
+        balance_history(c, user, employee, kind, &rows).await?;
+        Ok(Ok(()))
+    }
+
+    /// Field history rows (field, old, new) on Leave type `kind`'s Balance of `employee`, by `user`.
+    async fn balance_history(
+        c: &mut PgConnection,
+        user: &str,
+        employee: &str,
+        kind: &str,
+        rows: &[(String, Option<String>, String)],
+    ) -> sqlx::Result<()> {
+        for (field, old, new) in rows {
+            sqlx::query(
+                "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value, new_value,
+                                           source, changed_by, changed_by_name)
+                 select x.company_id, x.id, 'leave_allowance', $2::uuid, $3, $4, $5,
+                        'manual', u.id, e.first_name || ' ' || e.last_name
+                 from employee x, app_user u join employee e on e.id = u.employee_id
+                 where x.id = $1::uuid and u.id = $6::uuid",
+            )
+            .bind(employee)
+            .bind(kind)
+            .bind(field)
+            .bind(old)
+            .bind(new)
+            .bind(user)
+            .execute(&mut *c)
+            .await?;
+        }
+        Ok(())
     }
 
     #[expect(

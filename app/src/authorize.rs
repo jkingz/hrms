@@ -45,6 +45,8 @@ pub enum Action {
     RecordLeave,
     OverrideLeave,
     EditLeaveDates,
+    /// S9: a starter's first-year Allowance, and Adjustments to any Balance (#157)
+    EditBalance,
     DecideLeave,
     /// S14: see an Employee's leave on the team calendar (#160)
     ViewTeamLeave,
@@ -115,9 +117,9 @@ pub fn authorize(actor: &Actor, action: Action, target: &Target) -> Result<(), D
         ProposePersonalEdit | ProposeSensitiveEdit | ProposeDocument | RequestLeave
         | CancelLeave | DownloadOwnData | ChangeOwnPassword | ViewOwnNotifications => own,
         EditJob | EditPersonal | EditPay | EditSensitive | UploadDocument | RecordLeave
-        | OverrideLeave | EditLeaveDates | ViewRehireLink | ViewCompleteness | ViewAccessLog
-        | ManageSettings | DecideChange | Import | PayrollExport | Invite | Offboard
-        | AskEmployee | DownloadEmployeeData => hr,
+        | OverrideLeave | EditLeaveDates | EditBalance | ViewRehireLink | ViewCompleteness
+        | ViewAccessLog | ManageSettings | DecideChange | Import | PayrollExport | Invite
+        | Offboard | AskEmployee | DownloadEmployeeData => hr,
     };
     if allowed { Ok(()) } else { Err(Denied) }
 }
@@ -194,6 +196,8 @@ mod tests {
         (RecordLeave, "YYY ... .."),
         (OverrideLeave, "YYY ... .."),
         (EditLeaveDates, "YYY ... .."),
+        // Balances: first-year Allowance and Adjustments, HR admin only (#157)
+        (EditBalance, "YYY ... .."),
         (DecideLeave, "YYY Y.. .."),
         // Team leave calendar: all / reports (#160)
         (ViewTeamLeave, "YYY Y.. .."),

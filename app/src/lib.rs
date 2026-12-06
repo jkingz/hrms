@@ -761,7 +761,9 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             // HR always gets Completeness, so None means archived: nothing more to record
             let can = authorize(&me, Action::RecordLeave, &target).is_ok()
                 && record.completeness.is_some();
-            record.leave = Some(leave::store::on_profile(c, &id, can).await?);
+            let edit = authorize(&me, Action::EditBalance, &target).is_ok()
+                && record.completeness.is_some();
+            record.leave = Some(leave::store::on_profile(c, &id, can, edit).await?);
         }
         // only fields this viewer sees, so a manager can't tell a Personal field changed
         record.recent = employees::recent(c, &id).await?;
