@@ -446,6 +446,7 @@ pub async fn profile(
             completeness: None,
             recent: vec![],
             data_download: false,
+            leave: None,
         },
     )))
 }
