@@ -82,6 +82,13 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest 
 
 `cargo nextest run` needs `DATABASE_URL` (see [Schema](#schema)). CI also runs `cargo sqlx migrate run` and `cargo sqlx prepare --workspace --check`.
 
+## README
+
+[README.md](README.md) keeps one structure, in this order: centred header (name, one line, badges, the tour GIF), Contents, Features (a screenshot beside its text, one row per area), Status and roadmap, Architecture (with the data model and a leave request), Quick start, Configuration, Development, Security and privacy, Deploy, Contributing, License.
+
+- **Generated, never edited by hand:** the roadmap and the data model. `scripts/readme-diagrams.mjs` draws them from the plan, the issues and the migrated schema, and `readme-diagrams.yml` publishes them to the `readme-assets` branch on every merge and issue change. A new issue names its milestone in a `## Parent` line (as `/to-tickets` writes it); a new table gets its area in the script's `AREAS`.
+- **Kept current in the same PR:** a change to setup, build or deploy updates the README (CI: `scripts/check-readme-touched.sh`); a change to a screen the README shows retakes its screenshot in `docs/screenshots/`; a change to the request path or the leave rules updates `docs/diagrams/` and re-exports its SVG.
+
 ## Where things are decided
 
 - **Vocabulary:** [GLOSSARY.md](GLOSSARY.md). Use its terms in code, schema, UI copy and docs; each term lists the words it replaces. When a concept is new or changes meaning, update the glossary before the code.
