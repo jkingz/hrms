@@ -1,6 +1,6 @@
 //! E6 Account (#115): download my data, change password, sign out. Complete without JavaScript.
 
-use crate::{Alert, INTERNAL, failure};
+use crate::{Alert, failure};
 use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -189,7 +189,7 @@ pub async fn change_password(current: String, password: String) -> Result<(), Se
     }
     let new = auth::hash_password(password)
         .await
-        .ok_or_else(|| ServerFnError::new(INTERNAL))?;
+        .ok_or_else(|| ServerFnError::new(crate::INTERNAL))?;
     let keep = auth::session_hash(cookies.as_deref());
     in_company(&pool, &company, async |c| {
         sqlx::query("update app_user set password_hash = $2 where id = $1::uuid")
