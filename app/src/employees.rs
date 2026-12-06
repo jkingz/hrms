@@ -53,6 +53,10 @@ pub struct NewEmployee {
 /// history row for every value set, all in the caller's transaction. Returns the new id, or
 /// `Err` with nothing written: one line per problem, each a field name, or
 /// `taken <id> <who>` when a current Employee has the work email; or `FULL`.
+#[expect(
+    clippy::expect_used,
+    reason = "the start date and pay are validated before the insert, and a new Employee has no rates"
+)]
 pub async fn add(
     c: &mut PgConnection,
     user: &str,
@@ -937,7 +941,7 @@ pub async fn change_contact(
 /// line; or, when someone else changed a field since the form opened and `force` is false,
 /// `conflict <who>` then `<field> <their value>` per field. With `force`, those fields'
 /// history rows are marked `overwrote_newer`.
-#[allow(clippy::too_many_arguments)] // one per part of the form
+#[expect(clippy::too_many_arguments, reason = "one per part of the form")]
 pub async fn save(
     c: &mut PgConnection,
     user: &str,

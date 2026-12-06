@@ -173,7 +173,7 @@ fn calendar(c: Calendar) -> impl IntoView + use<> {
             let hol = holiday(d);
             let sr = hol.clone();
             view! {
-                <th scope="col" class=format!("min-w-8 py-1 text-center text-xs font-medium text-ink-3 {}", shade(d)) title=hol.clone()>
+                <th scope="col" class=format!("min-w-8 py-1 text-center text-xs font-medium text-ink-3 {}", shade(d)) title=hol>
                     <span aria-hidden="true">{&wd[..1]}</span><br/>{d}
                     {sr.map(|h| view! { <span class="sr-only">{format!(", {h}")}</span> })}
                 </th>

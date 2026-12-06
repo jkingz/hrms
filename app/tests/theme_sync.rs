@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 //! style/theme.css is generated from designs/tokens.css, the single source of the design tokens.
 //! This test writes it whenever it is out of date, then fails once so the new file gets committed.
 

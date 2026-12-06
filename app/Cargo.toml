@@ -25,3 +25,6 @@ web-sys = { version = "=0.3.107", optional = true, features = ["BeforeUnloadEven
 default = []
 hydrate = ["leptos/hydrate", "dep:web-sys"]
 ssr = ["dep:uuid", "dep:sqlx", "dep:argon2", "dep:sha2", "dep:getrandom", "dep:tokio", "dep:tracing", "dep:axum", "dep:leptos_axum", "leptos/ssr", "leptos_meta/ssr", "leptos_router/ssr"]
+
+[lints]
+workspace = true

@@ -127,6 +127,7 @@ fn internal(what: &str, e: impl std::fmt::Display) -> ServerFnError {
 }
 
 #[cfg(feature = "ssr")]
+#[expect(clippy::expect_used, reason = "our own cookies are ASCII")]
 fn set_cookie(cookie: &str) {
     expect_context::<leptos_axum::ResponseOptions>().append_header(
         axum::http::header::SET_COOKIE,
@@ -633,7 +634,10 @@ pub async fn new_employee_form() -> Result<NewForm, ServerFnError> {
 /// comes back as lines the form reads (see `employees::add`).
 // shortcut: without JavaScript, Save & invite lands back on an empty S11; the profile's Resend gives a link.
 #[server]
-#[allow(clippy::too_many_arguments)] // one per S11 field, as the form posts them
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one per S11 field, as the form posts them"
+)]
 pub async fn add_employee(
     first_name: String,
     last_name: String,
@@ -2305,7 +2309,7 @@ fn CompanyForm(company: Company, zones: Vec<String>, settings: bool) -> impl Int
                             aria-invalid=move || bad("time_zone")().then_some("true")
                             aria-describedby="time-zone-hint">
                             {zones.into_iter().map(|z| view! {
-                                <option selected=z == time_zone value=z.clone()>{z.replace('_', " ")}</option>
+                                <option selected=z == time_zone value=z>{z.replace('_', " ")}</option>
                             }).collect_view()}
                         </select>
                         <span id="time-zone-hint" class=move || if bad("time_zone")() {
@@ -2645,7 +2649,7 @@ fn HolidaysForm(
                     })}
                 </td>
                 <td class="w-full py-2 pr-2">
-                    <input class=INPUT name=f("name") value=r.name.clone() aria-label="Name"
+                    <input class=INPUT name=f("name") value=r.name aria-label="Name"
                         disabled=move || removed.get()
                         aria-invalid=move || name_bad.get().then_some("true")
                         aria-describedby=move || name_bad.get().then(|| format!("hd-{i}-name-error"))/>
@@ -3569,7 +3573,7 @@ fn PaySection(
     };
     let body = match form.clone().filter(|_| editing) {
         Some((currency, number_format)) => view! {
-            <PayForm id=id.clone() currency example=format::number("3900.00", &number_format) date_format/>
+            <PayForm id=id currency example=format::number("3900.00", &number_format) date_format/>
         }
         .into_any(),
         None => view! {
@@ -3672,7 +3676,7 @@ fn BankSection(id: String, fields: Vec<(String, Option<String>)>, edit: bool) ->
     let saved = move || query.read().get("saved").as_deref() == Some("bank");
     let any = fields.iter().any(|(_, m)| m.is_some());
     let body = if editing {
-        view! { <BankForm id=id.clone()/> }.into_any()
+        view! { <BankForm id=id/> }.into_any()
     } else {
         view! {
             <dl>
@@ -3788,7 +3792,7 @@ fn ContactsSection(
     let body = if editing {
         let picked = query.read_untracked().get("contact").unwrap_or_default();
         let contact = contacts.into_iter().find(|(i, ..)| *i == picked);
-        view! { <ContactForm id=id.clone() contact/> }.into_any()
+        view! { <ContactForm id=id contact/> }.into_any()
     } else if contacts.is_empty() {
         view! { <p class="text-sm text-ink-3">"No emergency contacts yet."</p> }.into_any()
     } else {

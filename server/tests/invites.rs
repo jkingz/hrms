@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // Invites (#94): issuing, resending and accepting a one-time link.
 use app::invites::{accept, company_of, info, issue, state};
 use sqlx::PgPool;

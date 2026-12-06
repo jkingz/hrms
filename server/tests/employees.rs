@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // Adding an Employee (S11, #67), editing S9 in place (#69), revealing pay (#70), Rehires (#78) and
 // adding a pay rate (#71), Bank and ID and Emergency contacts (#72), Documents (#73): what one save writes, and what
 // it refuses with nothing written.

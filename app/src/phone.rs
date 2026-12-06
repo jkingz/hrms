@@ -629,7 +629,7 @@ pub fn EditField() -> impl IntoView {
                     Ok(r) => {
                         // what to start from: what's in the tray, else what's on record
                         let on_record = match field.strip_prefix("contact:").and_then(|f| f.split_once('.')) {
-                            Some((id, part)) => r.contacts.clone().unwrap_or_default().into_iter().find(|c| c.0 == id).map(|(_, n, rel, ph)| match part {
+                            Some((id, part)) => r.contacts.unwrap_or_default().into_iter().find(|c| c.0 == id).map(|(_, n, rel, ph)| match part {
                                 "name" => n, "relationship" => rel, _ => ph,
                             }),
                             None => r.fields.iter().find(|(k, ..)| *k == field).map(|(_, raw, _)| raw.clone()),

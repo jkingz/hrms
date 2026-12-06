@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // M5 Leave (#152): Balances and submitting a leave request, against Postgres.
 use app::leave::store::{Refusal, balances, request};
 use sqlx::PgPool;

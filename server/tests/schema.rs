@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // The schema self-check (check.sql) against a fresh, migrated Postgres (TRD §16).
 // It raises an exception on the first failed assertion.
 #[sqlx::test(migrations = "../migrations")]
