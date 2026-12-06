@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A leave request, start to end</title>
+  <!-- Diagram Design, HRMS skin: colours from designs/tokens.css, IBM Plex Sans (font source: system) -->
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif; background: #F2F4F7; color: #141C29; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>A leave request, start to end</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="leave-lifecycle-title leave-lifecycle-desc">
+        <title id="leave-lifecycle-title">A leave request, start to end</title>
+        <desc id="leave-lifecycle-desc">A leave request starts pending with its approver, or approved when HR records it, and ends approved, declined, withdrawn or cancelled, with cancelled days returned to the Balance.</desc>
+        <defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3F4A5C"/></marker>
+  <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2A55BD"/></marker>
+  <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#132038"/></marker></defs>
+        <rect width="100%" height="100%" fill="#F2F4F7"/>
+
+  <!-- transitions -->
+  <path d="M 60,194 V 56 Q 60,48 68,48 H 520 Q 528,48 528,56 V 70" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <line x1="66" y1="200" x2="118" y2="200" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 296,184 H 360 Q 368,184 368,176 V 112 Q 368,104 376,104 H 438" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#arrow-accent)"/>
+  <line x1="296" y1="200" x2="438" y2="200" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 296,216 H 352 Q 360,216 360,224 V 288 Q 360,296 368,296 H 438" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <line x1="616" y1="104" x2="718" y2="104" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 184,168 C 184,124 240,124 240,166" stroke="#3F4A5C" stroke-width="1.2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <rect x="252.4" y="28" width="95.2" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="300" y="38" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">HR RECORDS IT</text>
+  <rect x="376" y="136" width="56.800000000000004" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="382" y="146" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="start" fill="#3F4A5C">APPROVE</text>
+  <rect x="377.6" y="180" width="56.800000000000004" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="406" y="190" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">DECLINE</text>
+  <rect x="374.4" y="276" width="63.2" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="406" y="286" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">WITHDRAW</text>
+  <rect x="642.8" y="84" width="50.400000000000006" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="668" y="94" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">CANCEL</text>
+  <rect x="151.6" y="108" width="120.80000000000001" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="212" y="118" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">APPROVER OFF → HR</text>
+  <!-- start dot -->
+  <circle cx="60" cy="200" r="6" fill="#141C29"/>
+  <!-- states -->
+  
+  <rect x="120" y="168" width="176" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="120" y="168" width="176" height="64" rx="6" fill="#EAF0FC" stroke="#2A55BD" stroke-width="1.4"/>
+  <rect x="132" y="178" width="54" height="14" rx="2" fill="#2A55BD"/>
+  <text x="138" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#FFFFFF">PENDING</text>
+  <text x="132" y="210" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Waiting on approver</text>
+  <text x="132" y="226" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">Manager, else HR</text>
+  
+  <rect x="440" y="72" width="176" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="440" y="72" width="176" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="452" y="82" width="60" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="458" y="92" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">APPROVED</text>
+  <text x="452" y="114" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Approved</text>
+  <text x="452" y="130" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">days leave the Balance</text>
+  
+  <rect x="440" y="168" width="176" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="440" y="168" width="176" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="452" y="178" width="60" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="458" y="188" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">DECLINED</text>
+  <text x="452" y="210" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Declined</text>
+  <text x="452" y="226" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">with a reason</text>
+  
+  <rect x="440" y="264" width="176" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="440" y="264" width="176" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="452" y="274" width="66" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="458" y="284" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">WITHDRAWN</text>
+  <text x="452" y="306" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Withdrawn</text>
+  <text x="452" y="322" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">by the Employee</text>
+  
+  <rect x="720" y="72" width="200" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="720" y="72" width="200" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="732" y="82" width="66" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="738" y="92" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">CANCELLED</text>
+  <text x="732" y="114" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Cancelled</text>
+  <text x="732" y="130" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">days return to the Balance</text>
+  <!-- legend -->
+  <line x1="40" y1="356" x2="920" y2="356" stroke="#E1E5EC" stroke-width="1"/>
+  <line x1="40" y1="380" x2="72" y2="380" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#arrow-accent)"/>
+  <text x="80" y="383" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">The usual path</text>
+  <line x1="200" y1="380" x2="232" y2="380" stroke="#3F4A5C" stroke-width="1.2" fill="none" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="240" y="383" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">Computed, not stored: a disabled approver's pending leave waits on HR</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

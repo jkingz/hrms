@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc" id="architecture-root">
+        <title id="architecture-title">How a request flows</title>
+        <desc id="architecture-desc">A browser request passes the HTTP layers to a server function, which checks the session and permission, then reads and writes PostgreSQL inside one Company under row-level security; documents go to a file store and hourly jobs run per Company.</desc>
+        <defs>
+      <style>#architecture-root { font-family: 'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif; color: #141C29; }
+      #architecture-root .diagram-container { width: 100%; overflow-x: auto; }
+      #architecture-root .diagram-container { overflow-x: visible; }</style><marker id="architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3F4A5C"/></marker>
+  <marker id="architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2A55BD"/></marker>
+  <marker id="architecture-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#132038"/></marker></defs>
+        <rect width="100%" height="100%" fill="#F2F4F7"/>
+
+  <rect x="272" y="64" width="400" height="432" rx="8" fill="#141c29" fill-opacity="0.02" stroke="#141c29" stroke-opacity="0.14" stroke-width="0.8"/>
+  <rect x="284" y="68" width="183.6" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="290" y="78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.16em" fill="#5B6576">ONE BINARY · AXUM + LEPTOS</text>
+  <rect x="712" y="64" width="232" height="432" rx="8" fill="#141c29" fill-opacity="0.02" stroke="#141c29" stroke-opacity="0.14" stroke-width="0.8"/>
+  <rect x="724" y="68" width="38.4" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="730" y="78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.16em" fill="#5B6576">DATA</text>
+  <!-- arrows -->
+  <line x1="216" y1="136" x2="302" y2="136" stroke="#132038" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow-link)"/>
+  <line x1="472" y1="168" x2="472" y2="230" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow-accent)"/>
+  <line x1="640" y1="280" x2="734" y2="280" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow-accent)"/>
+  <path d="M 640,248 H 680 Q 688,248 688,240 V 144 Q 688,136 696,136 H 734" stroke="#3F4A5C" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow)"/>
+  <path d="M 640,428 H 820 Q 828,428 828,420 V 306" stroke="#3F4A5C" stroke-width="1.2" fill="none" stroke-dasharray="5,4" marker-end="url(#architecture-arrow)"/>
+  <rect x="238" y="112" width="44" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="260" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">HTTPS</text>
+  <rect x="480" y="192" width="69.6" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="486" y="202" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="start" fill="#3F4A5C">SERVER FN</text>
+  <rect x="646.8" y="258" width="82.4" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="688" y="268" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="middle" fill="#3F4A5C">SET COMPANY</text>
+  <rect x="696" y="186" width="69.6" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="702" y="196" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="start" fill="#3F4A5C">DOCUMENTS</text>
+  <rect x="836" y="356" width="82.4" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="842" y="366" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" text-anchor="start" fill="#3F4A5C">PER COMPANY</text>
+  <!-- nodes -->
+  
+  <rect x="40" y="104" width="176" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="40" y="104" width="176" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="52" y="114" width="48" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="58" y="124" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">CLIENT</text>
+  <text x="52" y="146" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Browser</text>
+  <text x="52" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">SSR page, then WASM</text>
+  
+  <rect x="304" y="104" width="336" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="304" y="104" width="336" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="316" y="114" width="36" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="322" y="124" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">HTTP</text>
+  <text x="316" y="146" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">HTTP layers</text>
+  <text x="316" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">CSP · same-origin · rate limit · logs</text>
+  
+  <rect x="304" y="232" width="336" height="72" rx="6" fill="#F2F4F7"/>
+  <rect x="304" y="232" width="336" height="72" rx="6" fill="#EAF0FC" stroke="#2A55BD" stroke-width="1.4"/>
+  <rect x="316" y="242" width="66" height="14" rx="2" fill="#2A55BD"/>
+  <text x="322" y="252" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#FFFFFF">APP CRATE</text>
+  <text x="316" y="274" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Server functions</text>
+  <text x="316" y="290" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">in_session → actor → authorize (TRD §3)</text>
+  
+  <rect x="304" y="392" width="336" height="72" rx="6" fill="#F2F4F7"/>
+  <rect x="304" y="392" width="336" height="72" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="316" y="402" width="36" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="322" y="412" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">JOBS</text>
+  <text x="316" y="434" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Scheduled jobs</text>
+  <text x="316" y="450" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">hourly · advisory lock · clean-up, carry-over</text>
+  
+  <rect x="736" y="104" width="184" height="64" rx="6" fill="#F2F4F7"/>
+  <rect x="736" y="104" width="184" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="1"/>
+  <rect x="748" y="114" width="42" height="14" rx="2" fill="#F2F4F7"/>
+  <text x="754" y="124" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#5B6576">FILES</text>
+  <text x="748" y="146" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Document store</text>
+  <text x="748" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">folder · S3 · Cloudflare R2</text>
+  
+  <rect x="736" y="232" width="184" height="72" rx="6" fill="#F2F4F7"/>
+  <rect x="736" y="232" width="184" height="72" rx="6" fill="#EAF0FC" stroke="#2A55BD" stroke-width="1.4"/>
+  <rect x="748" y="242" width="78" height="14" rx="2" fill="#2A55BD"/>
+  <text x="754" y="252" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="500" letter-spacing="0.14em" fill="#FFFFFF">POSTGRES 19</text>
+  <text x="748" y="274" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">PostgreSQL</text>
+  <text x="748" y="290" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">RLS per Company, hrms_app</text>
+  <!-- legend -->
+  <line x1="40" y1="524" x2="944" y2="524" stroke="#E1E5EC" stroke-width="1"/>
+  <line x1="40" y1="548" x2="72" y2="548" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow-accent)"/>
+  <text x="80" y="551" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">Every request: session, permission check, then a transaction scoped to one Company</text>
+  <line x1="560" y1="548" x2="592" y2="548" stroke="#132038" stroke-width="1.2" fill="none" marker-end="url(#architecture-arrow-link)"/>
+  <text x="600" y="551" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">External call</text>
+  <line x1="712" y1="548" x2="744" y2="548" stroke="#3F4A5C" stroke-width="1.2" fill="none" stroke-dasharray="5,4" marker-end="url(#architecture-arrow)"/>
+  <text x="752" y="551" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">Scheduled, not a request</text>
+      </svg>
