@@ -47,6 +47,9 @@ pub struct Request {
     pub overriding: bool,
     /// They may change its dates: HR, while it is pending or approved.
     pub can_redate: bool,
+    /// What they may do to call it off now: "withdraw" it while pending, "cancel" it while
+    /// approved and not started (#155). The Employee themselves, or HR.
+    pub call_off: Option<String>,
 }
 
 /// The inbox's leave: pending requests waiting on the signed-in User, oldest first.
@@ -90,11 +93,15 @@ pub async fn decide_leave(
     let verb = match verdict.as_str() {
         "decline" => "decline",
         "redate" => "change the dates",
+        "withdraw" => "withdraw",
+        "cancel" => "cancel",
         _ => "approve",
     };
     let r = crate::auth::in_session(async |c, user| {
         if verdict == "redate" {
             store::redate(c, &user, &id, &from, &to, reason.trim()).await
+        } else if matches!(verdict.as_str(), "withdraw" | "cancel") {
+            store::call_off(c, &user, &id).await
         } else {
             store::decide(c, &user, &id, verdict == "approve", reason.trim()).await
         }
@@ -251,14 +258,36 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
             </ActionForm>
         }
     });
-    let actions = (decide_forms.is_some() || redate_form.is_some()).then(|| {
+    let call_off_id = r.id.clone();
+    let whom = r.approver.clone().unwrap_or_else(|| "HR".into());
+    let call_off = r.call_off.clone().map(|how| {
+        let (open_label, go, note) = if how == "cancel" {
+            ("Cancel leave…", "Cancel leave", format!("Its days go back to the balance, and {whom} is told."))
+        } else {
+            ("Withdraw request…", "Withdraw request", format!("It leaves {whom}'s inbox. A new request can be sent any time."))
+        };
         view! {
-            <div class="flex flex-wrap items-start gap-2 border-t border-line px-6 py-4">
-                {decide_forms}
-                {redate_form}
-            </div>
+            <ActionForm action=decide attr:novalidate=true attr:class="grid gap-2">
+                <input type="hidden" name="id" value=call_off_id/>
+                <input type="hidden" name="verdict" value=how/>
+                <details class="grid gap-2">
+                    <summary class="btn cursor-pointer">{open_label}</summary>
+                    <p class="text-sm text-ink-2">{note}</p>
+                    <button type="submit" class="btn justify-self-start" disabled=pending>{go}</button>
+                </details>
+            </ActionForm>
         }
     });
+    let actions =
+        (decide_forms.is_some() || redate_form.is_some() || call_off.is_some()).then(|| {
+            view! {
+                <div class="flex flex-wrap items-start gap-2 border-t border-line px-6 py-4">
+                    {decide_forms}
+                    {redate_form}
+                    {call_off}
+                </div>
+            }
+        });
     view! {
         <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="pane-h">
             <div class="border-b border-line px-6 py-4">
@@ -348,6 +377,10 @@ pub mod store {
     const NO_WHY: &str = "Couldn't change the dates: say why, which the Employee will see.";
     const LONG_WHY: &str = "Couldn't change the dates: keep the reason to 500 characters.";
     const SAME: &str = "These are the dates already. Choose new ones, or approve it as it is.";
+    const NOT_THEIRS: &str =
+        "Only the Employee themselves, or HR, can withdraw or cancel this leave.";
+    const STARTED: &str =
+        "This leave has started, so it can't be cancelled. Ask HR to change its dates.";
     const NO_REASON: &str = "Couldn't decline: give a reason, which the Employee will see.";
     const LONG_REASON: &str = "Couldn't decline: keep the reason to 500 characters.";
 
@@ -384,6 +417,22 @@ pub mod store {
 
     fn may_decide(me: &Actor, owner: &Owner) -> bool {
         decides_as(me, owner).is_some()
+    }
+
+    /// The Employee calls off their own leave (CancelLeave); HR anyone's (OverrideLeave).
+    fn may_call_off(me: &Actor, owner: &Owner) -> bool {
+        target(owner).is_some_and(|t| {
+            authorize(me, Action::CancelLeave, &t).is_ok()
+                || authorize(me, Action::OverrideLeave, &t).is_ok()
+        })
+    }
+
+    /// Leave from `start` (ISO) has started: it's today or earlier in the Company's time zone.
+    async fn started(c: &mut PgConnection, start: &str) -> sqlx::Result<bool> {
+        sqlx::query_scalar("select $1::date <= (now() at time zone time_zone)::date from company")
+            .bind(start)
+            .fetch_one(c)
+            .await
     }
 
     fn may_redate(me: &Actor, owner: &Owner) -> bool {
@@ -617,6 +666,13 @@ pub mod store {
             overriding: status == "pending" && decides_as(&me, &owner) == Some(true),
             can_redate: matches!(status.as_str(), "pending" | "approved")
                 && may_redate(&me, &owner),
+            call_off: match status.as_str() {
+                "pending" if may_call_off(&me, &owner) => Some("withdraw".into()),
+                "approved" if may_call_off(&me, &owner) && !started(c, &start).await? => {
+                    Some("cancel".into())
+                }
+                _ => None,
+            },
             start: start.clone(),
             end: end.clone(),
             employee,
@@ -740,6 +796,85 @@ pub mod store {
             tell(c, id, true, "leave_overridden", &what).await?;
         }
         Ok(Ok(format!("{verb} {first}'s leave, {dates}")))
+    }
+
+    /// Withdraws pending request `id`, or Cancels it while approved and not started (#155); its
+    /// days return to the Balance, which sums approved days only. Writes Field history, tells
+    /// the approver on record of a Cancel, and the Employee when HR did it. Ok(Err) writes nothing.
+    pub async fn call_off(
+        c: &mut PgConnection,
+        user: &str,
+        id: &str,
+    ) -> sqlx::Result<Result<String, String>> {
+        let me = actor(c, user).await?;
+        let row: Option<Held> = sqlx::query_as(
+            "select r.employee_id::text, r.approver_id::text, r.status::text, e.first_name,
+                    t.name, r.start_date::text, r.end_date::text, co.date_format
+             from leave_request r join employee e on e.id = r.employee_id
+             join leave_type t on t.id = r.leave_type_id join company co on co.id = r.company_id
+             where r.id::text = $1 for update of r",
+        )
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some((employee, approver, status, first, kind, start, end, fmt)) = row else {
+            return Ok(Err(GONE.into()));
+        };
+        let own = employee == me.employee_id.to_string();
+        let approver_is_me = approver.as_deref() == Some(me.employee_id.to_string().as_str());
+        if !may_call_off(&me, &(employee, approver)) {
+            return Ok(Err(NOT_THEIRS.into()));
+        }
+        let new = match status.as_str() {
+            "pending" => "withdrawn",
+            "approved" if started(c, &start).await? => return Ok(Err(STARTED.into())),
+            "approved" => "cancelled",
+            _ => return Ok(Err(DECIDED.into())),
+        };
+        sqlx::query("update leave_request set status = $2::leave_status where id::text = $1")
+            .bind(id)
+            .bind(new)
+            .execute(&mut *c)
+            .await?;
+        sqlx::query(
+            "insert into field_change (company_id, employee_id, entity, entity_id, field, old_value, new_value,
+                                       source, changed_by, changed_by_name)
+             select r.company_id, r.employee_id, 'leave_request', r.id, 'status', $3, r.status::text,
+                    $4::change_source, u.id, e.first_name || ' ' || e.last_name
+             from leave_request r join app_user u on u.id = $2::uuid join employee e on e.id = u.employee_id
+             where r.id::text = $1",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(&status)
+        .bind(if own { "self_service" } else { "manual" })
+        .execute(&mut *c)
+        .await?;
+        let dates = range(&start, &end, &fmt);
+        let me_name = name(c, &me).await?;
+        if new == "cancelled" && !approver_is_me {
+            let what = if own {
+                format!("{me_name} cancelled their {kind} leave, {dates}.")
+            } else {
+                format!("{me_name} (HR) cancelled {first}'s {kind} leave, {dates}.")
+            };
+            tell(c, id, true, "leave_cancelled", &what).await?;
+        }
+        if !own {
+            let what = format!("{kind} leave, {dates}, {new} by {me_name}.");
+            tell(c, id, false, &format!("leave_{new}"), &what).await?;
+        }
+        let verb = if new == "withdrawn" {
+            "Withdrew"
+        } else {
+            "Cancelled"
+        };
+        let whose = if own {
+            "your".to_owned()
+        } else {
+            format!("{first}'s")
+        };
+        Ok(Ok(format!("{verb} {whose} leave, {dates}")))
     }
 
     async fn name(c: &mut PgConnection, me: &Actor) -> sqlx::Result<String> {

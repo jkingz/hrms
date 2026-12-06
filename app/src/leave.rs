@@ -834,10 +834,10 @@ pub fn on_home(l: LeaveHome) -> impl IntoView {
                 {l.requests.iter().map(|(id, kind, s, e, n, status)| {
                     let pending = status == "pending";
                     view! {
-                        <div class="prow" id=format!("leave-{id}")>
+                        <a class="prow" id=format!("leave-{id}") href=format!("/leave/requests/{id}")>
                             <span><b>{range(s, e, &fmt)}</b><small>{format!("{kind} · {} working day{}", days(*n), if *n == 1.0 { "" } else { "s" })}</small></span>
                             <span class="end"><span class=if pending { "chip pending" } else { "chip ok" }>{if pending { "Pending" } else { "Approved" }}</span></span>
-                        </div>
+                        </a>
                     }
                 }).collect_view()}
             </div>

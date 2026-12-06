@@ -928,3 +928,135 @@ async fn hr_changes_the_dates_recounting_days_and_months_or_nothing_changes(pool
         "{notes:?}"
     );
 }
+
+#[sqlx::test(migrations = "../migrations")]
+async fn an_employee_withdraws_pending_and_cancels_approved_leave_before_it_starts(pool: PgPool) {
+    use app::decide_leave::store::{call_off, count, decide, detail};
+    let (ruth_user, sam_user, hana_user, pending) =
+        sams_leave(&pool, "2099-03-02", "2099-03-04").await;
+    let approved = annual_leave(&pool, &sam_user, "2099-04-06", "2099-04-08").await;
+    let started = annual_leave(&pool, &sam_user, "2026-03-09", "2026-03-10").await;
+    let other = annual_leave(&pool, &sam_user, "2099-05-04", "2099-05-05").await;
+    let mut c = pool.acquire().await.unwrap();
+    for id in [&approved, &started] {
+        decide(&mut c, &ruth_user, id, true, "")
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let sam: String =
+        sqlx::query_scalar("select employee_id::text from app_user where id = $1::uuid")
+            .bind(&sam_user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let how = |r: Option<app::decide_leave::Request>| r.unwrap().call_off;
+
+    // what S15 offers: Sam and HR may; his Manager may not; started leave can't be
+    assert_eq!(
+        how(detail(&mut c, &sam_user, &pending).await.unwrap()).as_deref(),
+        Some("withdraw")
+    );
+    assert_eq!(
+        how(detail(&mut c, &sam_user, &approved).await.unwrap()).as_deref(),
+        Some("cancel")
+    );
+    assert_eq!(
+        how(detail(&mut c, &hana_user, &approved).await.unwrap()).as_deref(),
+        Some("cancel")
+    );
+    assert_eq!(
+        how(detail(&mut c, &ruth_user, &approved).await.unwrap()),
+        None
+    );
+    assert_eq!(
+        how(detail(&mut c, &sam_user, &started).await.unwrap()),
+        None
+    );
+    assert!(
+        call_off(&mut c, &ruth_user, &pending)
+            .await
+            .unwrap()
+            .unwrap_err()
+            .starts_with("Only the Employee")
+    );
+    assert!(
+        call_off(&mut c, &sam_user, &started)
+            .await
+            .unwrap()
+            .unwrap_err()
+            .contains("has started")
+    );
+
+    // Withdraw: Ruth's inbox item goes away
+    assert_eq!(count(&mut c, &ruth_user).await.unwrap(), 2);
+    let done = call_off(&mut c, &sam_user, &pending)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(done.starts_with("Withdrew your leave"), "{done}");
+    assert_eq!(count(&mut c, &ruth_user).await.unwrap(), 1);
+    assert!(
+        call_off(&mut c, &sam_user, &pending)
+            .await
+            .unwrap()
+            .is_err(),
+        "not twice"
+    );
+
+    // Cancel: the days return to the Balance, and Ruth is told
+    let before = balances(&mut c, &sam, 2099).await.unwrap()[0]
+        .left()
+        .unwrap();
+    call_off(&mut c, &sam_user, &approved)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        balances(&mut c, &sam, 2099).await.unwrap()[0]
+            .left()
+            .unwrap()
+            - before,
+        3.0
+    );
+    // HR withdraws on Sam's behalf: Sam is told
+    let by_hr = call_off(&mut c, &hana_user, &other).await.unwrap().unwrap();
+    assert!(by_hr.starts_with("Withdrew Sam's leave"), "{by_hr}");
+
+    let statuses: Vec<(String, String, String)> = sqlx::query_as(
+        "select old_value, new_value, source::text from field_change
+         where entity = 'leave_request' and field = 'status' and old_value is not null
+           and new_value in ('withdrawn', 'cancelled') order by changed_at, id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let s = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
+    assert_eq!(
+        statuses,
+        [
+            s("pending", "withdrawn", "self_service"),
+            s("approved", "cancelled", "self_service"),
+            s("pending", "withdrawn", "manual")
+        ]
+    );
+    let notes = told(&pool).await;
+    assert!(
+        notes.iter().any(|n| n.0 == "Ruth@acme.test"
+            && n.1 == "leave_cancelled"
+            && n.2.starts_with("Sam X cancelled their Annual leave")),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().any(|n| n.0 == "Sam@acme.test"
+            && n.1 == "leave_withdrawn"
+            && n.2.ends_with("withdrawn by Hana Kim.")),
+        "{notes:?}"
+    );
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.0 == "Ruth@acme.test" && n.1 == "leave_withdrawn"),
+        "{notes:?}"
+    );
+}
