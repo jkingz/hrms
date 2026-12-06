@@ -203,7 +203,10 @@ pub fn days(typed: &str) -> Result<Option<String>, &'static str> {
     let whole = whole.trim_start_matches('0');
     let whole = if whole.is_empty() { "0" } else { whole };
     let frac = frac.trim_end_matches('0');
-    if whole.parse::<u32>().unwrap() + u32::from(!frac.is_empty()) > 366 {
+    if !whole
+        .parse::<u32>()
+        .is_ok_and(|w| w + u32::from(!frac.is_empty()) <= 366)
+    {
         return Err("yearly_allowance");
     }
     Ok(Some(if frac.is_empty() {

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // E6 Account (#115): the export holds only the signed-in User's own data, in full, and reading
 // bank and pay is logged.
 use app::account::{export, export_archived};

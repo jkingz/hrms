@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // S7 approvals (#108): a decision writes the record and its history together, and can be undone.
 use app::decide::{decide, decide_request, pending, review};
 use app::tray::{mine, propose, send};

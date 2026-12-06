@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // CSV import (S5, #95): nothing is written before Import, then the valid rows go in as one
 // transaction with Field history of source `import`, and error rows keep their messages.
 use app::import::{create, fix, run, save_matching, to_fix, to_fix_count, view};

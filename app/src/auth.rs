@@ -126,6 +126,10 @@ pub async fn session_left(pool: &PgPool, cookies: Option<&str>) -> sqlx::Result<
 }
 
 /// Checked when no User matches, so a wrong email takes as long as a wrong password.
+#[expect(
+    clippy::expect_used,
+    reason = "hashing a constant with default parameters can't fail"
+)]
 static NO_USER: LazyLock<String> = LazyLock::new(|| {
     Argon2::default()
         .hash_password(b"no user has this password")

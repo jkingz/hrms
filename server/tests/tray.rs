@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // The changes tray (#107): what a proposed edit stores, and that nothing reaches the record.
 use app::tray::{mine, propose, send};
 use sqlx::PgPool;

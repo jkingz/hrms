@@ -18,6 +18,16 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# rust-best-practices (#171), held by CI's `cargo clippy --all-targets -- -D warnings`.
+# unwrap/expect stay allowed in tests (clippy.toml); a justified one elsewhere takes
+# #[expect(clippy::expect_used, reason = "…")].
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes_without_reason = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+
 # Exact versions, per TRD §1. Bump deliberately; Leptos changes API between minors.
 [workspace.dependencies]
 leptos = "=0.8.23"

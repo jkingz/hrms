@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test fails loudly where it went wrong"
+)]
 // An Ask (#114): HR asks an Employee for a missing detail or a Document; sending it clears it.
 use app::ask::store::{ask, open};
 use app::tray::{mine, propose, send};

@@ -38,6 +38,7 @@ pub fn init_logs() {
 
 /// Called while rendering a page: allows only the inline scripts carrying this response's nonce
 /// (Leptos adds it to its hydration and streaming scripts).
+#[expect(clippy::expect_used, reason = "the policy is ASCII")]
 pub fn page_csp(options: &LeptosOptions) {
     let Some(nonce) = leptos::nonce::use_nonce() else {
         return;

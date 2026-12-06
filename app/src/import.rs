@@ -656,6 +656,10 @@ async fn add_row(
     ctx: &Ctx,
 ) -> sqlx::Result<Option<String>> {
     let get = |k: &str| r.get(k).cloned().unwrap_or_default();
+    #[expect(
+        clippy::expect_used,
+        reason = "the row passed check() before it's written"
+    )]
     let start = day(&get("start_date"), ctx).expect("checked");
     let department = ctx
         .departments
@@ -760,6 +764,10 @@ pub async fn run(
         if m.is_empty() {
             continue;
         }
+        #[expect(
+            clippy::expect_used,
+            reason = "check() refused a manager not in the file or the Company"
+        )]
         let boss = ids
             .get(&m)
             .or_else(|| ctx.emails.get(&m))
@@ -946,6 +954,7 @@ pub async fn fix(
         match (&id, r.get("manager").map(|m| m.to_lowercase())) {
             (None, _) => errors.push(("", RACE.into())),
             (Some(id), Some(m)) if !m.is_empty() => {
+                #[expect(clippy::expect_used, reason = "check() refused an unknown manager")]
                 let boss = ctx.emails.get(&m).expect("checked").clone();
                 set_manager(c, user, id, boss).await?;
             }

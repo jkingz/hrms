@@ -16,6 +16,8 @@ HR system for small companies: employee records, leave and payroll export. Desig
 
 Coding mode: Ponytail (full), the smallest complete change; known limits get a `shortcut:` comment.
 
+Rust: write and review to the `rust-best-practices` skill; the workspace lints in `Cargo.toml` hold its checkable rules. House conventions win: `shortcut:` comments, scenario-style database tests, errors as `sqlx::Result` plus user-facing text.
+
 ## Workflow
 
 | Stage | Skill |

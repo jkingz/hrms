@@ -1,0 +1,3 @@
+# rust-best-practices (#171): unwrap and expect are for tests only
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
