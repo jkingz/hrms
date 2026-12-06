@@ -49,7 +49,8 @@ EOF
 ## Pull request
 
 - **Title:** the main commit's subject without the `(#n)`, still in Conventional Commits form: `feat(auth): sign up a new Company and its first HR admin`.
-- **Body:** first line `Closes #<issue>.`, then the `/pr` template (Summary, Evidence, Merge Danger). Evidence names each command run and its result. Add a **Not covered** line for anything CI can't reach: staging (Render, Neon, R2), real email, phone-size checks beyond axe.
+- **Body:** first line `Closes #<issue>.`, then the `/pr` template (Summary, Evidence, Merge Danger). Evidence names each command run and its result.
+- **Evidence is before and after, and visual when it can be** (AGENTS.md, PR evidence). A UI change: screenshots from the release build at desktop (1280) and phone size, before (`main`) and after side by side in a table, plus a short GIF for a flow or motion change. Capture them with Playwright against the release server, publish with `scripts/pr-assets.sh <pr> <files>` (the `pr-assets` branch, never `main`), and paste the Markdown it prints; it needs the PR number, so open the draft first, then edit the body. No visible change: the failing then passing test or command output. Don't mark a UI PR ready without its screenshots. Add a **Not covered** line for anything CI can't reach: staging (Render, Neon, R2), real email, phone-size checks beyond axe.
 - One PR per issue. No grab-bag PRs.
 - Open it as a draft (`gh pr create --draft`) until CI is green, then `gh pr ready`. A PR touching only docs, designs or `.claude/` runs no CI. Review comments and red checks are handled with `/babysitting-a-pr`.
 - **Merge:** merge commit (`gh pr merge --merge`), never squash or rebase; the PR's commits stay in `main`. Merging to `main` migrates staging, so a PR with a new migration says so under Merge Danger.
