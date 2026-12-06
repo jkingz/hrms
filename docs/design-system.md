@@ -146,7 +146,11 @@ Native `<dialog>`, radius 10, padding 20 24, dialog shadow, scrim backdrop. Titl
 Skeleton bars (12px tall, radius 6) in place of labels and values, with a gentle shimmer that stops with `prefers-reduced-motion`. `aria-busy` is set on the region.
 
 ### Keyboard
-Hints (`kbd`) only show after the user presses Tab. "?" opens the shortcuts list. Shortcuts are off while typing. Current shortcuts: / search, E edit, A approve, Esc close.
+Hints (`kbd`) only show after the user presses Tab. "?" opens the shortcuts list. Shortcuts are off while typing or with a dialog open. Current shortcuts: Ctrl K or ⌘ K the command palette, / find a person or page (the same palette), E edit the first section, A approve, ? the list, Esc close a dialog ([app/src/keys.rs](../app/src/keys.rs), #128).
+
+**Command palette.** A dialog with one filter box over the rail's pages, a few actions (Add employee and Import people for HR, Request leave for everyone) and, for HR and Managers, the people they can see. Arrow keys move the choice, Enter opens it. The top bar's "Find a person or page" and "?" buttons open the palette and the list (hidden below 768).
+
+**"Last updated by" stamps.** Each S9 section head shows "Updated 18 Nov by Jordan Lee" from its newest Field history row since the Employee was added (the approver when someone approved it), only for sections the viewer sees.
 
 ## 7. Content and voice
 - Calm, plain, specific, in second person. "You're up to date." "Nothing needs you for Marisol."

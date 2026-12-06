@@ -333,6 +333,7 @@ fn subject(name: Option<&str>) -> (String, &'static str) {
     }
 }
 
+#[cfg(feature = "ssr")]
 const RECORD_ONLY: &str = "Only HR admins can record leave for someone else.";
 
 /// The Employee E2 is for: the signed-in one, or `who` when an HR admin records for them (#156).

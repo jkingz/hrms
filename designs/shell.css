@@ -57,9 +57,21 @@ button[type=submit]:disabled{opacity:.6;cursor:default;transition:opacity var(--
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--color-ink);color:var(--color-surface);border-radius:var(--radius-md);padding:10px 12px 10px 16px;display:flex;gap:16px;align-items:center;box-shadow:var(--shadow-dialog);z-index:30}
-.session-dialog{border:0;border-radius:var(--radius-lg);padding:20px 24px;box-shadow:var(--shadow-dialog);max-width:400px;color:var(--color-ink)}
+.session-dialog{margin:auto;background:var(--color-surface);border:0;border-radius:var(--radius-lg);padding:20px 24px;box-shadow:var(--shadow-dialog);max-width:400px;color:var(--color-ink)}
 .session-dialog::backdrop{background:rgba(20,28,41,.4)}
 .session-dialog h2{font-size:16px;font-weight:600;margin:0 0 8px}
 .session-dialog p{margin:0 0 16px;color:var(--color-ink-2)}
 .session-dialog form{display:flex;justify-content:flex-end}
+/* the command palette and the shortcuts list (#128) */
+.search{font:inherit;cursor:pointer;text-align:left}
+.palette{margin-top:12vh;width:min(560px,calc(100vw - 32px));max-width:none;padding:12px}
+.palette ul{list-style:none;margin:8px 0 0;padding:0;max-height:min(360px,60vh);overflow:auto}
+.palette ul:empty{display:none}
+.palette li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:var(--radius-sm);color:var(--color-ink);cursor:pointer}
+.palette li:hover{background:var(--color-surface-hover)}
+.palette li[aria-selected=true]{background:var(--color-action-tint);color:var(--color-action)}
+.palette > .meta{padding:12px 10px 4px}
+.keys dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0 0 16px;align-items:center}
+.keys dd{margin:0}
+.keys kbd{display:inline-block}
 .toast button{font:inherit;font-weight:600;color:#BFD0F5;background:none;border:0;cursor:pointer;padding:4px 6px;border-radius:var(--radius-xs)}
