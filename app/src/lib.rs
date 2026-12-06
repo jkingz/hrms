@@ -101,7 +101,8 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
-                    <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
+                    // in order, so S9 and its Record leave arrive complete without JavaScript (#156)
+                    <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("inbox"), StaticSegment("requests"), ParamSegment("id")) view=review::ReviewPage ssr=SsrMode::InOrder/>
                 </ParentRoute>
             </Routes>

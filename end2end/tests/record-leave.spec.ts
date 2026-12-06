@@ -63,7 +63,10 @@ test("S9 Leave: HR records leave on someone's behalf; their Manager sees it read
   await hr.getByRole("link", { name: /^1 March/ }).click();
   await hr.getByRole("link", { name: /^5 March/ }).click();
   await expect(hr.getByText("Approved as you record it, and taken from Ruth Alvarez's balance")).toBeVisible();
-  await noAxeViolations(hr);
+  // axe runs in the page, so it checks the same form where JavaScript is on
+  await page.goto(`/leave/request?for=${ruthId}&from=2027-03-01&to=2027-03-05&m=2027-03`);
+  await expect(page.getByText("Approved as you record it, and taken from Ruth Alvarez's balance")).toBeVisible();
+  await noAxeViolations(page);
   await hr.getByRole("button", { name: "Record leave · 1 Mar – 5 Mar" }).click();
   await expect(hr).toHaveURL(new RegExp(`/people/${ruthId}\\?saved=leave`));
   const recorded = hr.getByRole("region", { name: "Leave" });
