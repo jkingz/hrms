@@ -267,6 +267,10 @@ pub struct LeaveHome {
 /// its Company holidays as (day, name) and the Employee's booked leave as (start, end).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Form {
+    /// The Employee an HR admin records leave for (#156), "" when it's the signed-in one's own.
+    pub who: String,
+    /// Their name, when recording for them.
+    pub name: Option<String>,
     pub types: Vec<Balance>,
     pub kind: String,
     pub plan: Option<Plan>,
@@ -321,9 +325,40 @@ async fn own(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Option<Stri
         .then(|| me.employee_id.to_string()))
 }
 
+/// "You have", or "Ruth Alvarez has" when HR records leave for `name`.
+fn subject(name: Option<&str>) -> (String, &'static str) {
+    match name {
+        Some(n) => (n.to_owned(), "has"),
+        None => ("You".to_owned(), "have"),
+    }
+}
+
+const RECORD_ONLY: &str = "Only HR admins can record leave for someone else.";
+
+/// The Employee E2 is for: the signed-in one, or `who` when an HR admin records for them (#156).
 #[cfg(feature = "ssr")]
-fn say(r: &store::Refusal, date_format: &str) -> String {
+async fn whose(
+    c: &mut sqlx::PgConnection,
+    user: &str,
+    who: &str,
+) -> sqlx::Result<Result<String, String>> {
+    if who.is_empty() {
+        return Ok(own(c, user)
+            .await?
+            .ok_or_else(|| "Sign in to request leave.".to_owned()));
+    }
+    Ok(
+        crate::may(c, user, who, crate::authorize::Action::RecordLeave)
+            .await?
+            .map(|()| who.to_owned())
+            .map_err(|_| RECORD_ONLY.to_owned()),
+    )
+}
+
+#[cfg(feature = "ssr")]
+fn say(r: &store::Refusal, date_format: &str, name: Option<&str>) -> String {
     use store::Refusal::*;
+    let (you, have) = subject(name);
     match r {
         NoSuchType => "Choose a type of leave.".into(),
         BadDates => "Choose your first and last day.".into(),
@@ -336,17 +371,18 @@ fn say(r: &store::Refusal, date_format: &str) -> String {
             need,
             as_unpaid: true,
         } => format!(
-            "You have {} days left, and this needs {need}. Send the extra days as unpaid, or choose fewer days.",
+            "{you} {have} {} days left, and this needs {need}. Send the extra days as unpaid, or choose fewer days.",
             days(*left)
         ),
         Short { left, need, .. } => format!(
-            "You have {} days left, and this needs {need}. Choose fewer days.",
+            "{you} {have} {} days left, and this needs {need}. Choose fewer days.",
             days(*left)
         ),
         Overlap { start, end, .. } => format!(
-            "You already have leave on {}. Change these dates so they don't overlap.",
+            "{you} already {have} leave on {}. Change these dates so they don't overlap.",
             range(start, end, date_format)
         ),
+        NotAllowed if name.is_some() => RECORD_ONLY.into(),
         NotAllowed => "Sign in to request leave.".into(),
     }
 }
@@ -394,25 +430,30 @@ pub async fn my_leave() -> Result<LeaveHome, ServerFnError> {
 
 /// E2 for Leave type `kind` ("" for the first) from `from` to `to` (ISO, "" when not picked
 /// yet), with the calendar on `month` (`YYYY-MM`; "" for the start's month, or this one).
+/// `who` is the Employee an HR admin records leave for (#156), "" for one's own.
 #[server]
 pub async fn leave_form(
     #[server(default)] kind: String,
     #[server(default)] from: String,
     #[server(default)] to: String,
     #[server(default)] month: String,
+    #[server(default)] who: String,
 ) -> Result<Form, ServerFnError> {
     let r = crate::auth::in_session(async |c, user| {
-        let Some(me) = own(c, &user).await? else {
-            return Ok(None);
+        let me = match whose(c, &user, &who).await? {
+            Ok(me) => me,
+            Err(m) => return Ok(Err(m)),
         };
-        let (today, date_format, approver): (String, String, Option<String>) = sqlx::query_as(
+        let (today, date_format, approver, name): (String, String, Option<String>, String) = sqlx::query_as(
             "select (now() at time zone co.time_zone)::date::text, co.date_format,
-                    (select m.first_name || ' ' || m.last_name from employee m where m.id = e.manager_id)
+                    (select m.first_name || ' ' || m.last_name from employee m where m.id = e.manager_id),
+                    e.first_name || ' ' || e.last_name
              from employee e join company co on co.id = e.company_id where e.id = $1::uuid",
         )
         .bind(&me)
         .fetch_one(&mut *c)
         .await?;
+        let name = (!who.is_empty()).then_some(name);
         let year: i64 = today[..4].parse().unwrap_or_default();
         let types = store::balances(c, &me, year).await?;
         let kind = if types.iter().any(|t| t.type_id == kind) {
@@ -425,7 +466,7 @@ pub async fn leave_form(
         } else {
             match store::plan(c, &me, &kind, &from, &to, None).await? {
                 Ok(p) => (Some(p), None),
-                Err(r) => (None, Some(say(&r, &date_format))),
+                Err(r) => (None, Some(say(&r, &date_format, name.as_deref()))),
             }
         };
         let shown = [format!("{month}-01"), from.clone(), today.clone()]
@@ -449,16 +490,17 @@ pub async fn leave_form(
         .bind(&month)
         .fetch_all(c)
         .await?;
-        Ok(Some(Form { types, kind, plan, problem, approver, date_format, today, month, holidays, booked }))
+        Ok(Ok(Form { who, name, types, kind, plan, problem, approver, date_format, today, month, holidays, booked }))
     })
     .await
     .map_err(|e| crate::internal("leave form", e))?;
-    r.flatten()
-        .ok_or_else(|| ServerFnError::new("Sign in to request leave."))
+    r.unwrap_or_else(|| Err("Sign in to request leave.".into()))
+        .map_err(ServerFnError::new)
 }
 
 /// Sends the signed-in Employee's leave request (#152), then shows it sent. `as_unpaid` is
-/// "on" when they chose to send days beyond their Balance as Unpaid days.
+/// "on" when they chose to send days beyond their Balance as Unpaid days. With `who`, an HR
+/// admin records it, approved, for that Employee (#156), and S9 shows it.
 #[server]
 pub async fn send_leave(
     kind: String,
@@ -466,23 +508,36 @@ pub async fn send_leave(
     to: String,
     #[server(default)] note: String,
     #[server(default)] as_unpaid: String,
+    #[server(default)] who: String,
 ) -> Result<(), ServerFnError> {
     let r = crate::auth::in_session(async |c, user| {
-        let sent =
-            store::request(c, &user, &kind, &from, &to, note.trim(), as_unpaid == "on").await?;
+        let (note, as_unpaid) = (note.trim(), as_unpaid == "on");
+        let sent = if who.is_empty() {
+            store::request(c, &user, &kind, &from, &to, note, as_unpaid).await?
+        } else {
+            store::record(c, &user, &who, &kind, &from, &to, note, as_unpaid).await?
+        };
         match sent {
             Ok(s) => Ok(Ok(s.id)),
             Err(r) => {
-                let f: String = sqlx::query_scalar("select date_format from company")
-                    .fetch_one(c)
-                    .await?;
-                Ok(Err(say(&r, &f)))
+                let (f, name): (String, Option<String>) = sqlx::query_as(
+                    "select date_format, (select first_name || ' ' || last_name from employee where id::text = $1)
+                     from company",
+                )
+                .bind(&who)
+                .fetch_one(c)
+                .await?;
+                Ok(Err(say(&r, &f, name.as_deref().filter(|_| !who.is_empty()))))
             }
         }
     })
     .await
     .map_err(|e| crate::internal("send leave", e))?;
     match r {
+        Some(Ok(_)) if !who.is_empty() => {
+            leptos_axum::redirect(&format!("/people/{who}?saved=leave#leave"));
+            Ok(())
+        }
         Some(Ok(id)) => {
             leptos_axum::redirect(&format!("/leave/request?sent={id}"));
             Ok(())
@@ -517,9 +572,14 @@ pub async fn sent_leave(id: String) -> Result<SentRequest, ServerFnError> {
         .ok_or_else(|| ServerFnError::new("We couldn't find that request."))
 }
 
-fn link(kind: &str, from: &str, to: &str, month: &str) -> String {
+fn link(f: &Form, kind: &str, from: &str, to: &str, month: &str) -> String {
+    let who = if f.who.is_empty() {
+        String::new()
+    } else {
+        format!("&for={}", f.who)
+    };
     format!(
-        "/leave/request?kind={kind}&from={from}&to={to}&m={}",
+        "/leave/request?kind={kind}&from={from}&to={to}&m={}{who}",
         &month[..7.min(month.len())]
     )
 }
@@ -573,13 +633,17 @@ fn calendar(f: &Form, from: &str, to: &str) -> impl IntoView + use<> {
                 label.push_str(&format!(", holiday, {h}"))
             }
             if booked {
-                label.push_str(", you have leave booked")
+                label.push_str(if f.name.is_some() {
+                    ", leave already booked"
+                } else {
+                    ", you have leave booked"
+                })
             }
             if picked {
                 label.push_str(", chosen")
             }
             view! {
-                <a class=class.join(" ") href=link(&f.kind, &nf, &nt, &f.month) aria-label=label
+                <a class=class.join(" ") href=link(f, &f.kind, &nf, &nt, &f.month) aria-label=label
                     aria-current=picked.then_some("true")>{d}</a>
             }
         })
@@ -587,9 +651,9 @@ fn calendar(f: &Form, from: &str, to: &str) -> impl IntoView + use<> {
     view! {
         <div class="mon">
             <div class="mh">
-                <a href=link(&f.kind, from, to, &prev) aria-label="Previous month">"‹"</a>
+                <a href=link(f, &f.kind, from, to, &prev) aria-label="Previous month">"‹"</a>
                 <b>{title}</b>
-                <a href=link(&f.kind, from, to, &next) aria-label="Next month">"›"</a>
+                <a href=link(f, &f.kind, from, to, &next) aria-label="Next month">"›"</a>
             </div>
             <div class="g">
                 {WEEKDAYS.map(|w| view! { <span class="w" aria-hidden="true">{&w[..2]}</span> }).collect_view()}
@@ -676,8 +740,8 @@ pub fn RequestLeave() -> impl IntoView {
     let q = use_query_map();
     let get = move |k: &str| q.read().get(k).unwrap_or_default();
     let form = Resource::new(
-        move || (get("kind"), get("from"), get("to"), get("m")),
-        |(k, f, t, m)| leave_form(k, f, t, m),
+        move || (get("kind"), get("from"), get("to"), get("m"), get("for")),
+        |(k, f, t, m, w)| leave_form(k, f, t, m, w),
     );
     let sent = Resource::new(
         move || get("sent"),
@@ -714,6 +778,10 @@ pub fn RequestLeave() -> impl IntoView {
                         let (from, to) = (get("from"), get("to"));
                         let note = q.read().get("note").unwrap_or_default();
                         let p = f.plan.clone();
+                        // shortcut: HR's Record leave reuses E2's phone layout; no desktop design yet, give it one if HR finds it cramped
+                        let recording = f.name.is_some();
+                        let (you, have) = subject(f.name.as_deref());
+                        let your = if recording { "their" } else { "your" };
                         let can_send = p.as_ref().is_some_and(|p| p.counted > 0 && p.overlap.is_none() && p.short == 0);
                         let message = match (&p, &f.problem) {
                             (_, Some(m)) => Some(view! { <div class="pmsg bad" role="alert"><b>{m.clone()}</b></div> }.into_any()),
@@ -725,29 +793,31 @@ pub fn RequestLeave() -> impl IntoView {
                                 let r = range(&s, &e, &f.date_format);
                                 Some(view! {
                                     <div class="pmsg bad" role="alert">
-                                        <b>{format!("You already have leave on {r}")}</b>
+                                        <b>{format!("{you} already {have} leave on {r}")}</b>
                                         <p>"Change these dates so they don't overlap."</p>
-                                        <a class="pbtn" href=format!("/#leave-{id}")>{format!("Open {r}")}</a>
+                                        <a class="pbtn" href=if recording { format!("/leave/requests/{id}") } else { format!("/#leave-{id}") }>{format!("Open {r}")}</a>
                                     </div>
                                 }.into_any())
                             }
                             (Some(p), _) if p.short > 0 => {
                                 let left: f64 = p.years.iter().filter_map(|y| y.1).map(|l| l.max(0.0)).sum();
-                                let head = format!("You have {} {} days left, and this needs {}", days(left), p.kind.name.to_lowercase(), p.counted);
+                                let head = format!("{you} {have} {} {} days left, and this needs {}", days(left), p.kind.name.to_lowercase(), p.counted);
                                 let who = f.approver.clone().unwrap_or_else(|| "HR".into());
+                                let (verb, decides) = if recording { ("record", "It's approved".to_owned()) } else { ("send", format!("{who} decides")) };
+                                let button = format!("{} {} days as unpaid", if recording { "Record" } else { "Send" }, p.short);
                                 Some(if p.kind.overflow_as_unpaid {
                                     view! {
                                         <div class="pmsg warn" role="alert">
                                             <b>{head}</b>
-                                            <p>{format!("Choose fewer days, or send the {} extra days as unpaid leave. {who} decides either way.", p.short)}</p>
-                                            <button type="submit" name="as_unpaid" value="on" class="pbtn">{format!("Send {} days as unpaid", p.short)}</button>
+                                            <p>{format!("Choose fewer days, or {verb} the {} extra days as unpaid leave. {decides} either way.", p.short)}</p>
+                                            <button type="submit" name="as_unpaid" value="on" class="pbtn">{button}</button>
                                         </div>
                                     }.into_any()
                                 } else {
                                     view! {
                                         <div class="pmsg bad" role="alert">
                                             <b>{head}</b>
-                                            <p>{format!("Choose fewer days. {} leave can't go beyond your balance.", p.kind.name)}</p>
+                                            <p>{format!("Choose fewer days. {} leave can't go beyond {your} balance.", p.kind.name)}</p>
                                         </div>
                                     }.into_any()
                                 })
@@ -756,41 +826,50 @@ pub fn RequestLeave() -> impl IntoView {
                         };
                         let sum = match &p {
                             Some(p) => summary(&f, p).into_any(),
-                            None => view! { <p class="text-sm text-ink-3">"Tap your first and last day to see how many working days they come to."</p> }.into_any(),
+                            None => view! { <p class="text-sm text-ink-3">{format!("Tap {your} first and last day to see how many working days they come to.")}</p> }.into_any(),
                         };
-                        let label = if can_send { format!("Send request · {}", range(&from, &to, &f.date_format)) } else { "Send request".into() };
-                        let who = match &f.approver {
-                            Some(m) => format!("{m}, your manager, approves this"),
-                            None => "HR approves this, as you have no manager on record".into(),
+                        let send_label = if recording { "Record leave" } else { "Send request" };
+                        let label = if can_send { format!("{send_label} · {}", range(&from, &to, &f.date_format)) } else { send_label.into() };
+                        let who = match (&f.name, &f.approver) {
+                            (Some(n), _) => format!("Approved as you record it, and taken from {n}'s balance"),
+                            (None, Some(m)) => format!("{m}, your manager, approves this"),
+                            (None, None) => "HR approves this, as you have no manager on record".into(),
                         };
+                        let (back, back_label, title) = match &f.name {
+                            Some(n) => (format!("/people/{}#leave", f.who), format!("Back to {n}"), format!("Record leave for {n}")),
+                            None => ("/".to_owned(), "Back to home".to_owned(), "Request leave".to_owned()),
+                        };
+                        let note_label = if recording { "Note (optional)" } else { "Note for your approver (optional)" };
+                        let who_id = f.who.clone();
                         let types = f.types.iter().map(|t| {
                             let current = t.type_id == f.kind;
                             view! {
-                                <a href=link(&t.type_id, &from, &to, &f.month) aria-current=current.then_some("true")>{t.name.clone()}</a>
+                                <a href=link(&f, &t.type_id, &from, &to, &f.month) aria-current=current.then_some("true")>{t.name.clone()}</a>
                             }
                         }).collect_view();
                         let cal = calendar(&f, &from, &to);
                         let kind = f.kind.clone();
                         view! {
                             <main class="phone">
-                                <div class="ehead"><a href="/" aria-label="Back to home">"‹"</a><h1>"Request leave"</h1></div>
+                                <div class="ehead"><a href=back aria-label=back_label>"‹"</a><h1>{title}</h1></div>
                                 <section class="psec" aria-labelledby="type-h">
                                     <h2 id="type-h">"Type of leave"</h2>
                                     <nav class="types-row" aria-labelledby="type-h">{types}</nav>
                                 </section>
                                 <section class="psec" aria-labelledby="days-h">
-                                    <h2 id="days-h">"Tap your first and last day"</h2>
+                                    <h2 id="days-h">{format!("Tap {your} first and last day")}</h2>
                                     {cal}
                                 </section>
                                 <ActionForm action=send attr:class="grid">
                                     <input type="hidden" name="kind" value=kind/>
                                     <input type="hidden" name="from" value=from.clone()/>
                                     <input type="hidden" name="to" value=to.clone()/>
+                                    <input type="hidden" name="who" value=who_id/>
                                     <section class="psec grid gap-3">
                                         <Alert message=Signal::derive(move || failure(send.value().get()))/>
                                         {message}
                                         {sum}
-                                        <label class="fld">"Note for your approver (optional)"
+                                        <label class="fld">{note_label}
                                             <textarea name="note" rows="2" maxlength="500">{note}</textarea>
                                         </label>
                                     </section>
@@ -809,6 +888,61 @@ pub fn RequestLeave() -> impl IntoView {
                 }
             })}
         </Suspense>
+    }
+}
+
+/// S9's Leave (#156): an Employee's Balances this Leave year and their pending and coming
+/// leave, as E1 has them, and whether the viewer may record leave for them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LeaveOnProfile {
+    pub home: LeaveHome,
+    pub record: bool,
+}
+
+/// S9's Leave section (#156): read-only for a Manager; HR also gets Record leave.
+#[component]
+pub fn LeaveSection(id: String, leave: LeaveOnProfile) -> impl IntoView {
+    let saved = use_query_map().read_untracked().get("saved").as_deref() == Some("leave");
+    let LeaveOnProfile { home: l, record } = leave;
+    let fmt = l.date_format.clone();
+    let balances = l.balances.iter().map(|b| {
+        let value = match b.allowance {
+            Some(a) => format!("{} of {} days left", days(b.left().unwrap_or_default()), days(a + b.carried_over + b.adjustment)),
+            None => format!("{} days taken", days(b.approved)),
+        };
+        view! { <div><dt class="text-sm text-ink-2">{b.name.clone()}</dt><dd class="text-ink">{value}</dd></div> }
+    }).collect_view();
+    let requests = if l.requests.is_empty() {
+        view! { <p class="mt-4 text-sm text-ink-3">"No pending or coming leave."</p> }.into_any()
+    } else {
+        view! {
+            <ul class="mt-4 grid gap-2">
+                {l.requests.iter().map(|(rid, kind, s, e, n, status)| {
+                    let pending = status == "pending";
+                    view! {
+                        <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <a class="font-medium text-ink underline" href=format!("/leave/requests/{rid}")>{range(s, e, &fmt)}</a>
+                            <span class="text-sm text-ink-2">{format!("{kind} · {} working day{}", days(*n), if *n == 1.0 { "" } else { "s" })}</span>
+                            <span class=if pending { "chip pending" } else { "chip ok" }>{if pending { "Pending" } else { "Approved" }}</span>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+        }.into_any()
+    };
+    view! {
+        <section id="leave" class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="leave-h">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h2 id="leave-h" class="text-lg font-semibold text-ink">"Leave"</h2>
+                <span class="text-sm text-ink-2">{l.year}</span>
+                {saved.then(|| view! { <span class="text-sm text-ok" role="status">"Leave recorded"</span> })}
+                {record.then(|| view! {
+                    <a class="btn ml-auto" href=format!("/leave/request?for={id}")>"Record leave"</a>
+                })}
+            </div>
+            <dl class="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">{balances}</dl>
+            {requests}
+        </section>
     }
 }
 
@@ -853,7 +987,7 @@ pub fn on_home(l: LeaveHome) -> impl IntoView {
 
 #[cfg(feature = "ssr")]
 pub mod store {
-    use super::{Balance, Plan, count};
+    use super::{Balance, LeaveHome, LeaveOnProfile, Plan, count};
     use crate::authorize::{Action, Target, actor, authorize};
     use sqlx::PgConnection;
 
@@ -941,6 +1075,38 @@ pub mod store {
                 },
             )
             .collect())
+    }
+
+    /// S9's Leave for Employee `id`: this Leave year's Balances and their pending and coming
+    /// leave; `record` when the viewer may record leave for them.
+    pub async fn on_profile(
+        c: &mut PgConnection,
+        id: &str,
+        record: bool,
+    ) -> sqlx::Result<LeaveOnProfile> {
+        let (year, date_format): (i32, String) = sqlx::query_as(
+            "select extract(year from now() at time zone time_zone)::int, date_format from company",
+        )
+        .fetch_one(&mut *c)
+        .await?;
+        let balances = balances(c, id, year.into()).await?;
+        let requests = sqlx::query_as(
+            "select r.id::text, t.name, r.start_date::text, r.end_date::text, r.days::float8, r.status::text
+             from leave_request r join leave_type t on t.id = r.leave_type_id join company co on co.id = r.company_id
+             where r.employee_id = $1::uuid and r.status in ('pending', 'approved')
+               and r.end_date >= (now() at time zone co.time_zone)::date
+             order by r.start_date",
+        )
+        .bind(id)
+        .fetch_all(c)
+        .await?;
+        let home = LeaveHome {
+            year: year.into(),
+            balances,
+            requests,
+            date_format,
+        };
+        Ok(LeaveOnProfile { home, record })
     }
 
     /// What Employee `employee` asking for Leave type `kind` from `start` to `end` comes to.
@@ -1064,6 +1230,50 @@ pub mod store {
             return Ok(Err(Refusal::NotAllowed));
         }
         let employee = me.employee_id.to_string();
+        save(c, user, &employee, kind, start, end, note, as_unpaid, false).await
+    }
+
+    /// HR admin `user` records leave for current Employee `employee` (`RecordLeave`, #156):
+    /// as `request`, with the same rules, but approved on entry and created by HR.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a request's fields, as `request` takes them"
+    )]
+    pub async fn record(
+        c: &mut PgConnection,
+        user: &str,
+        employee: &str,
+        kind: &str,
+        start: &str,
+        end: &str,
+        note: &str,
+        as_unpaid: bool,
+    ) -> sqlx::Result<Result<Sent, Refusal>> {
+        if crate::may(c, user, employee, Action::RecordLeave)
+            .await?
+            .is_err()
+        {
+            return Ok(Err(Refusal::NotAllowed));
+        }
+        save(c, user, employee, kind, start, end, note, as_unpaid, true).await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a request's fields, and who it's for"
+    )]
+    async fn save(
+        c: &mut PgConnection,
+        user: &str,
+        employee: &str,
+        kind: &str,
+        start: &str,
+        end: &str,
+        note: &str,
+        as_unpaid: bool,
+        recorded: bool,
+    ) -> sqlx::Result<Result<Sent, Refusal>> {
+        let employee = employee.to_owned();
         if note.chars().count() > 500 {
             return Ok(Err(Refusal::NoteTooLong));
         }
@@ -1110,8 +1320,11 @@ pub mod store {
         }
         let (id, approver): (String, Option<String>) = sqlx::query_as(
             "insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date,
-                                        days, unpaid_days, note, approver_id, created_by)
-             select e.company_id, e.id, $2::uuid, $3::date, $4::date, $5, $6, nullif($7, ''), e.manager_id, $8::uuid
+                                        days, unpaid_days, note, approver_id, created_by,
+                                        status, decided_by, decided_at)
+             select e.company_id, e.id, $2::uuid, $3::date, $4::date, $5, $6, nullif($7, ''), e.manager_id, $8::uuid,
+                    case when $9 then 'approved' else 'pending' end::leave_status,
+                    case when $9 then $8::uuid end, case when $9 then now() end
              from employee e where e.id = $1::uuid
              returning id::text, (select m.first_name || ' ' || m.last_name from employee m where m.id = approver_id)",
         )
@@ -1123,6 +1336,7 @@ pub mod store {
         .bind(plan.unpaid as i32)
         .bind(note)
         .bind(user)
+        .bind(recorded)
         .fetch_one(&mut *c)
         .await?;
         for (month, days, unpaid) in &plan.months {
@@ -1141,7 +1355,8 @@ pub mod store {
             "insert into field_change (company_id, employee_id, entity, entity_id, field, new_value,
                                        source, changed_by, changed_by_name)
              select r.company_id, r.employee_id, 'leave_request', r.id, f.field, f.value,
-                    'self_service', u.id, e.first_name || ' ' || e.last_name
+                    case when $3 then 'manual' else 'self_service' end::change_source,
+                    u.id, e.first_name || ' ' || e.last_name
              from leave_request r
              join leave_type t on t.id = r.leave_type_id
              join app_user u on u.id = $2::uuid join employee e on e.id = u.employee_id
@@ -1152,6 +1367,7 @@ pub mod store {
         )
         .bind(&id)
         .bind(user)
+        .bind(recorded)
         .execute(c)
         .await?;
         Ok(Ok(Sent { id, approver }))

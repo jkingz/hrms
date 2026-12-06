@@ -4,7 +4,7 @@
     reason = "a test fails loudly where it went wrong"
 )]
 // M5 Leave (#152): Balances and submitting a leave request, against Postgres.
-use app::leave::store::{Refusal, balances, request};
+use app::leave::store::{Refusal, balances, record, request};
 use sqlx::PgPool;
 
 /// Acme with Annual (20 a year, carried over, overflow unpaid), Sick (Untracked), Training
@@ -1064,4 +1064,167 @@ async fn an_employee_withdraws_pending_and_cancels_approved_leave_before_it_star
             .any(|n| n.0 == "Ruth@acme.test" && n.1 == "leave_withdrawn"),
         "{notes:?}"
     );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_records_leave_for_someone_approved_on_entry_under_e2s_rules(pool: PgPool) {
+    let (ruth_user, ruth, ..) = acme(&pool).await;
+    let (annual, training) = (kind(&pool, "Annual").await, kind(&pool, "Training").await);
+    let (hana_user, sam): (String, String) = sqlx::query_as(
+        "select (select id::text from app_user where email = 'hana@acme.test'),
+                (select id::text from employee where first_name = 'Sam')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+
+    // Hana records Sam's week: approved by her as she enters it, and off his Balance at once
+    let sent = record(
+        &mut c,
+        &hana_user,
+        &sam,
+        &annual,
+        "2026-01-19",
+        "2026-01-23",
+        "Told me by phone",
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (status, created_by, decided_by, decided): (String, String, String, bool) = sqlx::query_as(
+        "select status::text, created_by::text, decided_by::text, decided_at is not null
+         from leave_request where id = $1::uuid",
+    )
+    .bind(&sent.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            status.as_str(),
+            created_by.as_str(),
+            decided_by.as_str(),
+            decided
+        ),
+        ("approved", hana_user.as_str(), hana_user.as_str(), true)
+    );
+    assert_eq!(
+        months(&pool, &sent.id).await,
+        [("2026-01-01".into(), 4.0, 0.0)],
+        "MLK Day isn't counted"
+    );
+    let b = balances(&mut c, &sam, 2026).await.unwrap();
+    assert_eq!((b[0].left(), b[0].pending), (Some(16.0), 0.0));
+    let history: Vec<(String, String)> = sqlx::query_as(
+        "select distinct source::text, changed_by_name from field_change
+         where entity = 'leave_request' and entity_id = $1::uuid and employee_id = $2::uuid",
+    )
+    .bind(&sent.id)
+    .bind(&sam)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(history, [("manual".to_owned(), "Hana Kim".to_owned())]);
+
+    // the same rules as E2: overlap, no working days, and a Balance that can't overflow
+    let again = record(
+        &mut c,
+        &hana_user,
+        &sam,
+        &annual,
+        "2026-01-22",
+        "2026-01-26",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(again, Err(Refusal::Overlap { .. })), "{again:?}");
+    let weekend = record(
+        &mut c,
+        &hana_user,
+        &sam,
+        &annual,
+        "2026-01-24",
+        "2026-01-25",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(weekend.err(), Some(Refusal::NoWorkingDays));
+    let long = record(
+        &mut c,
+        &hana_user,
+        &sam,
+        &training,
+        "2026-03-02",
+        "2026-03-09",
+        "",
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            long,
+            Err(Refusal::Short {
+                as_unpaid: false,
+                ..
+            })
+        ),
+        "{long:?}"
+    );
+
+    // only an HR admin records leave for someone else, and only for a current Employee
+    let by_ruth = record(
+        &mut c,
+        &ruth_user,
+        &sam,
+        &annual,
+        "2026-03-02",
+        "2026-03-02",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_ruth.err(), Some(Refusal::NotAllowed));
+    let own = record(
+        &mut c,
+        &ruth_user,
+        &ruth,
+        &annual,
+        "2026-03-02",
+        "2026-03-02",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        own.err(),
+        Some(Refusal::NotAllowed),
+        "an Employee requests their own instead"
+    );
+    sqlx::query("update employee set delete_after = '2033-01-01' where id = $1::uuid")
+        .bind(&sam)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let archived = record(
+        &mut c,
+        &hana_user,
+        &sam,
+        &annual,
+        "2026-03-02",
+        "2026-03-02",
+        "",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(archived.err(), Some(Refusal::NotAllowed));
 }

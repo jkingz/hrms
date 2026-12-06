@@ -101,7 +101,8 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("people"), StaticSegment("new")) view=AddEmployeePage/>
                     <Route path=(StaticSegment("people"), StaticSegment("import")) view=import_page::ImportPage/>
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
-                    <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage/>
+                    // in order, so S9 and its Record leave arrive complete without JavaScript (#156)
+                    <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("inbox"), StaticSegment("requests"), ParamSegment("id")) view=review::ReviewPage ssr=SsrMode::InOrder/>
                 </ParentRoute>
             </Routes>
@@ -534,6 +535,8 @@ pub struct Record {
     pub recent: Vec<String>,
     /// For HR (`DownloadEmployeeData`), once archived: offer their data download (#116).
     pub data_download: bool,
+    /// For HR and their Manager (`ViewTeamLeave`): their Balances and coming leave (#156).
+    pub leave: Option<leave::LeaveOnProfile>,
 }
 
 /// S10's Field history for one Employee: when the record was created, and each change after.
@@ -754,6 +757,12 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         // HR always gets Completeness above, so None means archived
         record.data_download = authorize(&me, Action::DownloadEmployeeData, &target).is_ok()
             && record.completeness.is_none();
+        if authorize(&me, Action::ViewTeamLeave, &target).is_ok() {
+            // HR always gets Completeness, so None means archived: nothing more to record
+            let can = authorize(&me, Action::RecordLeave, &target).is_ok()
+                && record.completeness.is_some();
+            record.leave = Some(leave::store::on_profile(c, &id, can).await?);
+        }
         // only fields this viewer sees, so a manager can't tell a Personal field changed
         record.recent = employees::recent(c, &id).await?;
         record
@@ -3515,6 +3524,7 @@ fn ProfilePage() -> impl IntoView {
                             {record.contacts.clone().map(|contacts| view! {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
                             })}
+                            {record.leave.clone().map(|leave| view! { <leave::LeaveSection id=id.clone() leave/> })}
                             <invites::InviteSection id=id.clone()/>
                             <ask::AskSection employee=id.clone()/>
                             {record.history.clone().map(|history| view! { <HistorySection history/> })}
