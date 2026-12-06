@@ -44,6 +44,8 @@ Rust: write and review to the `rust-best-practices` skill; the workspace lints i
 
 For another tool, change the tool name.
 
+**PR evidence.** Every PR body shows before and after. A change anyone can see (a screen, a state, copy) carries screenshots from the release build at desktop (1280) and phone size, before and after side by side; a flow or motion change adds a short GIF clip. Publish them with `scripts/pr-assets.sh <pr> <files>`, which keeps them on the `pr-assets` branch (never on `main`), and paste the Markdown it prints. A change with nothing to see shows the failing then passing test or command output instead. A UI PR without screenshots isn't ready.
+
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
 
 ## Status
