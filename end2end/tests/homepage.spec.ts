@@ -6,11 +6,11 @@ async function noAxeViolations(page: Page) {
 }
 
 async function pageIsComplete(page: Page) {
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your people’s records, in one place you can trust.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your people’s records, in one place you can trust");
   await expect(page.getByRole("img", { name: /The employee record for Marisol Ortega/ })).toBeVisible();
   await expect(page.getByRole("table", { name: /Sample rows from the November payroll export/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "What HRMS isn’t" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Start with your own company’s records." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start with your own company’s records" })).toBeVisible();
   for (const link of await page.getByRole("link", { name: "Create account" }).all()) {
     await expect(link).toHaveAttribute("href", "/sign-up");
   }

@@ -41,7 +41,7 @@ pub fn Homepage() -> impl IntoView {
         <div class="ink"><div class="wrap">
             <div class="hero">
                 <div>
-                    <h1>"Your people’s records, in one place you can trust."</h1>
+                    <h1>"Your people’s records, in one place you can trust"</h1>
                     <p>"Not three spreadsheets and a chat thread. HRMS keeps each person’s job, pay and documents in one record, and turns the month’s changes into your payroll export."</p>
                     <div class="act"><a class="cta" href="/sign-up">"Create account"</a><small>"Free while in early access"</small></div>
                 </div>
@@ -168,7 +168,7 @@ pub fn Homepage() -> impl IntoView {
         </div>
         <div class="end"><div class="wrap">
             <div>
-                <h2 class="big">"Start with your own company’s records."</h2>
+                <h2 class="big">"Start with your own company’s records"</h2>
                 <p>"Create an account, then a short checklist walks you through your company, leave rules and the spreadsheet import."</p>
             </div>
             <div class="act"><a class="cta" href="/sign-up">"Create account"</a><small>"Free while in early access"</small></div>
