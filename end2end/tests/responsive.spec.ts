@@ -50,7 +50,7 @@ test("no page scrolls sideways at 360, 768 or 1280", async ({ browser }, info) =
     ["", ["/", "/privacy", "/terms", "/sign-up", "/sign-in"]],
     [hr, ["/", "/setup", "/setup?step=leave", ...settings.map((s) => `/settings?section=${s}`), "/people", "/people/new",
       "/people/import", "/people/invite", `/people/${samId}`, "/leave"]],
-    [mia, ["/", "/team", "/me"]],
+    [mia, ["/", "/team", "/me", "/leave"]],
     [sam, ["/", "/me", "/me/account", "/me/documents", "/notifications", "/leave/request"]],
   ];
   const problems: string[] = [];

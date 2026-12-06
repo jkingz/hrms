@@ -80,7 +80,7 @@ test("HR admins, managers and Employees each get their own rail", async ({ page,
   await expect(page.getByRole("link", { name: "Home" })).toBeFocused();
 });
 
-test("Leave and Payroll show the 404 inside the shell until they're built", async ({ page }, info) => {
+test("Payroll shows the 404 inside the shell until it's built", async ({ page }, info) => {
   const id = `${Date.now()}-${info.project.name}-404`;
   await page.goto("/sign-up");
   await page.getByLabel("First name").fill("Jordan");
@@ -92,7 +92,7 @@ test("Leave and Payroll show the 404 inside the shell until they're built", asyn
   const rail = page.getByRole("navigation", { name: "Main" });
   await expect(rail).toBeVisible();
 
-  for (const name of ["Leave", "Payroll"]) {
+  for (const name of ["Payroll"]) {
     const res = await page.goto(`/${name.toLowerCase()}`);
     expect(res?.status()).toBe(404);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
@@ -102,7 +102,8 @@ test("Leave and Payroll show the 404 inside the shell until they're built", asyn
   }
 
   // the rail link works client-side too, and Back to home leaves the 404
-  await rail.getByRole("link", { name: "Leave" }).click();
+  await page.goto("/");
+  await rail.getByRole("link", { name: "Payroll" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
   await page.getByRole("link", { name: "Back to home" }).click();
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("This page isn't here");

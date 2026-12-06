@@ -292,7 +292,7 @@ pub fn days(n: f64) -> String {
     }
 }
 
-const MONTH_NAMES: [&str; 12] = [
+pub(crate) const MONTH_NAMES: [&str; 12] = [
     "January",
     "February",
     "March",
@@ -306,7 +306,7 @@ const MONTH_NAMES: [&str; 12] = [
     "November",
     "December",
 ];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 #[cfg(feature = "ssr")]
 async fn own(c: &mut sqlx::PgConnection, user: &str) -> sqlx::Result<Option<String>> {

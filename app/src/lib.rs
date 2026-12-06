@@ -29,6 +29,7 @@ pub mod review;
 mod session;
 #[cfg(feature = "ssr")]
 pub mod settings;
+pub mod team_leave;
 #[cfg(feature = "ssr")]
 pub mod tray;
 
@@ -88,7 +89,7 @@ pub fn App() -> impl IntoView {
                     // shortcut: Leave and Payroll show the 404 until their screens are built (M2+).
                     <Route path=StaticSegment("people") view=PeoplePage/>
                     <Route path=StaticSegment("team") view=PeoplePage/>
-                    <Route path=StaticSegment("leave") view=NotFound/>
+                    <Route path=StaticSegment("leave") view=team_leave::TeamLeave ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("leave"), StaticSegment("request")) view=leave::RequestLeave ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("leave"), StaticSegment("requests"), ParamSegment("id")) view=decide_leave::LeaveRequestPage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("payroll") view=NotFound/>
