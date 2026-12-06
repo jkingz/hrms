@@ -50,7 +50,7 @@
 .fld textarea:focus{outline:2px solid var(--color-action);outline-offset:0;border-color:var(--color-action)}
 .send{margin-top:16px}
 .send .pbtn:disabled{background:var(--color-line-2);border-color:var(--color-line-2);color:var(--color-ink-3)}
-.who{font-size:var(--text-sm);color:var(--color-ink-3);text-align:center;margin-top:8px}
+.send .who{font-size:var(--text-sm);color:var(--color-ink-3);text-align:center;margin-top:8px}
 .sent{padding:48px 20px;display:grid;gap:12px;justify-items:center;text-align:center}
 .sent h1{font-size:var(--text-xl);line-height:var(--leading-xl);font-weight:600}
 .sent p{color:var(--color-ink-2)}
