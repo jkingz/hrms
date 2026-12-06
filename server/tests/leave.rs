@@ -1545,3 +1545,75 @@ async fn carry_over_moves_last_years_unused_days_into_the_new_leave_year(pool: P
         Some(&("Annual carried over 2027".to_owned(), s("16"), s("14")))
     );
 }
+
+// #159: pending leave whose approver's login is disabled goes to HR, flagged; decided leave stays
+#[sqlx::test(migrations = "../migrations")]
+async fn pending_leave_of_a_disabled_approver_goes_to_hr_flagged(pool: PgPool) {
+    use app::decide_leave::store::{count, detail};
+    let (ruth_user, ruth, sam_user, _) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    sqlx::query("update employee set manager_id = $1::uuid where first_name = 'Sam'")
+        .bind(&ruth)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let sams = annual_leave(&pool, &sam_user, "2026-03-02", "2026-03-06").await;
+    let decided = annual_leave(&pool, &sam_user, "2026-05-04", "2026-05-04").await;
+    sqlx::query("update leave_request set status = 'approved', decided_by = $2::uuid, decided_at = now() where id = $1::uuid")
+        .bind(&decided)
+        .bind(&ruth_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    assert_eq!(
+        waiting(&pool, &ruth_user).await,
+        std::slice::from_ref(&sams)
+    );
+    assert!(waiting(&pool, &hana_user).await.is_empty());
+    assert!(
+        !detail(&mut c, &hana_user, &sams)
+            .await
+            .unwrap()
+            .unwrap()
+            .approver_disabled
+    );
+
+    // offboarding (M7) will disable it; here, SQL
+    sqlx::query("update app_user set disabled_at = now() where id = $1::uuid")
+        .bind(&ruth_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        waiting(&pool, &hana_user).await,
+        std::slice::from_ref(&sams),
+        "HR has it now"
+    );
+    assert_eq!(count(&mut c, &hana_user).await.unwrap(), 1);
+    assert!(
+        waiting(&pool, &ruth_user).await.is_empty(),
+        "not the disabled approver's any more"
+    );
+    assert_eq!(count(&mut c, &ruth_user).await.unwrap(), 0);
+    let r = detail(&mut c, &hana_user, &sams).await.unwrap().unwrap();
+    assert!(r.approver_disabled, "flagged with why");
+    assert_eq!(
+        r.approver.as_deref(),
+        Some("Ruth X"),
+        "still names the approver on record"
+    );
+
+    // decided leave is untouched
+    let (status, approver): (String, String) = sqlx::query_as(
+        "select status::text, approver_id::text from leave_request where id = $1::uuid",
+    )
+    .bind(&decided)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (status.as_str(), approver.as_str()),
+        ("approved", ruth.as_str())
+    );
+}
