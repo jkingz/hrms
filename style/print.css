@@ -1,0 +1,12 @@
+/* Print and Save as PDF (#127): the page's content on white, without the app's chrome or controls,
+   for the S9 record and the leave pages. Dark tokens are screen only, so print is always light. */
+@media print {
+  @page { margin: 14mm; }
+  body { background: #fff; }
+  .app { display: block; }
+  .nav, .top, .tabbar, .toast, .tray, .skip, .sk, .btn, .pbtn, button, form:has(select) { display: none !important; }
+  /* leave bars and status chips carry meaning in their colour too */
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; box-shadow: none !important; }
+  section, tr, li { break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+}

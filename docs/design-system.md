@@ -31,6 +31,9 @@ Each role has a `-tint` (background) and, where needed, a `-line` (border).
 - **Never rely on colour alone.** Every status also has a word ("1 change to review", "Expires … in 54 days", "Active").
 - **One filled blue button per view region.** On a profile that's Approve while something is pending, and otherwise none. Edit stays outlined.
 - **Contrast (checked):** ink-3 on white is 5.9:1, pending on pending-tint 6.5:1, action on white 6.3:1, rail-ink on rail about 10:1. All pass WCAG 2.2 AA.
+- **Text on a filled role colour** (a primary button, the toast, a count dot) is `--color-surface`, never a literal white, so it flips with the theme.
+
+**Dark** ([style/dark.css](../style/dark.css), #127). The OS setting picks it; there's no in-app switch. Every token above except the rail and badge has a dark value, each pairing still AA (lowest: input line on surface 3.6:1, text 4.5:1 and up). The signed-out homepage and legal pages stay light. **Print** ([style/print.css](../style/print.css)) is always light and drops the rail, top bar, tab bar and every button, so the S9 record and the leave pages print as their content.
 
 ## 2. Typography
 

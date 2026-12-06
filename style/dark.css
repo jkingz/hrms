@@ -1,0 +1,34 @@
+/* Dark tokens (#127, design-system §1): the OS setting picks the theme; text on a filled role colour
+   (a primary button, the toast) uses --color-surface, so it flips with the theme. Every pairing passes
+   AA (4.5:1 text, 3:1 input lines). The signed-out homepage and legal pages (.home) stay light.
+   shortcut: no in-app theme switch; add one (a cookie read on the server) if users ask for it. */
+@media screen and (prefers-color-scheme: dark) {
+  :root:not(:has(.home)) {
+    color-scheme: dark;
+    --color-bg:            #0E131B;
+    --color-surface:       #161C26;
+    --color-surface-hover: #1D2430;
+    --color-surface-muted: #262E3B;
+    --color-ink:           #E7EBF1;
+    --color-ink-2:         #BAC2CE;
+    --color-ink-3:         #99A3B2;
+    --color-line:          #2B3342;
+    --color-line-2:        #212834;
+    --color-line-input:    #69748A;
+    --color-action:        #86A8F2;
+    --color-action-tint:   #1B2842;
+    --color-action-line:   #3A5590;
+    --color-pending:       #E7AE56;
+    --color-pending-tint:  #2C2213;
+    --color-pending-line:  #5E4520;
+    --color-ok:            #62C795;
+    --color-ok-tint:       #13291F;
+    --color-danger:        #F2857A;
+    --color-danger-tint:   #36191A;
+    --color-danger-line:   #6B2E2A;
+    --color-scrim:         rgba(0,0,0,.5);
+  }
+  /* the toast and the changes tray are ink, so light here: their second colours are the light theme's */
+  .toast button { color: #2A55BD; }
+  .tray small { color: #3F4A5C; }
+}
