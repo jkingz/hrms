@@ -67,6 +67,7 @@
   --shadow-dialog: 0 12px 32px rgba(20,28,41,.18);
   --motion-fast: 150ms;  /* hover, button pending */
   --motion-base: 200ms;  /* toast, dialog, drawer, row expand, progress bar */
+  --motion-press: 100ms; /* press feedback on the phone primary button (ADR 0007) */
   --ease-out: cubic-bezier(0,0,.2,1);
 
   /* ---- focus ---- */

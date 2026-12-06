@@ -171,7 +171,7 @@ Hints (`kbd`) only show after the user presses Tab. "?" opens the shortcuts list
 Field inspector, pending diff, conflict callout, Reveal, completeness meter, recent-change dot, keyboard hints. Reuse these on later screens rather than inventing new ones; add to this file when a screen needs something new.
 
 ## 11. Patterns added in roll-out
-- **Phone screens (< 768, from S2):** surface background, 20px side padding, 44px inputs at 16px text (no zoom on focus), full-width 48px primary button. Show/hide password is a 44px text button inside the field.
+- **Phone screens (< 768, from S2):** surface background, 20px side padding, 44px inputs at 16px text (no zoom on focus), full-width 48px primary button, raised pill (ADR 0007): 17px/600, 24px side padding, radius 50, lit top edge and a falling shadow, pressing in over 100ms (`--motion-press`). Compact rows (task, tray, leave strip) keep 44px and 14px text with the same look. Show/hide password is a 44px text button inside the field.
 - **Split queue (from S7 Inbox):** 400px queue (340 under 1280, 300 under 1100) with grouped items, plus a decision pane whose action bar ends with the one filled button. Selected item uses the action-tint row with the 1.5px inset ring.
 - **Undo toast (from S7):** ink background, bottom centre, 6 seconds, says what was done ("Approved Marisol's new mobile") and offers Undo.
 - **Field hint class:** use `.fhint` for help text under inputs; `.help` is the top bar's "?" button.
