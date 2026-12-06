@@ -93,6 +93,24 @@
   <text x="748" y="274" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">PostgreSQL</text>
   <text x="748" y="290" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">RLS per Company, hrms_app</text>
   <!-- legend -->
+  
+        <!-- motion: a request travelling the accent path; hidden under reduced motion.
+             export_svg.py drops the @media wrapper below: put it back in the .svg after exporting -->
+        <style>@media (prefers-reduced-motion: reduce) { .flow { display: none; } }</style>
+        <g class="flow">
+          <circle r="4.5" fill="#2A55BD" opacity="0">
+            <animateMotion path="M 216,136 H 302" dur="3s" begin="0s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;0.22;1"/>
+            <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.2;0.22;1" dur="3s" begin="0s" repeatCount="indefinite"/>
+          </circle>
+          <circle r="4.5" fill="#2A55BD" opacity="0">
+            <animateMotion path="M 472,168 V 230" dur="3s" begin="0.9s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;0.22;1"/>
+            <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.2;0.22;1" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+          </circle>
+          <circle r="4.5" fill="#2A55BD" opacity="0">
+            <animateMotion path="M 640,280 H 734" dur="3s" begin="1.6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;0.22;1"/>
+            <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.2;0.22;1" dur="3s" begin="1.6s" repeatCount="indefinite"/>
+          </circle>
+        </g>
   <line x1="40" y1="524" x2="944" y2="524" stroke="#E1E5EC" stroke-width="1"/>
   <line x1="40" y1="548" x2="72" y2="548" stroke="#2A55BD" stroke-width="1.2" fill="none" marker-end="url(#arrow-accent)"/>
   <text x="80" y="551" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#3F4A5C">Every request: session, permission check, then a transaction scoped to one Company</text>
