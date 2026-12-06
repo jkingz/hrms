@@ -9,7 +9,7 @@ a:focus-visible,button:focus-visible{outline:var(--focus-ring);outline-offset:va
 .cta:hover{background:#2349A6}
 .quiet{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:var(--radius-sm);color:var(--color-ink);font-weight:500;font-size:14px;text-decoration:none;border:1px solid var(--color-line);background:var(--color-surface)}
 .quiet:hover{background:var(--color-surface-hover)}
-.word{font-weight:600;font-size:18px;color:var(--color-ink);text-decoration:none;letter-spacing:-.01em}
+.word{font-weight:600;font-size:18px;color:var(--color-ink);text-decoration:none}
 
 body{background:var(--color-bg)}
 .wrap{max-width:1240px;margin:0 auto;padding:0 48px}
@@ -19,7 +19,7 @@ header.site .word{margin-right:auto;color:#fff}header.site .sign{color:#C9D1DE;f
 header.site .quiet{background:transparent;color:#fff;border-color:#3A4558}header.site .quiet:hover{background:#1E2838}
 .hero{display:grid;grid-template-columns:1fr 480px;gap:72px;align-items:center;padding:64px 0 96px}
 h1{font-size:60px;line-height:66px;font-weight:600;letter-spacing:-.028em;margin:0}
-.hero p{font-size:19px;line-height:30px;color:#C9D1DE;margin:24px 0 32px}
+.hero h1 + p{font-size:19px;line-height:30px;color:#C9D1DE;margin:24px 0 32px}
 .act{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.act small{font-size:14px;color:var(--color-ink-3)}
 .top .act small{color:#C9D1DE}
 .top .cta{background:#fff;color:var(--color-ink)}.top .cta:hover{background:#E9ECF1}
@@ -28,15 +28,15 @@ h1{font-size:60px;line-height:66px;font-weight:600;letter-spacing:-.028em;margin
 .field .who{display:flex;gap:12px;align-items:center;font-size:14px;color:var(--color-ink-2)}
 .field .av{width:36px;height:36px;border-radius:10px;background:var(--color-action-tint);display:grid;place-items:center;font-weight:600;color:var(--color-ink);font-size:13px}
 .field .who b{display:block;color:var(--color-ink);font-weight:600}
-.field .lab{margin:28px 0 6px;font-size:14px;color:var(--color-ink-3)}
+.field .lab{margin:28px 0 8px;font-size:14px;color:var(--color-ink-3)}
 .field .val{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:52px}
 .field .amt{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.01em}
 .field .amt.mask{letter-spacing:.12em}
 .field .amt small{font-size:16px;font-weight:500;color:var(--color-ink-2);letter-spacing:0}
 .rvb{font:inherit;font-size:14px;font-weight:500;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:var(--radius-sm);border:1px solid var(--color-action-line);background:var(--color-surface);color:var(--color-action);cursor:pointer}
 .rvb:hover{background:var(--color-action-tint)}
-.field .sub{font-size:13px;color:var(--color-ink-3);margin:6px 0 0}
-.log{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:10px;font-size:13px}
+.field .sub{font-size:13px;line-height:20px;color:var(--color-ink-3);margin:8px 0 0}
+.log{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:8px;font-size:13px}
 .logh{font-size:13px;font-weight:500;color:var(--color-ink-3);margin:24px 0 0;padding-top:16px;border-top:1px solid var(--color-line);font-size:13px;font-weight:500;color:var(--color-ink-3);margin:0 0 2px}
 .log li{display:flex;justify-content:space-between;gap:12px}.log li span:last-child{color:var(--color-ink-3);white-space:nowrap}
 .log li.new{color:var(--color-action);font-weight:500}
@@ -45,18 +45,18 @@ h1{font-size:60px;line-height:66px;font-weight:600;letter-spacing:-.028em;margin
 @media (prefers-reduced-motion:reduce){.log li.new{animation:none}}
 .record{margin-top:-48px}
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;padding:48px 0 80px}
-.three h2{font-size:22px;line-height:30px;margin:0 0 10px;font-weight:600;letter-spacing:-.01em}
+.three h2{font-size:22px;line-height:28px;margin:0 0 12px;font-weight:600;letter-spacing:-.01em}
 .three p{font-size:16px;line-height:26px;color:var(--color-ink-2);margin:0}
 .three .n{display:block;font-size:14px;color:var(--color-ink-3);font-weight:500;margin-bottom:14px;padding-top:16px;border-top:2px solid var(--color-ink)}
 .band{background:var(--color-surface);border-top:1px solid var(--color-line);border-bottom:1px solid var(--color-line);padding:80px 0}
 .month{display:grid;grid-template-columns:1fr 1.8fr;gap:56px;align-items:center}
-h2.big{font-size:36px;line-height:44px;letter-spacing:-.02em;margin:0 0 14px;font-weight:600}
+h2.big{font-size:36px;line-height:44px;letter-spacing:-.02em;margin:0 0 16px;font-weight:600}
 .month p{font-size:17px;line-height:28px;color:var(--color-ink-2);margin:0}
 .also{display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:72px 0;border-bottom:1px solid var(--color-line)}
-.also h3{font-size:18px;margin:0 0 6px;font-weight:600}.also p{margin:0;font-size:16px;line-height:26px;color:var(--color-ink-2)}
+.also h3{font-size:18px;margin:0 0 8px;font-weight:600}.also p{margin:0;font-size:16px;line-height:26px;color:var(--color-ink-2)}
 .isnt{padding:80px 0;display:grid;grid-template-columns:1fr 1.8fr;gap:56px}
 .isnt ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
-.isnt li{padding:14px 0;border-top:1px solid var(--color-line);font-size:16px;line-height:25px}
+.isnt li{padding:16px 0;border-top:1px solid var(--color-line);font-size:16px;line-height:24px}
 .end{background:var(--color-ink);color:#fff;padding:88px 0}
 .end .wrap{display:grid;grid-template-columns:1fr auto;gap:40px;align-items:end}
 .end p{color:#C9D1DE;font-size:17px;line-height:28px;margin:0;max-width:36em}
@@ -70,8 +70,8 @@ footer .wrap{display:flex;gap:24px;flex-wrap:wrap}footer a{color:#C9D1DE}footer 
 
 h1{font-size:64px;line-height:68px;letter-spacing:-.032em;text-wrap:balance}
 .hero{padding:80px 0 112px;align-items:end}
-.hero p{font-size:19px;line-height:30px;max-width:34em;text-wrap:pretty}
-.field{padding:32px;border-radius:16px;box-shadow:0 0 0 1px rgba(255,255,255,.06),0 24px 48px rgba(0,0,0,.28)}
+.hero h1 + p{font-size:19px;line-height:30px;max-width:34em;text-wrap:pretty}
+.field{padding:32px;border-radius:16px;box-shadow:0 0 0 1px rgba(255,255,255,.06),0 16px 32px rgba(0,0,0,.2)}
 .field .lab{display:flex;justify-content:space-between;font-size:13px}
 .field .lab::after{content:"Monthly";color:var(--color-ink-3)}
 .field .amt{font-size:44px;line-height:52px;letter-spacing:-.015em}
@@ -85,7 +85,7 @@ h1{font-size:64px;line-height:68px;letter-spacing:-.032em;text-wrap:balance}
 .three p{text-wrap:pretty}
 .band{padding:104px 0}
 .month{align-items:start}
-.eyebrow{font-size:14px;color:var(--color-ink-3);font-weight:500;margin:0 0 14px}
+.eyebrow{font-size:14px;color:var(--color-ink-3);font-weight:500;margin:0 0 16px}
 .month p{text-wrap:pretty}
 .key{display:flex;gap:20px;margin-top:24px!important;font-size:13px!important;color:var(--color-ink-3)!important}
 .key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -108,13 +108,13 @@ h2.big{text-wrap:balance}
 .app .hist li.new{color:var(--color-action);font-weight:500}
 .three{grid-template-columns:repeat(2,1fr)}
 .rows .hid{color:var(--color-ink-3)}
-@media (max-width:1100px){h1{font-size:46px;line-height:52px}.hero{padding:48px 0 72px}.record{margin-top:0;padding-top:32px}.three{grid-template-columns:1fr}}
-@media (max-width:640px){h1{font-size:34px;line-height:40px;letter-spacing:-.02em}}
+@media (max-width:1100px){h1{font-size:46px;line-height:52px}.hero{padding:48px 0 72px}.record{margin-top:0;padding-top:32px}.three,.end .wrap{grid-template-columns:1fr}}
+@media (max-width:640px){h1{font-size:34px;line-height:40px;letter-spacing:-.02em}.three{padding:48px 0 64px}.band,.also,.isnt{padding:64px 0}.end{padding:72px 0 64px}}
 </style></head><body><a class="skip" href="#main">Skip to content</a>
 
 <div class="top"><div class="wrap">
 <header class="site"><a class="word" href="#">HRMS</a><a class="sign" href="#">Sign in</a><a class="quiet" href="#">Create account</a></header>
-<main id="main"><div class="hero"><div><h1>Your people’s records, in one place you can trust.</h1><p>Not three spreadsheets and a chat thread. HRMS keeps each person’s job, pay and documents in one record, and turns the month’s changes into your payroll export.</p><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div></div>
+<main id="main"><div class="hero"><div><h1>Your people’s records, in one place you can trust</h1><p>Not three spreadsheets and a chat thread. HRMS keeps each person’s job, pay and documents in one record, and turns the month’s changes into your payroll export.</p><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div></div>
 <div class="field" aria-labelledby="flab">
  <div class="who"><span class="av" aria-hidden="true">MO</span><span><b>Marisol Ortega</b>Operations Coordinator · sample record</span></div>
  <div class="seg" role="group" aria-label="View this record as"><button type="button" aria-pressed="true" data-r="hr">HR admin</button><button type="button" aria-pressed="false" data-r="mgr">Manager</button></div>
@@ -176,7 +176,7 @@ h2.big{text-wrap:balance}
 </tbody></table></div></div>
 <div class="wrap"><div class="also"><div><h3>Leave</h3><p>Requests, approvals and balances, with your holidays and carry-over rules.</p></div><div><h3>Day one</h3><p>Import your spreadsheet. Rows with problems are listed so you can fix them; the rest go straight in.</p></div></div>
 <div class="isnt"><h2 class="big">What HRMS isn’t</h2><ul><li>It doesn’t calculate pay or make payslips. Your payroll provider still does that.</li><li>No time tracking or timesheets.</li><li>No performance reviews, recruiting or benefits.</li><li>No integrations: no email, calendar sync or single sign-on. Data leaves as CSV.</li><li>No app to install. Employees use it in their phone’s browser.</li><li>English only, with your company’s date and money formats.</li></ul></div></div>
-<div class="end"><div class="wrap"><div><h2 class="big">Start with your own company’s records.</h2><p>Create an account, then a short checklist walks you through your company, leave rules and the spreadsheet import.</p></div><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div><p class="inv">Invited by your company? Use the link in your invite. You don’t need an account of your own.</p></div></div>
+<div class="end"><div class="wrap"><div><h2 class="big">Start with your own company’s records</h2><p>Create an account, then a short checklist walks you through your company, leave rules and the spreadsheet import.</p></div><div class="act"><a class="cta" href="#">Create account</a><small>Free while in early access</small></div><p class="inv">Invited by your company? Use the link in your invite. You don’t need an account of your own.</p></div></div>
 </main>
 <footer><div class="wrap"><strong style="color:#fff">HRMS</strong><a href="p2-privacy.html">Privacy (draft)</a><a href="p3-terms.html">Terms (draft)</a><a href="#">Sign in</a><span>No analytics and no tracking cookies on this site.</span></div></footer>
 <script>

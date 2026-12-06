@@ -185,7 +185,8 @@ Field inspector, pending diff, conflict callout, Reveal, completeness meter, rec
 
 ## 12. Public pages (from P1 Homepage)
 Signed-out pages (homepage, Privacy, Terms) use the same tokens and components, plus two patterns. Reference: `designs/homepage/round-3/homepage.html`.
-- **Marketing type:** page headline 64/68px weight 600, letter-spacing −0.032em, `text-wrap: balance`; 46/52 under 1100px, 34/40 under 640px. Section headings 36/44 weight 600. Body 17–19px at line-height 1.6. App screens keep §2.
+- **Marketing type:** page headline 64/68px weight 600, letter-spacing −0.032em, `text-wrap: balance`; 46/52 under 1100px, 34/40 under 640px. Section headings 36/44 weight 600. Body 17–19px at line-height 1.6. Headlines and headings end without a full stop. App screens keep §2.
+- **Sections:** spacing on the 4px scale; section padding 96–112px, 64px under 640px. Two-column bands (hero, closing call to action) stack under 1100px.
 - **Ink band:** full-width `--color-ink` background for the opening and the closing call to action only. Text on it is white, secondary text `#C9D1DE`; the primary button turns white with ink text, and focus rings turn white. One ink band per end of the page, never mid-page.
 Homepage-only, not for reuse: the "View as" HR admin / Manager switch, the large revealable salary card and its access log.
 

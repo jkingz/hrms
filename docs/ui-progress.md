@@ -11,6 +11,7 @@
 ## Public homepage (P1–P3), started 2026-11-24
 - **Brief:** `docs/design-brief.md` § Public homepage. Hero: P1 Homepage. Files in `designs/homepage/` (shared `record.css`: a static copy of S9 and S16 with salary masked). Row in `designs/index.html#homepage`.
 - **Current round:** Done 2026-11-24. P1–P3 approved; final copies in `designs/final/p1-homepage.html`, `p2-privacy.html`, `p3-terms.html`.
+- **Polish, 2026-12-06:** P1 spacing snapped to the 4px scale, headline full stops dropped, softer hero-card shadow, tighter phone sections, closing band stacks under 1100px. Applied to the app and `designs/final/p1-homepage.html`.
 
 | Round | Options | Pick | Why |
 |---|---|---|---|
