@@ -1108,6 +1108,8 @@ fn describe(entity: &str, field: &str) -> (&'static str, String) {
         "employee_sensitive" => ("Bank and ID", label(&SENSITIVE).unwrap_or_else(plain)),
         "emergency_contact" => ("Emergency", format!("Contact {}", plain())),
         "leave_request" => ("Leave", format!("Leave {}", plain().replace("leave ", ""))),
+        // the field arrives as "<Leave type> allowance <year>" (history_of names the type)
+        "leave_allowance" => ("Leave", plain()),
         _ => ("Documents", format!("Document {}", plain())),
     }
 }
@@ -1142,7 +1144,10 @@ pub async fn history_of(
         String,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "select fc.entity, fc.field,
+        "select fc.entity,
+                case when fc.entity = 'leave_allowance'
+                          then (select t.name from leave_type t where t.id = fc.entity_id) || ' ' || fc.field
+                     else fc.field end,
                 case when fc.entity = 'employee' and fc.field = 'department_id'
                           then (select x.name from department x where x.id::text = fc.old_value)
                      when fc.entity = 'employee' and fc.field = 'manager_id'
