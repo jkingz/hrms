@@ -29,6 +29,8 @@
 @import "../designs/phone.css" layer(components);
 @import "./home.css" layer(components);
 @import "./leave.css" layer(components);
+@import "./dark.css";
+@import "./print.css";
 
 @source "../app/src";
 
