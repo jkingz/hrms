@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 488" width="1280" height="488" role="img" aria-labelledby="data-model-title data-model-desc">
+<title id="data-model-title">HRMS data model</title>
+<desc id="data-model-desc">27 tables in 5 areas: Company and access (5), People (5), Leave (5), Changes and audit (6), Documents, import, payroll (6).</desc>
+<style>
+.card { animation: rise .45s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<rect width="100%" height="100%" fill="#F2F4F7"/>
+<text x="40" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Company and access</text>
+<text x="40" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.000s">
+  <rect x="40" y="84" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="52" y="104" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">company</text>
+  <text x="52" y="121" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">no foreign keys</text>
+  
+</g>
+<g class="card" style="animation-delay:0.035s">
+  <rect x="40" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="52" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">app_user</text>
+  <text x="52" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company, employee</text>
+  <rect x="213" y="150" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="162" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+</g>
+<g class="card" style="animation-delay:0.070s">
+  <rect x="40" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="52" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">session</text>
+  <text x="52" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user</text>
+  <rect x="213" y="208" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="220" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+</g>
+<g class="card" style="animation-delay:0.105s">
+  <rect x="40" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="52" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">sign_in_failure</text>
+  <text x="52" y="295" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">no foreign keys</text>
+  <rect x="213" y="266" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="278" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+</g>
+<g class="card" style="animation-delay:0.140s">
+  <rect x="40" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="52" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">invite</text>
+  <text x="52" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
+  <rect x="213" y="324" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="336" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+</g><text x="283" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">People</text>
+<text x="283" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.175s">
+  <rect x="283" y="84" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="295" y="104" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">employee</text>
+  <text x="295" y="121" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company, department</text>
+  
+</g>
+<g class="card" style="animation-delay:0.210s">
+  <rect x="283" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="295" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">department</text>
+  <text x="295" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.245s">
+  <rect x="283" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="295" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">employee_sensitive</text>
+  <text x="295" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.280s">
+  <rect x="283" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="295" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">emergency_contact</text>
+  <text x="295" y="295" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.315s">
+  <rect x="283" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="295" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">pay_rate</text>
+  <text x="295" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
+  
+</g><text x="526" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Leave</text>
+<text x="526" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.350s">
+  <rect x="526" y="84" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="538" y="104" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_type</text>
+  <text x="538" y="121" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.385s">
+  <rect x="526" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="538" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">holiday</text>
+  <text x="538" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.420s">
+  <rect x="526" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="538" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_allowance</text>
+  <text x="538" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ employee, leave_type</text>
+  
+</g>
+<g class="card" style="animation-delay:0.455s">
+  <rect x="526" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="538" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_request</text>
+  <text x="538" y="295" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee, leave_type</text>
+  
+</g>
+<g class="card" style="animation-delay:0.490s">
+  <rect x="526" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="538" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_request_month</text>
+  <text x="538" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ leave_request</text>
+  
+</g><text x="769" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Changes and audit</text>
+<text x="769" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">6 tables</text>
+<g class="card" style="animation-delay:0.525s">
+  <rect x="769" y="84" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="104" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">change_request</text>
+  <text x="781" y="121" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.560s">
+  <rect x="769" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">change_request_item</text>
+  <text x="781" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, change_request</text>
+  
+</g>
+<g class="card" style="animation-delay:0.595s">
+  <rect x="769" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">field_change</text>
+  <text x="781" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.630s">
+  <rect x="769" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">sensitive_view</text>
+  <text x="781" y="295" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.665s">
+  <rect x="769" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">ask</text>
+  <text x="781" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, company, employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.700s">
+  <rect x="769" y="374" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="781" y="394" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">notification</text>
+  <text x="781" y="411" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, company</text>
+  
+</g><text x="1012" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Documents, import, payroll</text>
+<text x="1012" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">6 tables</text>
+<g class="card" style="animation-delay:0.735s">
+  <rect x="1012" y="84" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="104" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">document_kind</text>
+  <text x="1024" y="121" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.770s">
+  <rect x="1012" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">document</text>
+  <text x="1024" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, document_kind, employee</text>
+  
+</g>
+<g class="card" style="animation-delay:0.805s">
+  <rect x="1012" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">import_job</text>
+  <text x="1024" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.840s">
+  <rect x="1012" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">import_row</text>
+  <text x="1024" y="295" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ employee, import_job</text>
+  
+</g>
+<g class="card" style="animation-delay:0.875s">
+  <rect x="1012" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">column_mapping</text>
+  <text x="1024" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company</text>
+  
+</g>
+<g class="card" style="animation-delay:0.910s">
+  <rect x="1012" y="374" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <text x="1024" y="394" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">payroll_export</text>
+  <text x="1024" y="411" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, company</text>
+  
+</g><line x1="40" y1="448" x2="1240" y2="448" stroke="#E1E5EC"/>
+<text x="40" y="472" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">27 tables. Row-level security keeps each Company's rows apart; "no RLS" tables are read before a Company is known (sign-in, invites).</text>
+<text x="1240" y="472" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">From the migrated schema</text>
+</svg>

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 280" width="1280" height="280" role="img" aria-labelledby="roadmap-title roadmap-desc">
+<title id="roadmap-title">HRMS roadmap</title>
+<desc id="roadmap-desc">Milestones in build order. Shipped: M0, M1, M2, M3, M4, M5. In progress: M2b, M9. Planned: M6, M7, M8.</desc>
+<style>
+.st { animation: pop .5s ease-out both; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.fill { stroke-dasharray: 1; animation: grow 1.2s ease-out both; }
+@keyframes grow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: pulse 1.6s ease-out 1s 4; }
+@keyframes pulse { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<rect width="100%" height="100%" fill="#F2F4F7"/>
+<line x1="80" y1="96" x2="1200" y2="96" stroke="#C5CCD8" stroke-width="2"/><line class="fill" x1="80" y1="96" x2="752" y2="96" stroke="#1D7349" stroke-width="3" pathLength="1"/>
+<g class="st" style="animation-delay:0.00s">
+  <circle cx="80" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 76,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="80" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M0</text>
+  <text x="80" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Foundations</text>
+  <text x="80" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 7/7</text>
+</g>
+<g class="st" style="animation-delay:0.08s">
+  <circle cx="192" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 188,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="192" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M1</text>
+  <text x="192" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Sign-up,</text><text x="192" y="146" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">sign-in,</text><text x="192" y="162" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">sessions</text>
+  <text x="192" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 5/5</text>
+</g>
+<g class="st" style="animation-delay:0.16s">
+  <circle cx="304" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 300,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="304" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M2</text>
+  <text x="304" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Company setup</text>
+  <text x="304" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 9/9</text>
+</g>
+<g class="st" style="animation-delay:0.24s">
+  <circle class="pulse" cx="416" cy="96" r="11" fill="none" stroke="#2A55BD" stroke-width="2"/><circle cx="416" cy="96" r="10" fill="#EAF0FC" stroke="#2A55BD" stroke-width="2"/>
+  <text x="416" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M2b</text>
+  <text x="416" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Public pages</text>
+  <text x="416" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#2A55BD">IN PROGRESS · 2/3</text>
+</g>
+<g class="st" style="animation-delay:0.32s">
+  <circle cx="528" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 524,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="528" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M3</text>
+  <text x="528" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Employee records</text>
+  <text x="528" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 12/12</text>
+</g>
+<g class="st" style="animation-delay:0.40s">
+  <circle cx="640" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 636,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="640" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M4</text>
+  <text x="640" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Import, invites,</text><text x="640" y="146" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">self-service</text>
+  <text x="640" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 18/18</text>
+</g>
+<g class="st" style="animation-delay:0.48s">
+  <circle cx="752" cy="96" r="10" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><path d="M 748,96 l 3,3 l 5,-6" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="752" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M5</text>
+  <text x="752" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Leave</text>
+  <text x="752" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#1D7349">SHIPPED · 9/9</text>
+</g>
+<g class="st" style="animation-delay:0.56s">
+  <circle cx="864" cy="96" r="10" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="2"/>
+  <text x="864" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M6</text>
+  <text x="864" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Payroll export</text>
+  <text x="864" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#5B6576">PLANNED</text>
+</g>
+<g class="st" style="animation-delay:0.64s">
+  <circle cx="976" cy="96" r="10" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="2"/>
+  <text x="976" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M7</text>
+  <text x="976" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Offboarding and</text><text x="976" y="146" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">retention</text>
+  <text x="976" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#5B6576">PLANNED</text>
+</g>
+<g class="st" style="animation-delay:0.72s">
+  <circle cx="1088" cy="96" r="10" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="2"/>
+  <text x="1088" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M8</text>
+  <text x="1088" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Hardening for</text><text x="1088" y="146" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">production</text>
+  <text x="1088" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#5B6576">PLANNED</text>
+</g>
+<g class="st" style="animation-delay:0.80s">
+  <circle class="pulse" cx="1200" cy="96" r="11" fill="none" stroke="#2A55BD" stroke-width="2"/><circle cx="1200" cy="96" r="10" fill="#EAF0FC" stroke="#2A55BD" stroke-width="2"/>
+  <text x="1200" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M9</text>
+  <text x="1200" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">UI polish and</text><text x="1200" y="146" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">production</text><text x="1200" y="162" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">hardening</text>
+  <text x="1200" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#2A55BD">IN PROGRESS · 6/10</text>
+</g><line x1="40" y1="228" x2="1240" y2="228" stroke="#E1E5EC"/><circle cx="46" cy="252" r="6" fill="#1D7349" stroke="#1D7349" stroke-width="2"/><text x="60" y="256" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">Shipped: every issue closed</text><circle cx="286" cy="252" r="6" fill="#EAF0FC" stroke="#2A55BD" stroke-width="2"/><text x="300" y="256" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">In progress</text><circle cx="526" cy="252" r="6" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="2"/><text x="540" y="256" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">Planned: no issues yet</text><text x="1240" y="256" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">From docs/implementation-plan.md and GitHub issues</text>
+</svg>
