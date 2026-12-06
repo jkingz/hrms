@@ -445,6 +445,7 @@ pub async fn profile(
             history: None,
             completeness: None,
             recent: vec![],
+            stamps: vec![],
             data_download: false,
             leave: None,
         },
@@ -1261,6 +1262,49 @@ pub async fn recent(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<String>>
     .bind(id)
     .fetch_all(c)
     .await
+}
+
+/// S9's "last updated by" stamps (#128): the newest change since they were added to each
+/// section, as (section, "Updated 18 Nov by Jordan Lee"). Sections are `job` and `personal`
+/// (their fields), `pay` and `bank`; the caller drops those the viewer doesn't see.
+pub async fn stamps(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<(String, String)>> {
+    let job: Vec<&str> = crate::JOB.iter().map(|(f, _)| *f).collect();
+    let personal: Vec<&str> = crate::PERSONAL.iter().map(|(f, _)| *f).collect();
+    let rows: Vec<(String, String, bool, String, Option<String>)> = sqlx::query_as(
+        // `add` writes its rows in the transaction that sets `created_at`, so they're not changes
+        "select distinct on (s) s, d, this_year, date_format, who from (
+             select case when fc.entity = 'pay_rate' then 'pay'
+                         when fc.entity = 'employee_sensitive' then 'bank'
+                         when fc.entity = 'employee' and fc.field = any($2) then 'job'
+                         when fc.entity = 'employee' and fc.field = any($3) then 'personal' end as s,
+                    (fc.changed_at at time zone co.time_zone)::date::text as d,
+                    extract(year from fc.changed_at at time zone co.time_zone)
+                      = extract(year from now() at time zone co.time_zone) as this_year,
+                    co.date_format, coalesce(fc.approved_by_name, fc.changed_by_name) as who,
+                    fc.changed_at, fc.id
+             from field_change fc join employee e on e.id = fc.employee_id
+                  join company co on co.id = fc.company_id
+             where e.id::text = $1 and fc.changed_at > e.created_at
+         ) x where s is not null
+         order by s, changed_at desc, id desc",
+    )
+    .bind(id)
+    .bind(job)
+    .bind(personal)
+    .fetch_all(c)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(s, d, this_year, f, who)| {
+            let day = if this_year {
+                crate::format::day_month(&d, &f)
+            } else {
+                crate::format::date(&d, &f)
+            };
+            let by = who.map(|w| format!(" by {w}")).unwrap_or_default();
+            (s, format!("Updated {day}{by}"))
+        })
+        .collect())
 }
 
 /// S8: every Employee in the Company with their Employment status, read from their dates

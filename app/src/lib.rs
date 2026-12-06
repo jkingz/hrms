@@ -23,6 +23,7 @@ pub mod import;
 mod import_page;
 pub mod inbox;
 pub mod invites;
+mod keys;
 pub mod leave;
 mod phone;
 pub mod review;
@@ -533,6 +534,8 @@ pub struct Record {
     pub completeness: Option<Vec<String>>,
     /// The JOB and PERSONAL fields changed in the last 7 days that this viewer sees.
     pub recent: Vec<String>,
+    /// Each shown section's "Updated 18 Nov by Jordan Lee" (#128), as (section, text).
+    pub stamps: Vec<(String, String)>,
     /// For HR (`DownloadEmployeeData`), once archived: offer their data download (#116).
     pub data_download: bool,
     /// For HR and their Manager (`ViewTeamLeave`): their Balances and coming leave (#156).
@@ -770,6 +773,14 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         record
             .recent
             .retain(|f| record.fields.iter().any(|(k, ..)| k == f));
+        // only sections this viewer sees, as with `recent`
+        record.stamps = employees::stamps(c, &id).await?;
+        record.stamps.retain(|(s, _)| match s.as_str() {
+            "personal" => record.fields.len() > JOB.len(),
+            "pay" => record.pay.is_some(),
+            "bank" => record.sensitive.is_some(),
+            _ => true,
+        });
         record.documents = documents::list(c, &user, &id).await?;
         record.upload = documents::kinds(c, &user, &id).await?;
         let edit = authorize(&me, Action::EditJob, &target).and(authorize(
@@ -1273,6 +1284,8 @@ fn SignedIn() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let path = leptos_router::hooks::use_location().pathname;
     let sign_out = ServerAction::<SignOut>::new();
+    // the command palette and shortcuts list (#128), opened from the top bar or a key
+    let (palette, help) = (RwSignal::new(false), RwSignal::new(false));
     // shared by HR's home and the rail's Inbox count, which a fix changes
     let fix = ServerAction::<inbox::FixImportRow>::new();
     provide_context(fix);
@@ -1316,6 +1329,7 @@ fn SignedIn() -> impl IntoView {
                             // an Employee's phone gets the tab bar instead (design-system §11)
                             let phone = !hr && !manager;
                             Some(view! {
+                                <keys::Keys links hr manager palette help/>
                                 <Rail links badge phone/>
                                 {phone.then(|| view! { <phone::TabBar links badge/> })}
                             })
@@ -1340,11 +1354,12 @@ fn SignedIn() -> impl IntoView {
                                         .unwrap_or(&rail[0])
                                         .0
                                 };
-                                // shortcut: add search and shortcuts when those screens are ready; Sign out moves into a person menu then
+                                // shortcut: Sign out moves into a person menu once there is one
                                 Some(view! {
                                     <header class="top">
                                         <span class="crumb"><b>{crumb}</b></span>
-                                        <ActionForm action=sign_out attr:class="ml-auto">
+                                        <keys::KeysButtons palette help/>
+                                        <ActionForm action=sign_out attr:class="max-md:ml-auto">
                                             <button type="submit" class="btn" disabled=move || sign_out.pending().get()>"Sign out"</button>
                                         </ActionForm>
                                     </header>
@@ -3515,13 +3530,13 @@ fn ProfilePage() -> impl IntoView {
                             </div>
                             <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
                             {record.pay.map(|has| view! {
-                                <PaySection id=id.clone() has form=record.pay_form.clone() date_format=record.date_format.clone()/>
+                                <PaySection id=id.clone() has form=record.pay_form.clone() date_format=record.date_format.clone() stamps=record.stamps.clone()/>
                             })}
                             {personal.then(|| view! {
                                 <Section id=id.clone() section="personal" title="Personal" fields=&PERSONAL record=record.clone() save/>
                             })}
                             {record.sensitive.clone().map(|fields| view! {
-                                <BankSection id=id.clone() fields edit=record.edit_sensitive/>
+                                <BankSection id=id.clone() fields edit=record.edit_sensitive stamps=record.stamps.clone()/>
                             })}
                             {record.contacts.clone().map(|contacts| view! {
                                 <ContactsSection id=id.clone() contacts edit=record.edit.is_some() change/>
@@ -3556,6 +3571,7 @@ fn PaySection(
     has: bool,
     form: Option<(String, String)>,
     date_format: String,
+    stamps: Vec<(String, String)>,
 ) -> impl IntoView {
     let query = leptos_router::hooks::use_query_map();
     let editing = form.is_some() && query.read_untracked().get("edit").as_deref() == Some("pay");
@@ -3603,6 +3619,7 @@ fn PaySection(
         <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="pay-h">
             <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h2 id="pay-h" class="text-lg font-semibold text-ink">"Pay"</h2>
+                <Stamp stamps section="pay"/>
                 {has.then(|| view! { <span class="text-sm text-ink-3">"Hidden until revealed. Each reveal is logged"</span> })}
                 <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
                 {(form.is_some() && !editing).then(|| view! {
@@ -3682,7 +3699,12 @@ fn PayForm(id: String, currency: String, example: String, date_format: String) -
 /// in its row, so it's gone once the page is left (TRD §4). For HR (`edit`), Edit bank and ID
 /// at `?edit=bank` opens a form that starts empty, so no value reaches the page.
 #[component]
-fn BankSection(id: String, fields: Vec<(String, Option<String>)>, edit: bool) -> impl IntoView {
+fn BankSection(
+    id: String,
+    fields: Vec<(String, Option<String>)>,
+    edit: bool,
+    stamps: Vec<(String, String)>,
+) -> impl IntoView {
     let query = leptos_router::hooks::use_query_map();
     let editing = edit && query.read_untracked().get("edit").as_deref() == Some("bank");
     let saved = move || query.read().get("saved").as_deref() == Some("bank");
@@ -3703,6 +3725,7 @@ fn BankSection(id: String, fields: Vec<(String, Option<String>)>, edit: bool) ->
         <section class="max-w-200 rounded-lg border border-line bg-surface px-6 py-5" aria-labelledby="bank-h">
             <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h2 id="bank-h" class="text-lg font-semibold text-ink">"Bank and ID"</h2>
+                <Stamp stamps section="bank"/>
                 {any.then(|| view! { <span class="text-sm text-ink-3">"Hidden until revealed. Each reveal is logged"</span> })}
                 <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
                 {(edit && !editing).then(|| view! {
@@ -4098,6 +4121,19 @@ fn shown_value(record: &Record, field: &str, raw: &str) -> String {
     .unwrap_or_else(|| raw.to_owned())
 }
 
+/// A section's "Updated 18 Nov by Jordan Lee", when it changed since the Employee was added.
+#[component]
+fn Stamp(stamps: Vec<(String, String)>, section: &'static str) -> impl IntoView {
+    stamps
+        .into_iter()
+        .find(|(s, _)| s == section)
+        .map(|(_, text)| {
+            view! {
+                <span class="text-sm text-ink-3">{text}</span>
+            }
+        })
+}
+
 /// One S9 section: its fields read-only with an Edit button for whoever may edit, or, at
 /// `?edit=<section>`, the form that saves just this section, with the conflict callout when
 /// someone else saved since it opened (TRD §5).
@@ -4126,6 +4162,7 @@ fn Section(
     let head = view! {
         <div class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
             <h2 id=heading.clone() class="text-lg font-semibold text-ink">{title}</h2>
+            <Stamp stamps=record.stamps.clone() section/>
             <span class="text-sm font-medium text-ok" role="status">{move || saved().then_some("Saved")}</span>
             {(record.edit.is_some() && !editing).then(|| view! {
                 <a class="btn edit ml-auto" href=format!("?edit={section}")>{format!("Edit {lower}")}</a>

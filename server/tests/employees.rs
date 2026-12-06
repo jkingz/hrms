@@ -10,7 +10,7 @@ use app::documents;
 use app::employees::{
     FULL, NewEmployee, add, add_rate, change_contact, contacts, directory, history_of, missing,
     pay, previously, profile, recent, reveal_pay, reveal_sensitive, save, save_contact,
-    save_sensitive, sensitive,
+    save_sensitive, sensitive, stamps,
 };
 use sqlx::PgPool;
 use std::collections::BTreeMap;
@@ -1455,5 +1455,81 @@ async fn the_access_log_names_each_reveal_newest_first_filters_and_is_hr_only(po
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn each_section_is_stamped_with_its_newest_change_and_who_made_or_approved_it(pool: PgPool) {
+    let user = hr(&pool).await;
+    // as the server does, in one transaction, so the add's own rows are not updates
+    let mut tx = pool.begin().await.unwrap();
+    let id = add(&mut tx, &user, ruth()).await.unwrap().unwrap();
+    tx.commit().await.unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    assert_eq!(stamps(&mut c, &id).await.unwrap(), []);
+    sqlx::query("update company set date_format = 'D MMM YYYY'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // field_change is append-only, so the dated changes go to Zed, added on 1 Jan 2025
+    let zed: String = sqlx::query_scalar(
+        "insert into employee (company_id, first_name, last_name, work_email, start_date, created_at)
+         select company_id, 'Zed', 'Lee', 'zed@acme.test', '2025-01-01', '2025-01-01' from app_user
+         returning id::text",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into field_change (company_id, employee_id, entity, field, source, changed_at,
+                                   changed_by_name, approved_by_name)
+         select company_id, id, v.entity, v.field, 'manual', v.at::timestamptz, v.by, v.approved
+         from employee, (values
+             ('employee', 'job_title', '2025-02-01 12:00', 'Cy Lee', null),
+             ('employee', 'job_title', '2025-03-14 12:00', 'Hana Rao', null),
+             ('employee', 'phone', '2025-05-02 12:00', 'Ruth Alvarez', 'Hana Rao'),
+             ('pay_rate', 'amount', '2025-04-01 12:00', null, null),
+             ('employee', 'work_email', '2025-06-01 12:00', 'Hana Rao', null)
+         ) v (entity, field, at, by, approved)
+         where first_name = 'Zed'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into field_change (company_id, employee_id, entity, field, source, changed_by_name)
+         select company_id, id, 'employee_sensitive', 'tax_id', 'manual', 'Hana Rao'
+         from employee where first_name = 'Zed'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (today, format): (String, String) = sqlx::query_as(
+        "select (now() at time zone time_zone)::date::text, date_format from company",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // a change this year drops the year; work email is in no section
+    assert_eq!(
+        stamps(&mut c, &zed).await.unwrap(),
+        [
+            (
+                "bank".to_owned(),
+                format!(
+                    "Updated {} by Hana Rao",
+                    app::format::day_month(&today, &format)
+                )
+            ),
+            (
+                "job".to_owned(),
+                "Updated 14 Mar 2025 by Hana Rao".to_owned()
+            ),
+            ("pay".to_owned(), "Updated 1 Apr 2025".to_owned()),
+            (
+                "personal".to_owned(),
+                "Updated 2 May 2025 by Hana Rao".to_owned()
+            ),
+        ]
     );
 }

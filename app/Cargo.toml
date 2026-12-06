@@ -19,7 +19,7 @@ tracing = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 leptos_axum = { workspace = true, optional = true }
 # browser only: the unsaved-changes guard and drafts (#125); the crate Leptos already uses
-web-sys = { version = "=0.3.107", optional = true, features = ["BeforeUnloadEvent", "EventInit", "HtmlCollection", "HtmlDialogElement", "HtmlInputElement", "HtmlTextAreaElement", "MouseEvent", "NodeList", "Storage"] }
+web-sys = { version = "=0.3.107", optional = true, features = ["BeforeUnloadEvent", "DomTokenList", "Element", "EventInit", "HtmlElement", "KeyboardEvent", "HtmlCollection", "HtmlDialogElement", "HtmlInputElement", "HtmlTextAreaElement", "MouseEvent", "NodeList", "Storage"] }
 
 [features]
 default = []
