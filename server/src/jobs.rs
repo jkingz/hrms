@@ -8,7 +8,22 @@ pub type JobFn =
     for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
 
 // shortcut: Offboarding, Purge and the rest arrive with their milestones.
-const JOBS: &[(&str, JobFn)] = &[("clean-up", CLEAN_UP)];
+const JOBS: &[(&str, JobFn)] = &[("clean-up", CLEAN_UP), ("carry-over", CARRY_OVER)];
+
+/// Carry-over (#158, TRD §6): last Leave year's unused days into this one, in the Company's
+/// time zone. Every round, not only on 1 January, so a missed day or a late change to last
+/// year is still carried; it writes only what changed.
+const CARRY_OVER: JobFn = |c| {
+    Box::pin(async move {
+        let year: i32 = sqlx::query_scalar(
+            "select extract(year from now() at time zone time_zone)::int from company
+             where id = current_setting('app.company_id')::uuid",
+        )
+        .fetch_one(&mut *c)
+        .await?;
+        app::leave::store::carry_over(c, year.into()).await
+    })
+};
 
 /// Clean-up (TRD §10): deletes this Company's expired sessions, and its imports left unfinished
 /// for 30 days (their rows go with them). Repeating it finds nothing new.
@@ -214,6 +229,44 @@ mod tests {
         for _ in 0..2 {
             assert!(run_round(&pool, JOBS).await.unwrap());
             assert_eq!(left().await, [vec![2u8]]);
+        }
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn carry_over_runs_for_each_companys_leave_year_and_can_repeat(owner: PgPool) {
+        seed(&owner).await;
+        // Kiritimati is UTC+14, so its Leave year can turn before UTC's
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "update company set time_zone = 'Pacific/Kiritimati' where id = '{A}';
+             update employee set start_date = '2024-01-08';
+             insert into leave_type (company_id, name, yearly_allowance, carry_over)
+             values ('{A}', 'Annual', 20, true), ('{B}', 'Annual', 25, false)"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        let carried = async || -> Vec<(String, String, i32, String)> {
+            sqlx::query_as(
+                "select a.company_id::text, trim_scale(a.carried_over)::text,
+                        (select count(*)::int from field_change f where f.field like 'carried_over%'),
+                        a.year::text = extract(year from now() at time zone c.time_zone)::text
+                 from leave_allowance a join company c on c.id = a.company_id",
+            )
+            .fetch_all(&owner)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(co, n, rows, this): (String, String, i32, bool)| (co, n, rows, this.to_string()))
+            .collect()
+        };
+        for _ in 0..2 {
+            assert!(run_round(&pool, JOBS).await.unwrap());
+            // A's one Employee carries last year's 20 into its current Leave year; B's type doesn't carry
+            assert_eq!(
+                carried().await,
+                [(A.to_owned(), "20".to_owned(), 1, "true".to_owned())]
+            );
         }
     }
 

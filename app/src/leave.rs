@@ -1537,6 +1537,48 @@ pub mod store {
         Ok(Ok(()))
     }
 
+    /// Carry-over (#158, TRD §6, §10): sets Leave `year`'s Carried over, for each Leave type
+    /// with carry-over, to the unused Balance of the year before, never below zero, for each
+    /// current Employee who was employed then. Writes Field history (`system`) only where the
+    /// value changes, so it's safe to repeat, and a late change to last year moves it again.
+    pub async fn carry_over(c: &mut PgConnection, year: i64) -> sqlx::Result<()> {
+        let year = i16::try_from(year).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+        sqlx::query(
+            "with unused as (
+                 select e.company_id, e.id as employee_id, t.id as leave_type_id, t.yearly_allowance,
+                        coalesce(cur.carried_over, 0) as old,
+                        greatest(coalesce(a.allowance, t.yearly_allowance) + coalesce(a.carried_over, 0)
+                                 + coalesce(a.adjustment, 0) - coalesce(used.days, 0), 0) as new
+                 from employee e
+                 join leave_type t on t.company_id = e.company_id and t.carry_over
+                                  and t.yearly_allowance is not null and t.archived_at is null
+                 left join leave_allowance a on a.employee_id = e.id and a.leave_type_id = t.id and a.year = $1 - 1
+                 left join leave_allowance cur on cur.employee_id = e.id and cur.leave_type_id = t.id and cur.year = $1
+                 -- as balances() counts them: approved days, less their Unpaid days
+                 left join lateral (select sum(m.days - m.unpaid_days) as days
+                                    from leave_request r join leave_request_month m on m.request_id = r.id
+                                    where r.employee_id = e.id and r.leave_type_id = t.id and r.status = 'approved'
+                                      and extract(year from m.month) = $1 - 1) used on true
+                 where e.delete_after is null and e.start_date < make_date($1, 1, 1)
+                   and (e.end_date is null or e.end_date >= make_date($1, 1, 1))
+             ),
+             changed as (select * from unused where old <> new),
+             saved as (
+                 insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance, carried_over)
+                 select company_id, employee_id, leave_type_id, $1, yearly_allowance, new from changed
+                 on conflict (employee_id, leave_type_id, year) do update set carried_over = excluded.carried_over
+             )
+             insert into field_change (company_id, employee_id, entity, entity_id, field, old_value, new_value, source)
+             select company_id, employee_id, 'leave_allowance', leave_type_id, 'carried_over ' || $1,
+                    trim_scale(old)::text, trim_scale(new)::text, 'system'
+             from changed",
+        )
+        .bind(year)
+        .execute(c)
+        .await
+        .map(|_| ())
+    }
+
     /// Field history rows (field, old, new) on Leave type `kind`'s Balance of `employee`, by `user`.
     async fn balance_history(
         c: &mut PgConnection,

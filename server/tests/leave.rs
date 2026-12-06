@@ -1442,3 +1442,106 @@ async fn a_rehires_balances_start_fresh(pool: PgPool) {
     let b = &balances(&mut c, &again, 2026).await.unwrap()[0];
     assert_eq!((b.adjustment, b.approved, b.left()), (0.0, 0.0, Some(20.0)));
 }
+
+// #158: on a new Leave year, unused days of a carry-over Leave type become its Carried over
+#[sqlx::test(migrations = "../migrations")]
+async fn carry_over_moves_last_years_unused_days_into_the_new_leave_year(pool: PgPool) {
+    use app::leave::store::carry_over;
+    let (_, ruth, ..) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    let annual = kind(&pool, "Annual").await;
+    let mut c = pool.acquire().await.unwrap();
+    app::leave::store::adjust(&mut c, &hana_user, &ruth, &annual, 2026, "-1", "Left early")
+        .await
+        .unwrap()
+        .unwrap();
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-03-02",
+        "2026-03-04",
+        3,
+        "approved",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Annual",
+        "2026-04-06",
+        "2026-04-07",
+        2,
+        "pending",
+    )
+    .await;
+    booked(
+        &pool,
+        &ruth,
+        "Training",
+        "2026-05-04",
+        "2026-05-05",
+        2,
+        "approved",
+    )
+    .await;
+    // a starter in 2027 had no 2026 to carry from
+    let new: String = sqlx::query_scalar(
+        "insert into employee (company_id, first_name, last_name, work_email, start_date)
+         select company_id, 'Nia', 'X', 'nia@acme.test', '2027-01-04' from employee where id = $1::uuid returning id::text",
+    )
+    .bind(&ruth)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // the clock crosses 1 January 2027
+    carry_over(&mut c, 2027).await.unwrap();
+    let b = balances(&mut c, &ruth, 2027).await.unwrap();
+    assert_eq!(
+        (b[0].carried_over, b[0].left()),
+        (16.0, Some(36.0)),
+        "Annual: 20 − 1 − 3 carried; pending isn't used"
+    );
+    assert_eq!(b[2].carried_over, 0.0, "Training doesn't carry over");
+    assert_eq!(b[1].carried_over, 0.0, "Sick is Untracked");
+    assert_eq!(
+        balances(&mut c, &new, 2027).await.unwrap()[0].carried_over,
+        0.0
+    );
+    let s = |v: &str| Some(v.to_owned());
+    let carried = |h: Vec<(String, Option<String>, Option<String>)>| -> Vec<_> {
+        h.into_iter().filter(|r| r.0.contains("carried")).collect()
+    };
+    assert_eq!(
+        carried(leave_history(&pool, &ruth).await),
+        [("Annual carried over 2027".to_owned(), s("0"), s("16"))]
+    );
+    let source: Vec<String> = sqlx::query_scalar(
+        "select source::text from field_change where field like 'carried_over%' and employee_id = $1::uuid",
+    )
+    .bind(&ruth)
+    .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(source, ["system"]);
+
+    // safe to repeat: nothing new
+    carry_over(&mut c, 2027).await.unwrap();
+    assert_eq!(carried(leave_history(&pool, &ruth).await).len(), 1);
+
+    // 2026 leave approved after the turn of the year is taken off next round
+    sqlx::query("update leave_request set status = 'approved' where status = 'pending'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    carry_over(&mut c, 2027).await.unwrap();
+    assert_eq!(
+        balances(&mut c, &ruth, 2027).await.unwrap()[0].carried_over,
+        14.0
+    );
+    assert_eq!(
+        carried(leave_history(&pool, &ruth).await).last(),
+        Some(&("Annual carried over 2027".to_owned(), s("16"), s("14")))
+    );
+}
