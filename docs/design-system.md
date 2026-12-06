@@ -162,6 +162,7 @@ Hints (`kbd`) only show after the user presses Tab. "?" opens the shortcuts list
 - [ ] Motion respects `prefers-reduced-motion`
 - [ ] Usable at 360, 768 and 1280 wide and at 200% zoom; no horizontal scroll except the wide tables in §13
 - [ ] Has its skeleton, empty and error states (§13)
+- [ ] Deletion pass: every visible label, hint and box earns its place; drop what the layout already says, keep the accessible name
 
 ## 9. Role variants
 - **Manager:** the same components, read-only. Pay, Bank and ID, and salary history are removed entirely (not hidden behind a reveal). The nav is Inbox · My team · Leave · Me.
@@ -195,7 +196,10 @@ Homepage-only, not for reuse: the "View as" HR admin / Manager switch, the large
 - Dense lists (inbox, directory) become stacked cards. Wide tables (import, access log) keep horizontal scroll with a sticky first column.
 - 44px targets and 16px input text on phone.
 
-**Motion is functional only.** 150–200ms, ease-out, CSS only (Tailwind), no animation library. Allowed: toast, dialog, drawer, row expand, skeleton shimmer, button pending. No page transitions or decoration. `prefers-reduced-motion` disables all of it (shimmer becomes a static tint).
+**Motion is functional only.** 150–200ms, ease-out, CSS only (Tailwind), no animation library. Allowed: toast, dialog, drawer, row expand, skeleton shimmer, button pending, the homepage's new-entry highlight. No page transitions, scroll effects or decoration. `prefers-reduced-motion` disables all of it (shimmer becomes a static tint), through the one switch in `designs/shell.css`.
+- Transitions take their duration from `--motion-fast` or `--motion-base` and animate opacity, transform, colour or shadow, never size or position.
+- Motion never moves focus or blocks the keyboard; the state change reads the same with motion off.
+- `app/tests/motion_rules.rs` checks the CSS and the Tailwind `animate-*` classes; a new animation is added there and to the list above together.
 
 **Loading.**
 - Pages stream the shell at once and show a skeleton (§6 Loading) per slow region. No full-page spinner.
