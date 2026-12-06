@@ -160,6 +160,7 @@ These run hourly, take a Postgres advisory lock (so only one copy runs), and are
 | Document expiry | Notifies HR 30 and 7 days before `expires_on` |
 | Payroll due | Pins the export item to the inbox 5 days before period end |
 | Clean-up | Deletes expired sessions, invites and unfinished import jobs older than 30 days |
+| Carry-over | Sets this Leave year's `carried_over` from last year's unused balance (§6); writes only what changed, so a late change to last year is carried too |
 
 Each job runs once per company, with that company's `app.company_id` set.
 
