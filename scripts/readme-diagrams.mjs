@@ -2,6 +2,7 @@
 // Renders the README's live diagrams, so they follow what's delivered instead of going stale:
 //   roadmap.svg    milestones from docs/implementation-plan.md, each one's status from GitHub issues
 //   data-model.svg every table in the migrated schema at DATABASE_URL, grouped by area
+//   erd.svg        the same tables with their keys, and a line for each foreign key
 // Usage: DATABASE_URL=... node scripts/readme-diagrams.mjs <out-dir>   (needs gh and psql)
 // CI runs it on every merge and issue change (.github/workflows/readme-diagrams.yml) and
 // publishes the SVGs to the readme-assets branch, which the README links to.
@@ -117,6 +118,16 @@ const AREAS = [
   ["Documents, import, payroll", ["document_kind", "document", "import_job", "import_row", "column_mapping", "payroll_export"]],
 ];
 
+// tables grouped as AREAS lists them, empty areas dropped, unlisted tables last
+function byArea(tables) {
+  const byName = new Map(tables.map((t) => [t.name, t]));
+  const known = new Set(AREAS.flatMap(([, l]) => l));
+  const cols = AREAS.map(([a, l]) => [a, l.filter((t) => byName.has(t)).map((t) => byName.get(t))]);
+  const extra = tables.filter((t) => !known.has(t.name));
+  if (extra.length) cols.push(["Not grouped yet", extra]);
+  return cols.filter(([, l]) => l.length);
+}
+
 function dataModel() {
   const q = "select coalesce(json_agg(t), '[]') from (" +
     " select c.relname as name, c.relrowsecurity as rls," +
@@ -125,12 +136,7 @@ function dataModel() {
     " from pg_class c join pg_namespace n on n.oid = c.relnamespace" +
     " where n.nspname = 'public' and c.relkind = 'r' and c.relname not like '\\_sqlx%' order by c.relname) t";
   const tables = JSON.parse(run("psql", [process.env.DATABASE_URL, "-Atc", q]));
-  const byName = new Map(tables.map((t) => [t.name, t]));
-  const known = new Set(AREAS.flatMap(([, l]) => l));
-  const cols = AREAS.map(([a, l]) => [a, l.filter((t) => byName.has(t)).map((t) => byName.get(t))]);
-  const extra = tables.filter((t) => !known.has(t.name));
-  if (extra.length) cols.push(["Not grouped yet", extra]);
-  const shown = cols.filter(([, l]) => l.length);
+  const shown = byArea(tables);
   const W = 1280, pad = 40, gap = 16, cw = Math.floor((W - 2 * pad - gap * (shown.length - 1)) / shown.length);
   const top = 84, ch = 48, rgap = 10, rows = Math.max(...shown.map(([, l]) => l.length));
   const H = top + rows * (ch + rgap) + 56;
@@ -162,7 +168,116 @@ function dataModel() {
   return svg("data-model", W, H, "HRMS data model", tables.length + " tables in " + shown.length + " areas: " + shown.map(([a, l]) => a + " (" + l.length + ")").join(", ") + ".", css, body);
 }
 
+// ---------- ERD ----------
+// every table with its keys, and a line from each foreign key to the table it points at.
+// company_id is left out: every table carries it and row-level security keys on it.
+// Columns are ordered so the hub tables (employee, app_user) sit in the middle.
+const ERD_ORDER = ["Leave", "People", "Company and access", "Changes and audit", "Documents, import, payroll", "Not grouped yet"];
+
+function erd() {
+  const q = "select coalesce(json_agg(t), '[]') from (" +
+    " select c.relname as name, (select count(*) from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) as ncols," +
+    " coalesce((select json_agg(a.attname order by a.attnum) from pg_constraint k join pg_attribute a on a.attrelid = c.oid and a.attnum = any(k.conkey)" +
+    "  where k.conrelid = c.oid and k.contype = 'p'), '[]') as pk," +
+    " coalesce((select json_agg(json_build_object('to', f.relname, 'cols', (select json_agg(a.attname order by a.attnum) from pg_attribute a" +
+    "   where a.attrelid = c.oid and a.attnum = any(k.conkey) and a.attname <> 'company_id')) order by k.conname)" +
+    "  from pg_constraint k join pg_class f on f.oid = k.confrelid where k.conrelid = c.oid and k.contype = 'f'), '[]') as fks" +
+    " from pg_class c join pg_namespace n on n.oid = c.relnamespace" +
+    " where n.nspname = 'public' and c.relkind = 'r' and c.relname not like '\\_sqlx%' order by c.relname) t";
+  const tables = JSON.parse(run("psql", [process.env.DATABASE_URL, "-Atc", q]));
+  const cols = byArea(tables).sort(([a], [b]) => ERD_ORDER.indexOf(a) - ERD_ORDER.indexOf(b));
+
+  // rows: primary key columns (company_id only when it's the whole key), then foreign keys
+  for (const t of tables) {
+    const pk = t.pk.length > 1 ? t.pk.filter((c) => c !== "company_id") : t.pk;
+    const rows = new Map(pk.map((c) => [c, { col: c, pk: true, to: null }]));
+    for (const f of t.fks) for (const c of f.cols || []) {
+      const r = rows.get(c) || { col: c, pk: false, to: null };
+      r.to = f.to;
+      rows.set(c, r);
+    }
+    t.rows = [...rows.values()];
+  }
+
+  const W = 1280, pad = 40, gap = 64, cw = Math.floor((W - 2 * pad - gap * (cols.length - 1)) / cols.length);
+  const top = 84, head = 26, rh = 16, vgap = 14, pos = new Map();
+  let H = 0;
+  cols.forEach(([, list], i) => {
+    let y = top;
+    for (const t of list) {
+      const h = head + Math.max(t.rows.length, 1) * rh + 6;
+      pos.set(t.name, { x: pad + i * (cw + gap), y, h, col: i });
+      y += h + vgap;
+    }
+    H = Math.max(H, y);
+  });
+  H += 56;
+
+  const hue = (to) => (to === "employee" ? C.action : to === "app_user" ? C.ink2 : C.ok);
+  let edges = "", ends = "", cards = "", e = 0, n = 0;
+  cols.forEach(([area, list], i) => {
+    const x = pad + i * (cw + gap);
+    cards += `<text x="${x}" y="${top - 30}" font-family="${SANS}" font-size="14" font-weight="600" fill="${area === "Not grouped yet" ? C.action : C.ink}">${esc(area)}</text>
+<text x="${x}" y="${top - 14}" font-family="${MONO}" font-size="10" fill="${C.ink3}">${list.length} table${list.length === 1 ? "" : "s"}</text>`;
+    for (const t of list) {
+      const p = pos.get(t.name), delay = (n++ * 0.04).toFixed(2);
+      const room = Math.floor((cw - 34) / 6.1); // characters of 10px mono beside the PK/FK tag
+      const rows = t.rows.map((r, j) => {
+        const y = p.y + head + j * rh + 12, tag = r.pk ? "PK" : "FK";
+        const to = r.to ? "→ " + r.to : "", name = r.col.length + to.length + 2 > room ? r.col.slice(0, Math.max(4, room - to.length - 3)) + "…" : r.col;
+        return `<text x="${p.x + 8}" y="${y}" font-family="${MONO}" font-size="8" font-weight="600" fill="${r.pk ? C.pending : C.ink3}">${tag}</text>` +
+          `<text x="${p.x + 26}" y="${y}" font-family="${MONO}" font-size="10" fill="${C.ink}">${esc(name)}</text>` +
+          (to ? `<text x="${p.x + cw - 8}" y="${y}" text-anchor="end" font-family="${MONO}" font-size="10" fill="${hue(r.to)}">${esc(to)}</text>` : "");
+      }).join("") || `<text x="${p.x + 8}" y="${p.y + head + 12}" font-family="${MONO}" font-size="10" fill="${C.ink3}">no keys</text>`;
+      cards += `
+<g class="card" style="animation-delay:${delay}s">
+  <rect x="${p.x}" y="${p.y}" width="${cw}" height="${p.h}" rx="6" fill="${C.surface}" stroke="${C.lineInput}"/>
+  <path d="M ${p.x} ${p.y + head} h ${cw}" stroke="${C.line}"/>
+  <text x="${p.x + 8}" y="${p.y + 17}" font-family="${MONO}" font-size="12" font-weight="600" fill="${C.ink}">${esc(t.name)}</text>
+  ${t.name.length * 7.3 + 64 < cw ? `<text x="${p.x + cw - 8}" y="${p.y + 17}" text-anchor="end" font-family="${MONO}" font-size="9" fill="${C.ink3}">${t.ncols} cols</text>` : ""}
+  ${rows}
+</g>`;
+
+      // one line per foreign key row, from that row to the target's header; self-references stay as text
+      t.rows.forEach((r, j) => {
+        if (!r.to || r.to === t.name || !pos.has(r.to)) return;
+        const q = pos.get(r.to), y1 = p.y + head + j * rh + 8, y2 = q.y + head / 2;
+        let d;
+        if (q.col === p.col) { const lx = p.x - 26 - (e % 3) * 6; d = `M ${p.x} ${y1} C ${lx} ${y1}, ${lx} ${y2}, ${q.x} ${y2}`; }
+        else {
+          const right = q.col > p.col, x1 = right ? p.x + cw : p.x, x2 = right ? q.x : q.x + cw, k = right ? 48 : -48;
+          d = `M ${x1} ${y1} C ${x1 + k} ${y1}, ${x2 - k} ${y2}, ${x2} ${y2}`;
+        }
+        const at = (1.2 + e++ * 0.05).toFixed(2), c = hue(r.to);
+        edges += `
+<path class="edge" style="animation-delay:${at}s" d="${d}" fill="none" stroke="${c}" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>`;
+        // the ends go over the cards, so the crow's foot shows at the box edge
+        ends += `
+<path class="ends" style="animation-delay:${(+at + 0.6).toFixed(2)}s" d="${d}" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>`;
+      });
+    }
+  });
+
+  const defs = `<defs>
+  <marker id="many" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M 1 6 L 11 1 M 1 6 L 11 6 M 1 6 L 11 11" fill="none" stroke="${C.ink2}" stroke-width="1.25"/></marker>
+  <marker id="one" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse"><path d="M 7 1 L 7 11" fill="none" stroke="${C.ink2}" stroke-width="1.5"/></marker>
+</defs>`;
+  const foot = `<line x1="${pad}" y1="${H - 40}" x2="${W - pad}" y2="${H - 40}" stroke="${C.line}"/>
+<text x="${pad}" y="${H - 16}" font-family="${MONO}" font-size="10" fill="${C.ink2}">${e} foreign keys. Lines run from the many side to the one side: <tspan fill="${C.action}">employee</tspan>, <tspan fill="${C.ink2}">app_user</tspan>, <tspan fill="${C.ok}">other tables</tspan>. Every table also carries company_id.</text>
+<text x="${W - pad}" y="${H - 16}" text-anchor="end" font-family="${MONO}" font-size="10" fill="${C.ink3}">From the migrated schema</text>`;
+  const css = [
+    ".card { animation: rise .45s ease-out both; }",
+    "@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }",
+    ".edge { stroke-dasharray: 1; animation: draw .7s ease-in-out both; }",
+    "@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }",
+    ".ends { animation: show .3s ease-out both; }",
+    "@keyframes show { from { opacity: 0; } to { opacity: 1; } }",
+  ].join("\n");
+  return svg("erd", W, H, "HRMS entity-relationship diagram", tables.length + " tables and " + e + " foreign keys between them, grouped by area; company_id, on every table, is left out.", css, defs + edges + cards + ends + foot);
+}
+
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "roadmap.svg"), roadmap());
 writeFileSync(join(out, "data-model.svg"), dataModel());
-console.log("wrote " + join(out, "roadmap.svg") + " and " + join(out, "data-model.svg"));
+writeFileSync(join(out, "erd.svg"), erd());
+console.log("wrote roadmap.svg, data-model.svg and erd.svg to " + out);
