@@ -260,6 +260,7 @@ pub struct LeaveHome {
     pub balances: Vec<Balance>,
     pub requests: Vec<(String, String, String, String, f64, String)>,
     pub date_format: String,
+    pub number_format: String,
 }
 
 /// E2: the Leave types with this year's Balances, what the chosen dates come to (`plan`, or
@@ -277,6 +278,7 @@ pub struct Form {
     pub problem: Option<String>,
     pub approver: Option<String>,
     pub date_format: String,
+    pub number_format: String,
     pub today: String,
     pub month: String,
     pub holidays: Vec<(String, String)>,
@@ -284,16 +286,13 @@ pub struct Form {
 }
 
 /// A sent request as E2's done state shows it: Leave type, start, end, Working days, approver
-/// (None: HR), the Company's date format.
-pub type SentRequest = (String, String, String, f64, Option<String>, String);
+/// (None: HR), the Company's date and number format.
+pub type SentRequest = (String, String, String, f64, Option<String>, String, String);
 
-/// A day count without a needless ".0".
-pub fn days(n: f64) -> String {
-    if n.fract() == 0.0 {
-        format!("{n:.0}")
-    } else {
-        format!("{n}")
-    }
+/// A day count in the Company's `number_format`, without a needless ".0": `1.5`, `1,5`.
+pub fn days(n: f64, number_format: &str) -> String {
+    // f64's Display drops a whole number's ".0" and never uses an exponent
+    crate::format::number(&n.to_string(), number_format)
 }
 
 pub(crate) const MONTH_NAMES: [&str; 12] = [
@@ -357,7 +356,7 @@ async fn whose(
 }
 
 #[cfg(feature = "ssr")]
-fn say(r: &store::Refusal, date_format: &str, name: Option<&str>) -> String {
+fn say(r: &store::Refusal, date_format: &str, number_format: &str, name: Option<&str>) -> String {
     use store::Refusal::*;
     let (you, have) = subject(name);
     match r {
@@ -373,11 +372,11 @@ fn say(r: &store::Refusal, date_format: &str, name: Option<&str>) -> String {
             as_unpaid: true,
         } => format!(
             "{you} {have} {} days left, and this needs {need}. Send the extra days as unpaid, or choose fewer days.",
-            days(*left)
+            days(*left, number_format)
         ),
         Short { left, need, .. } => format!(
             "{you} {have} {} days left, and this needs {need}. Choose fewer days.",
-            days(*left)
+            days(*left, number_format)
         ),
         Overlap { start, end, .. } => format!(
             "{you} already {have} leave on {}. Change these dates so they don't overlap.",
@@ -405,8 +404,8 @@ pub async fn my_leave() -> Result<LeaveHome, ServerFnError> {
         let Some(me) = own(c, &user).await? else {
             return Ok(None);
         };
-        let (year, date_format): (i32, String) = sqlx::query_as(
-            "select extract(year from now() at time zone time_zone)::int, date_format from company",
+        let (year, date_format, number_format): (i32, String, String) = sqlx::query_as(
+            "select extract(year from now() at time zone time_zone)::int, date_format, number_format from company",
         )
         .fetch_one(&mut *c)
         .await?;
@@ -421,7 +420,7 @@ pub async fn my_leave() -> Result<LeaveHome, ServerFnError> {
         .bind(&me)
         .fetch_all(c)
         .await?;
-        Ok(Some(LeaveHome { year: year.into(), balances, requests, date_format }))
+        Ok(Some(LeaveHome { year: year.into(), balances, requests, date_format, number_format }))
     })
     .await
     .map_err(|e| crate::internal("my leave", e))?;
@@ -445,8 +444,8 @@ pub async fn leave_form(
             Ok(me) => me,
             Err(m) => return Ok(Err(m)),
         };
-        let (today, date_format, approver, name): (String, String, Option<String>, String) = sqlx::query_as(
-            "select (now() at time zone co.time_zone)::date::text, co.date_format,
+        let (today, date_format, number_format, approver, name): (String, String, String, Option<String>, String) = sqlx::query_as(
+            "select (now() at time zone co.time_zone)::date::text, co.date_format, co.number_format,
                     (select m.first_name || ' ' || m.last_name from employee m where m.id = e.manager_id),
                     e.first_name || ' ' || e.last_name
              from employee e join company co on co.id = e.company_id where e.id = $1::uuid",
@@ -467,7 +466,7 @@ pub async fn leave_form(
         } else {
             match store::plan(c, &me, &kind, &from, &to, None).await? {
                 Ok(p) => (Some(p), None),
-                Err(r) => (None, Some(say(&r, &date_format, name.as_deref()))),
+                Err(r) => (None, Some(say(&r, &date_format, &number_format, name.as_deref()))),
             }
         };
         let shown = [format!("{month}-01"), from.clone(), today.clone()]
@@ -491,7 +490,7 @@ pub async fn leave_form(
         .bind(&month)
         .fetch_all(c)
         .await?;
-        Ok(Ok(Form { who, name, types, kind, plan, problem, approver, date_format, today, month, holidays, booked }))
+        Ok(Ok(Form { who, name, types, kind, plan, problem, approver, date_format, number_format, today, month, holidays, booked }))
     })
     .await
     .map_err(|e| crate::internal("leave form", e))?;
@@ -521,14 +520,14 @@ pub async fn send_leave(
         match sent {
             Ok(s) => Ok(Ok(s.id)),
             Err(r) => {
-                let (f, name): (String, Option<String>) = sqlx::query_as(
-                    "select date_format, (select first_name || ' ' || last_name from employee where id::text = $1)
+                let (f, nf, name): (String, String, Option<String>) = sqlx::query_as(
+                    "select date_format, number_format, (select first_name || ' ' || last_name from employee where id::text = $1)
                      from company",
                 )
                 .bind(&who)
                 .fetch_one(c)
                 .await?;
-                Ok(Err(say(&r, &f, name.as_deref().filter(|_| !who.is_empty()))))
+                Ok(Err(say(&r, &f, &nf, name.as_deref().filter(|_| !who.is_empty()))))
             }
         }
     })
@@ -558,7 +557,7 @@ pub async fn sent_leave(id: String) -> Result<SentRequest, ServerFnError> {
         sqlx::query_as(
             "select t.name, r.start_date::text, r.end_date::text, r.days::float8,
                     (select m.first_name || ' ' || m.last_name from employee m where m.id = r.approver_id),
-                    co.date_format
+                    co.date_format, co.number_format
              from leave_request r join leave_type t on t.id = r.leave_type_id join company co on co.id = r.company_id
              where r.id::text = $1 and r.employee_id = $2::uuid",
         )
@@ -671,6 +670,7 @@ fn calendar(f: &Form, from: &str, to: &str) -> impl IntoView + use<> {
 /// E2's summary of what the chosen dates come to.
 fn summary(f: &Form, p: &Plan) -> impl IntoView + use<> {
     let fmt = &f.date_format;
+    let days = |n: f64| days(n, &f.number_format);
     let mut notes: Vec<String> = p
         .holidays
         .iter()
@@ -760,7 +760,7 @@ pub fn RequestLeave() -> impl IntoView {
         <Suspense fallback=crate::phone::skeleton>
             {move || Suspend::new(async move {
                 match (sent.await, form.await) {
-                    (Ok(Some((kind, start, end, n, approver, fmt))), _) => {
+                    (Ok(Some((kind, start, end, n, approver, fmt, nf))), _) => {
                         let to = approver.clone().unwrap_or_else(|| "HR".into());
                         view! {
                             <main class="phone">
@@ -768,7 +768,7 @@ pub fn RequestLeave() -> impl IntoView {
                                     <span class="okc" aria-hidden="true">"✓"</span>
                                     <h1>{format!("Sent to {to}")}</h1>
                                     <p>{format!("{kind} leave, {}, {} working day{}. You'll get a notification when {} decide{}. Until then it's marked Pending.",
-                                        range(&start, &end, &fmt), days(n), if n == 1.0 { "" } else { "s" },
+                                        range(&start, &end, &fmt), days(n, &nf), if n == 1.0 { "" } else { "s" },
                                         if approver.is_some() { "they" } else { "HR" }, if approver.is_some() { "" } else { "s" })}</p>
                                     <a class="pbtn pri" href="/">"Back to home"</a>
                                 </div>
@@ -802,7 +802,7 @@ pub fn RequestLeave() -> impl IntoView {
                             }
                             (Some(p), _) if p.short > 0 => {
                                 let left: f64 = p.years.iter().filter_map(|y| y.1).map(|l| l.max(0.0)).sum();
-                                let head = format!("{you} {have} {} {} days left, and this needs {}", days(left), p.kind.name.to_lowercase(), p.counted);
+                                let head = format!("{you} {have} {} {} days left, and this needs {}", days(left, &f.number_format), p.kind.name.to_lowercase(), p.counted);
                                 let who = f.approver.clone().unwrap_or_else(|| "HR".into());
                                 let (verb, decides) = if recording { ("record", "It's approved".to_owned()) } else { ("send", format!("{who} decides")) };
                                 let button = format!("{} {} days as unpaid", if recording { "Record" } else { "Send" }, p.short);
@@ -926,10 +926,12 @@ pub fn LeaveSection(id: String, leave: LeaveOnProfile) -> impl IntoView {
         let year = l.year;
         l.balances.iter().filter(|b| b.allowance.is_some()).map(|b| view! {
             <BalanceForms id=id.clone() kind=b.type_id.clone() name=b.name.clone() year first_year
-                allowance=days(b.allowance.unwrap_or_default())/>
+                // shortcut: settings::days reads only a "." decimal mark, so the input keeps it; parse the Company's mark if HR types "12,5"
+                allowance=days(b.allowance.unwrap_or_default(), "1,234.56")/>
         }).collect_view()
     });
     let fmt = l.date_format.clone();
+    let days = |n: f64| days(n, &l.number_format);
     let balances = l.balances.iter().map(|b| {
         let value = match b.allowance {
             Some(a) => format!("{} of {} days left", days(b.left().unwrap_or_default()), days(a + b.carried_over + b.adjustment)),
@@ -1078,6 +1080,7 @@ pub async fn adjust_balance(
 /// E1's leave: this year's Balances, Request leave, and pending and coming leave.
 pub fn on_home(l: LeaveHome) -> impl IntoView {
     let fmt = l.date_format.clone();
+    let days = |n: f64| days(n, &l.number_format);
     let boxes = l
         .balances
         .iter()
@@ -1216,8 +1219,8 @@ pub mod store {
     ) -> sqlx::Result<LeaveOnProfile> {
         // shortcut: S9 shows this Leave year only, so someone starting in a later year gets their
         // first-year Allowance edited once that year comes; add a year picker if HR asks sooner.
-        let (year, date_format, first_year): (i32, String, bool) = sqlx::query_as(
-            "select extract(year from now() at time zone co.time_zone)::int, co.date_format,
+        let (year, date_format, number_format, first_year): (i32, String, String, bool) = sqlx::query_as(
+            "select extract(year from now() at time zone co.time_zone)::int, co.date_format, co.number_format,
                     extract(year from e.start_date) = extract(year from now() at time zone co.time_zone)
              from company co join employee e on e.company_id = co.id where e.id::text = $1",
         )
@@ -1240,6 +1243,7 @@ pub mod store {
             balances,
             requests,
             date_format,
+            number_format,
         };
         Ok(LeaveOnProfile {
             home,

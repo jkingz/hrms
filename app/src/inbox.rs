@@ -301,7 +301,7 @@ pub fn Inbox(
             } else if r.approver.is_none() {
                 (format!("{} has no manager", r.who), format!("Their {} leave request came to you · {}", r.kind.to_lowercase(), r.dates))
             } else {
-                (format!("{} wants {} off", r.who, r.dates), format!("{} leave · {}", r.kind, crate::decide_leave::working(r.days)))
+                (format!("{} wants {} off", r.who, r.dates), format!("{} leave · {}", r.kind, crate::decide_leave::working(r.days, &r.number_format)))
             };
             let clash = r.overlap.first().map(|(who, ..)| {
                 let first = who.split(' ').next().unwrap_or_default().to_owned();

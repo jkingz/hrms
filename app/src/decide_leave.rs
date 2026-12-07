@@ -29,6 +29,8 @@ pub struct Request {
     pub end: String,
     pub days: f64,
     pub unpaid: f64,
+    /// The Company's number format, for `days` and `unpaid`.
+    pub number_format: String,
     pub status: String,
     pub note: Option<String>,
     pub requested: String,
@@ -123,10 +125,10 @@ pub async fn decide_leave(
 }
 
 /// A day count with its noun: "1 working day", "4 working days".
-pub(crate) fn working(n: f64) -> String {
+pub(crate) fn working(n: f64, number_format: &str) -> String {
     format!(
         "{} working day{}",
-        crate::leave::days(n),
+        crate::leave::days(n, number_format),
         if n == 1.0 { "" } else { "s" }
     )
 }
@@ -169,14 +171,15 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
         "cancelled" => view! { <p class="rounded-md bg-bg px-4 py-2.5 text-sm font-medium text-ink-2">"Cancelled. Its days went back to the balance."</p> }.into_any(),
         _ => view! { <p class="rounded-md bg-bg px-4 py-2.5 text-sm font-medium text-ink-2">{format!("Withdrawn by {}.", r.first)}</p> }.into_any(),
     };
+    let nf = &r.number_format;
     let days = if r.unpaid > 0.0 {
         format!(
             "{}, {} unpaid",
-            working(r.days),
-            crate::leave::days(r.unpaid)
+            working(r.days, nf),
+            crate::leave::days(r.unpaid, nf)
         )
     } else {
-        working(r.days)
+        working(r.days, nf)
     };
     let overlap = if r.overlap.is_empty() {
         view! { <dd>"Nobody else on the team is off"</dd> }.into_any()
@@ -190,8 +193,8 @@ pub fn LeavePane(r: Request, decide: ServerAction<DecideLeave>) -> impl IntoView
         <div class="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)]">
             <dt class="text-ink-2">{format!("{} balance", r.kind)}</dt>
             <dd class="font-medium text-ink">
-                {crate::leave::days(before)}" "<span class="text-ink-3" aria-label="becomes">"→"</span>" "
-                {format!("{} day{} left for {year}", crate::leave::days(after), if after == 1.0 { "" } else { "s" })}
+                {crate::leave::days(before, nf)}" "<span class="text-ink-3" aria-label="becomes">"→"</span>" "
+                {format!("{} day{} left for {year}", crate::leave::days(after, nf), if after == 1.0 { "" } else { "s" })}
             </dd>
         </div>
     });
@@ -576,6 +579,10 @@ pub mod store {
         if !may_see(&me, &owner) {
             return Ok(None);
         }
+        // sqlx rows stop at 16 columns, so the number format comes on its own
+        let number_format: String = sqlx::query_scalar("select number_format from company")
+            .fetch_one(&mut *c)
+            .await?;
         let approver_disabled: bool = sqlx::query_scalar(
             "select exists (select 1 from app_user where employee_id::text = $1 and disabled_at is not null)",
         )
@@ -699,6 +706,7 @@ pub mod store {
             dates: range(&start, &end, &fmt),
             days,
             unpaid,
+            number_format,
             status,
             note,
             requested: date(&requested, &fmt),
@@ -980,9 +988,13 @@ pub mod store {
                         None => {
                             let left: f64 =
                                 p.years.iter().filter_map(|y| y.1).map(|l| l.max(0.0)).sum();
+                            let nf: String =
+                                sqlx::query_scalar("select number_format from company")
+                                    .fetch_one(&mut *c)
+                                    .await?;
                             format!(
                                 "{first} has {} days left, and these dates need {}.",
-                                crate::leave::days(left),
+                                crate::leave::days(left, &nf),
                                 p.counted
                             )
                         }
