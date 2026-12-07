@@ -76,7 +76,9 @@ One Rust binary serves everything ([ADR 0001](docs/adr/0001-rust-stack-leptos-ax
 
 <img src="https://raw.githubusercontent.com/jkingz/hrms/readme-assets/data-model.svg" alt="Data model generated from the migrated schema: every table grouped by area, with the tables it references and whether row-level security applies" width="900">
 
-Generated from the migrated schema by the same script, so a new migration shows up here on its own.
+<img src="https://raw.githubusercontent.com/jkingz/hrms/readme-assets/erd.svg" alt="Entity-relationship diagram generated from the migrated schema: every table with its primary and foreign keys, and a line from each foreign key to the table it references" width="900">
+
+Both are generated from the migrated schema by the same script, so a new migration shows up here on its own. The ERD leaves out `company_id`, which every table carries for row-level security.
 
 ### A leave request
 

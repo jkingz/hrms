@@ -1,4 +1,4 @@
-# Renders the README's roadmap and data model (scripts/readme-diagrams.mjs) and publishes them
+# Renders the README's roadmap, data model and ERD (scripts/readme-diagrams.mjs) and publishes them
 # to the readme-assets branch, which the README links to, so they follow merges and issue changes.
 name: README diagrams
 
@@ -56,7 +56,7 @@ jobs:
             git -C pub switch -q --orphan readme-assets-new
           fi
           cp out/*.svg pub/
-          git -C pub add roadmap.svg data-model.svg
+          git -C pub add roadmap.svg data-model.svg erd.svg
           if git -C pub diff --cached --quiet; then echo "Diagrams unchanged"; exit 0; fi
           git -C pub commit -qm "chore: refresh README diagrams"
           git -C pub push -q origin HEAD:refs/heads/readme-assets
