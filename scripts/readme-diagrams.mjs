@@ -214,7 +214,7 @@ function erd() {
   H += 56;
 
   const hue = (to) => (to === "employee" ? C.action : to === "app_user" ? C.ink2 : C.ok);
-  let edges = "", ends = "", cards = "", e = 0, n = 0;
+  let edges = "", ends = "", flows = "", cards = "", e = 0, n = 0;
   cols.forEach(([area, list], i) => {
     const x = pad + i * (cw + gap);
     cards += `<text x="${x}" y="${top - 30}" font-family="${SANS}" font-size="14" font-weight="600" fill="${area === "Not grouped yet" ? C.action : C.ink}">${esc(area)}</text>
@@ -251,6 +251,10 @@ function erd() {
         const at = (1.2 + e++ * 0.05).toFixed(2), c = hue(r.to);
         edges += `
 <path class="edge" style="animation-delay:${at}s" d="${d}" fill="none" stroke="${c}" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>`;
+        // a dot runs each line on a loop, toward the table it points at, as in docs/diagrams/architecture.svg
+        const start = (3 + (e * 0.37) % 4).toFixed(2);
+        flows += `
+<g class="flow"><circle r="3" fill="${c}" opacity="0"><animateMotion path="${d}" dur="4s" begin="${start}s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.4;1" calcMode="linear"/><animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.05;0.35;0.4;1" dur="4s" begin="${start}s" repeatCount="indefinite"/></circle></g>`;
         // the ends go over the cards, so the crow's foot shows at the box edge
         ends += `
 <path class="ends" style="animation-delay:${(+at + 0.6).toFixed(2)}s" d="${d}" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>`;
@@ -272,8 +276,9 @@ function erd() {
     "@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }",
     ".ends { animation: show .3s ease-out both; }",
     "@keyframes show { from { opacity: 0; } to { opacity: 1; } }",
+    "@media (prefers-reduced-motion: reduce) { .flow { display: none; } }",
   ].join("\n");
-  return svg("erd", W, H, "HRMS entity-relationship diagram", tables.length + " tables and " + e + " foreign keys between them, grouped by area; company_id, on every table, is left out.", css, defs + edges + cards + ends + foot);
+  return svg("erd", W, H, "HRMS entity-relationship diagram", tables.length + " tables and " + e + " foreign keys between them, grouped by area; company_id, on every table, is left out.", css, defs + edges + flows + cards + ends + foot);
 }
 
 mkdirSync(out, { recursive: true });
