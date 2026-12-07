@@ -1,0 +1,286 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 704" width="1280" height="704" role="img" aria-labelledby="erd-title erd-desc">
+<title id="erd-title">HRMS entity-relationship diagram</title>
+<desc id="erd-desc">27 tables and 36 foreign keys between them, grouped by area; company_id, on every table, is left out.</desc>
+<style>
+.card { animation: rise .45s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.edge { stroke-dasharray: 1; animation: draw .7s ease-in-out both; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ends { animation: show .3s ease-out both; }
+@keyframes show { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<rect width="100%" height="100%" fill="#F2F4F7"/>
+<defs>
+  <marker id="many" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M 1 6 L 11 1 M 1 6 L 11 6 M 1 6 L 11 11" fill="none" stroke="#3F4A5C" stroke-width="1.25"/></marker>
+  <marker id="one" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse"><path d="M 7 1 L 7 11" fill="none" stroke="#3F4A5C" stroke-width="1.5"/></marker>
+</defs>
+<path class="edge" style="animation-delay:1.20s" d="M 228 242 C 276 242, 244 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.25s" d="M 40 258 C 8 258, 8 97, 40 97" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.30s" d="M 228 352 C 276 352, 244 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.35s" d="M 228 368 C 276 368, 244 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.40s" d="M 40 384 C 8 384, 8 97, 40 97" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.45s" d="M 228 400 C 276 400, 496 159, 544 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.50s" d="M 228 416 C 276 416, 496 159, 544 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.55s" d="M 40 478 C 8 478, 8 315, 40 315" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.60s" d="M 292 134 C 254 134, 254 207, 292 207" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.65s" d="M 292 290 C 266 290, 266 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.70s" d="M 292 368 C 260 368, 260 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.75s" d="M 292 446 C 254 446, 254 97, 292 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.80s" d="M 480 462 C 528 462, 496 159, 544 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.85s" d="M 544 196 C 496 196, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.90s" d="M 544 274 C 506 274, 506 159, 544 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:1.95s" d="M 544 414 C 496 414, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.00s" d="M 544 430 C 512 430, 512 159, 544 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.05s" d="M 796 134 C 748 134, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.10s" d="M 796 150 C 748 150, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.15s" d="M 796 228 C 764 228, 764 97, 796 97" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.20s" d="M 796 244 C 748 244, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.25s" d="M 796 322 C 748 322, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.30s" d="M 796 338 C 748 338, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.35s" d="M 796 354 C 748 354, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.40s" d="M 796 432 C 748 432, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.45s" d="M 796 448 C 748 448, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.50s" d="M 796 526 C 748 526, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.55s" d="M 796 542 C 748 542, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.60s" d="M 796 620 C 748 620, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.65s" d="M 1048 196 C 1000 196, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.70s" d="M 1048 212 C 1022 212, 1022 97, 1048 97" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.75s" d="M 1048 228 C 1000 228, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.80s" d="M 1048 306 C 1000 306, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.85s" d="M 1048 368 C 1022 368, 1022 269, 1048 269" fill="none" stroke="#1D7349" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.90s" d="M 1048 400 C 1000 400, 528 97, 480 97" fill="none" stroke="#2A55BD" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/>
+<path class="edge" style="animation-delay:2.95s" d="M 1048 540 C 1000 540, 780 159, 732 159" fill="none" stroke="#3F4A5C" stroke-width="1.25" stroke-opacity=".6" pathLength="1"/><text x="40" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Leave</text>
+<text x="40" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.00s">
+  <rect x="40" y="84" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 40 110 h 188" stroke="#E1E5EC"/>
+  <text x="48" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_type</text>
+  <text x="220" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">8 cols</text>
+  <text x="48" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text>
+</g>
+<g class="card" style="animation-delay:0.04s">
+  <rect x="40" y="146" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 40 172 h 188" stroke="#E1E5EC"/>
+  <text x="48" y="163" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">holiday</text>
+  <text x="220" y="163" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">3 cols</text>
+  <text x="48" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">day</text>
+</g>
+<g class="card" style="animation-delay:0.08s">
+  <rect x="40" y="208" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 40 234 h 188" stroke="#E1E5EC"/>
+  <text x="48" y="225" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_allowance</text>
+  <text x="220" y="225" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">7 cols</text>
+  <text x="48" y="246" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="246" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="220" y="246" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="48" y="262" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="262" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">leave_type…</text><text x="220" y="262" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ leave_type</text><text x="48" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">year</text>
+</g>
+<g class="card" style="animation-delay:0.12s">
+  <rect x="40" y="302" width="188" height="128" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 40 328 h 188" stroke="#E1E5EC"/>
+  <text x="48" y="319" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_request</text>
+  <text x="220" y="319" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">16 cols</text>
+  <text x="48" y="340" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="340" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="48" y="356" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="66" y="356" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">approver_id</text><text x="220" y="356" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="48" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="66" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="220" y="372" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="48" y="388" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="66" y="388" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">leave_type…</text><text x="220" y="388" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ leave_type</text><text x="48" y="404" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="66" y="404" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">created_by</text><text x="220" y="404" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text><text x="48" y="420" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="66" y="420" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">decided_by</text><text x="220" y="420" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.16s">
+  <rect x="40" y="444" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 40 470 h 188" stroke="#E1E5EC"/>
+  <text x="48" y="461" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">leave_request_month</text>
+  
+  <text x="48" y="482" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="482" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">request…</text><text x="220" y="482" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ leave_request</text><text x="48" y="498" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="66" y="498" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">month</text>
+</g><text x="292" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">People</text>
+<text x="292" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.20s">
+  <rect x="292" y="84" width="188" height="96" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 292 110 h 188" stroke="#E1E5EC"/>
+  <text x="300" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">employee</text>
+  <text x="472" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">21 cols</text>
+  <text x="300" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="318" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="300" y="138" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="138" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">department…</text><text x="472" y="138" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ department</text><text x="300" y="154" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="154" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">manager_id</text><text x="472" y="154" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="300" y="170" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="170" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">previous_emp…</text><text x="472" y="170" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.24s">
+  <rect x="292" y="194" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 292 220 h 188" stroke="#E1E5EC"/>
+  <text x="300" y="211" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">department</text>
+  <text x="472" y="211" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">4 cols</text>
+  <text x="300" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="318" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text>
+</g>
+<g class="card" style="animation-delay:0.28s">
+  <rect x="292" y="256" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 292 282 h 188" stroke="#E1E5EC"/>
+  <text x="300" y="273" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">employee_sensitive</text>
+  
+  <text x="300" y="294" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="318" y="294" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="472" y="294" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.32s">
+  <rect x="292" y="318" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 292 344 h 188" stroke="#E1E5EC"/>
+  <text x="300" y="335" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">emergency_contact</text>
+  
+  <text x="300" y="356" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="318" y="356" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="300" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="472" y="372" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.36s">
+  <rect x="292" y="396" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 292 422 h 188" stroke="#E1E5EC"/>
+  <text x="300" y="413" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">pay_rate</text>
+  <text x="472" y="413" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">8 cols</text>
+  <text x="300" y="434" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="318" y="434" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="300" y="450" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="450" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="472" y="450" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="300" y="466" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="318" y="466" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">created_by</text><text x="472" y="466" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g><text x="544" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Company and access</text>
+<text x="544" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
+<g class="card" style="animation-delay:0.40s">
+  <rect x="544" y="84" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 544 110 h 188" stroke="#E1E5EC"/>
+  <text x="552" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">company</text>
+  <text x="724" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">9 cols</text>
+  <text x="552" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="570" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text>
+</g>
+<g class="card" style="animation-delay:0.44s">
+  <rect x="544" y="146" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 544 172 h 188" stroke="#E1E5EC"/>
+  <text x="552" y="163" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">app_user</text>
+  <text x="724" y="163" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">8 cols</text>
+  <text x="552" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="570" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="552" y="200" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="570" y="200" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="724" y="200" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.48s">
+  <rect x="544" y="224" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 544 250 h 188" stroke="#E1E5EC"/>
+  <text x="552" y="241" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">session</text>
+  <text x="724" y="241" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">4 cols</text>
+  <text x="552" y="262" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="570" y="262" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">token_hash</text><text x="552" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="570" y="278" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">user_id</text><text x="724" y="278" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.52s">
+  <rect x="544" y="302" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 544 328 h 188" stroke="#E1E5EC"/>
+  <text x="552" y="319" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">sign_in_failure</text>
+  <text x="724" y="319" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">3 cols</text>
+  <text x="552" y="340" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">no keys</text>
+</g>
+<g class="card" style="animation-delay:0.56s">
+  <rect x="544" y="364" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 544 390 h 188" stroke="#E1E5EC"/>
+  <text x="552" y="381" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">invite</text>
+  <text x="724" y="381" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">7 cols</text>
+  <text x="552" y="402" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="570" y="402" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">token_hash</text><text x="552" y="418" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="570" y="418" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="724" y="418" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="552" y="434" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="570" y="434" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">created_by</text><text x="724" y="434" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g><text x="796" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Changes and audit</text>
+<text x="796" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">6 tables</text>
+<g class="card" style="animation-delay:0.60s">
+  <rect x="796" y="84" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 110 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">change_request</text>
+  <text x="976" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">6 cols</text>
+  <text x="804" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="138" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="138" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="976" y="138" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="804" y="154" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="154" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">submitted_by</text><text x="976" y="154" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.64s">
+  <rect x="796" y="178" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 204 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="195" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">change_request_item</text>
+  
+  <text x="804" y="216" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="216" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">reques…</text><text x="976" y="232" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ change_request</text><text x="804" y="248" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="248" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">decided_by</text><text x="976" y="248" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.68s">
+  <rect x="796" y="272" width="188" height="96" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 298 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="289" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">field_change</text>
+  <text x="976" y="289" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">16 cols</text>
+  <text x="804" y="310" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="310" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="326" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="326" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">approved_by</text><text x="976" y="326" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text><text x="804" y="342" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="342" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">changed_by</text><text x="976" y="342" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text><text x="804" y="358" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="358" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="976" y="358" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.72s">
+  <rect x="796" y="382" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 408 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="399" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">sensitive_view</text>
+  <text x="976" y="399" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">7 cols</text>
+  <text x="804" y="420" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="420" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="436" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="436" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="976" y="436" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="804" y="452" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="452" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">viewed_by</text><text x="976" y="452" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.76s">
+  <rect x="796" y="476" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 502 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="493" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">ask</text>
+  <text x="976" y="493" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">9 cols</text>
+  <text x="804" y="514" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="514" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="530" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="530" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">asked_by</text><text x="976" y="530" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text><text x="804" y="546" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="546" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="976" y="546" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:0.80s">
+  <rect x="796" y="570" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 796 596 h 188" stroke="#E1E5EC"/>
+  <text x="804" y="587" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">notification</text>
+  <text x="976" y="587" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">9 cols</text>
+  <text x="804" y="608" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="822" y="608" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="804" y="624" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="822" y="624" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">user_id</text><text x="976" y="624" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g><text x="1048" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">Documents, import, payroll</text>
+<text x="1048" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">6 tables</text>
+<g class="card" style="animation-delay:0.84s">
+  <rect x="1048" y="84" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 110 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">document_kind</text>
+  <text x="1228" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">5 cols</text>
+  <text x="1056" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text>
+</g>
+<g class="card" style="animation-delay:0.88s">
+  <rect x="1048" y="146" width="188" height="96" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 172 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="163" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">document</text>
+  <text x="1228" y="163" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">11 cols</text>
+  <text x="1056" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="184" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="1056" y="200" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="200" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="1228" y="200" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text><text x="1056" y="216" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="216" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">kind_id</text><text x="1228" y="216" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ document_kind</text><text x="1056" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="232" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">uploaded_by</text><text x="1228" y="232" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.92s">
+  <rect x="1048" y="256" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 282 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="273" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">import_job</text>
+  <text x="1228" y="273" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">7 cols</text>
+  <text x="1056" y="294" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="294" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="1056" y="310" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="310" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">created_by</text><text x="1228" y="310" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<g class="card" style="animation-delay:0.96s">
+  <rect x="1048" y="334" width="188" height="80" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 360 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="351" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">import_row</text>
+  <text x="1228" y="351" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">6 cols</text>
+  <text x="1056" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="372" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">job_id</text><text x="1228" y="372" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#1D7349">→ import_job</text><text x="1056" y="388" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="388" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">row_number</text><text x="1056" y="404" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="404" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">employee_id</text><text x="1228" y="404" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#2A55BD">→ employee</text>
+</g>
+<g class="card" style="animation-delay:1.00s">
+  <rect x="1048" y="428" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 454 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="445" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">column_mapping</text>
+  <text x="1228" y="445" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">3 cols</text>
+  <text x="1056" y="466" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="466" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">company_id</text>
+</g>
+<g class="card" style="animation-delay:1.04s">
+  <rect x="1048" y="490" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
+  <path d="M 1048 516 h 188" stroke="#E1E5EC"/>
+  <text x="1056" y="507" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">payroll_export</text>
+  <text x="1228" y="507" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">9 cols</text>
+  <text x="1056" y="528" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="528" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="1056" y="544" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="544" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">exported_by</text><text x="1228" y="544" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
+</g>
+<path class="ends" style="animation-delay:1.80s" d="M 228 242 C 276 242, 244 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:1.85s" d="M 40 258 C 8 258, 8 97, 40 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:1.90s" d="M 228 352 C 276 352, 244 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:1.95s" d="M 228 368 C 276 368, 244 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.00s" d="M 40 384 C 8 384, 8 97, 40 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.05s" d="M 228 400 C 276 400, 496 159, 544 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.10s" d="M 228 416 C 276 416, 496 159, 544 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.15s" d="M 40 478 C 8 478, 8 315, 40 315" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.20s" d="M 292 134 C 254 134, 254 207, 292 207" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.25s" d="M 292 290 C 266 290, 266 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.30s" d="M 292 368 C 260 368, 260 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.35s" d="M 292 446 C 254 446, 254 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.40s" d="M 480 462 C 528 462, 496 159, 544 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.45s" d="M 544 196 C 496 196, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.50s" d="M 544 274 C 506 274, 506 159, 544 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.55s" d="M 544 414 C 496 414, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.60s" d="M 544 430 C 512 430, 512 159, 544 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.65s" d="M 796 134 C 748 134, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.70s" d="M 796 150 C 748 150, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.75s" d="M 796 228 C 764 228, 764 97, 796 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.80s" d="M 796 244 C 748 244, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.85s" d="M 796 322 C 748 322, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.90s" d="M 796 338 C 748 338, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:2.95s" d="M 796 354 C 748 354, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.00s" d="M 796 432 C 748 432, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.05s" d="M 796 448 C 748 448, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.10s" d="M 796 526 C 748 526, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.15s" d="M 796 542 C 748 542, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.20s" d="M 796 620 C 748 620, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.25s" d="M 1048 196 C 1000 196, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.30s" d="M 1048 212 C 1022 212, 1022 97, 1048 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.35s" d="M 1048 228 C 1000 228, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.40s" d="M 1048 306 C 1000 306, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.45s" d="M 1048 368 C 1022 368, 1022 269, 1048 269" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.50s" d="M 1048 400 C 1000 400, 528 97, 480 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
+<path class="ends" style="animation-delay:3.55s" d="M 1048 540 C 1000 540, 780 159, 732 159" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/><line x1="40" y1="664" x2="1240" y2="664" stroke="#E1E5EC"/>
+<text x="40" y="688" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">36 foreign keys. Lines run from the many side to the one side: <tspan fill="#2A55BD">employee</tspan>, <tspan fill="#3F4A5C">app_user</tspan>, <tspan fill="#1D7349">other tables</tspan>. Every table also carries company_id.</text>
+<text x="1240" y="688" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">From the migrated schema</text>
+</svg>
