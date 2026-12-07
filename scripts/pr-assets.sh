@@ -22,7 +22,9 @@ cp "$@" "$dir/$pr/"
 git -C "$dir" add "$pr"
 git -C "$dir" diff --cached --quiet || git -C "$dir" commit -qm "chore: evidence for #$pr"
 git -C "$dir" push -q origin HEAD:refs/heads/pr-assets
+# link the commit, not the branch: raw.githubusercontent caches a branch for ~5 min, so a fresh push 404s or shows the old file
+sha=$(git -C "$dir" rev-parse HEAD)
 for f in "$@"; do
   n=$(basename "$f")
-  echo "![${n%.*}](https://raw.githubusercontent.com/$repo/pr-assets/$pr/$n)"
+  echo "![${n%.*}](https://raw.githubusercontent.com/$repo/$sha/$pr/$n)"
 done
