@@ -77,3 +77,68 @@ test("S16 Payroll readiness: flags link to their fix, values stay masked, only H
   await expect(page.getByRole("heading", { name: "This page is for HR admins" })).toBeVisible();
   await expect(page.getByText("Ruth Alvarez has")).toHaveCount(0);
 });
+
+test("S16 Export CSV: flags are confirmed first, the file holds full values, the log records it", async ({ page, browser }, info) => {
+  const id = `${Date.now()}-${info.project.name}-export`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,900.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  // a flag is open: the link asks first, and the file isn't served without the confirmation
+  await page.goto("/payroll?m=2026-01");
+  await page.getByRole("link", { name: "Export CSV" }).click();
+  const confirm = page.getByRole("region", { name: "Export with things left to fix?" });
+  await expect(confirm).toContainText("Ruth Alvarez has no bank account");
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+  const asked = await page.request.get("/payroll.csv?m=2026-01", { maxRedirects: 0 });
+  expect(asked.status()).toBe(303);
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    confirm.getByRole("link", { name: "Export anyway" }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe("payroll-2026-01.csv");
+
+  // fix it: the next Export needs no confirmation and holds the full values
+  await page.goto("/payroll?m=2026-01");
+  await page.getByRole("region", { name: "To fix" }).getByRole("link", { name: "Ruth Alvarez has no bank account" }).click();
+  await page.getByRole("textbox", { name: /^Account number/ }).fill("55519384412");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Bank and ID" }).getByRole("status")).toHaveText("Saved");
+  const res = await page.request.get("/payroll.csv?m=2026-01");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+  const body = await res.text();
+  expect(body.charCodeAt(0)).toBe(0xfeff);
+  expect(body).toContain('"Ruth Alvarez"');
+  expect(body).toContain('"3,900.00"');
+  expect(body).toContain('"55519384412"');
+  expect(body).toContain('"2026-01-05"');
+  // the screen stays masked
+  expect(await (await page.request.get("/payroll?m=2026-01")).text()).not.toContain("55519384412");
+
+  // each Export is in the Access log
+  await page.goto("/settings?section=access_log");
+  await expect(page.getByRole("list", { name: "Reveals" }).getByText("Payroll export")).toHaveCount(2);
+  expect(await (await page.request.get("/access-log.csv")).text()).not.toContain("55519384412");
+
+  // plain links, so it works without JavaScript
+  const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const p = await plain.newPage();
+  await p.goto("/payroll?m=2026-01");
+  await expect(p.getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/payroll.csv?m=2026-01");
+  await plain.close();
+});

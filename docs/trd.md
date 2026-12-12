@@ -125,6 +125,7 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
 - **Every export saves its column set and exact rows** in `payroll_export`. "N changes since export" counts `field_change` rows for the period's employees changed after the latest `exported_at`. Re-export shows the differences from the last run.
 - **CSV output:** RFC 4180, UTF-8 with a byte-order mark (so Excel opens it correctly), and numbers and dates in the company's format.
   - **Must** neutralise spreadsheet formula injection: any cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`.
+- **Sensitive values:** the screen (S16) stays masked; only the file holds full pay, bank and ID values. The Export is written to the access log (`sensitive_view`, field `payroll_export`, no employee) and to `field_change` in the same transaction as the saved `payroll_export` row, before the file is returned. The route is `GET /payroll.csv?m=YYYY-MM`, HR admin only (`authorize()`: `PayrollExport`), with no values in the URL or the application logs. With unresolved flags it redirects to S16's confirmation; `confirm=1` saves them in `flags_ignored`. Until column mapping (#191) the columns are fixed defaults.
 
 ## 8. CSV import (F6)
 
