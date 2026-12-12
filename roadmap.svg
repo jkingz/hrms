@@ -58,7 +58,7 @@
   <circle class="pulse" cx="864" cy="96" r="11" fill="none" stroke="#2A55BD" stroke-width="2"/><circle cx="864" cy="96" r="10" fill="#EAF0FC" stroke="#2A55BD" stroke-width="2"/>
   <text x="864" y="74" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#141C29">M6</text>
   <text x="864" y="130" text-anchor="middle" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#141C29">Payroll export</text>
-  <text x="864" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#2A55BD">IN PROGRESS · 0/6</text>
+  <text x="864" y="188" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" letter-spacing="0.06em" fill="#2A55BD">IN PROGRESS · 1/6</text>
 </g>
 <g class="st" style="animation-delay:0.64s">
   <circle cx="976" cy="96" r="10" fill="#FFFFFF" stroke="#C5CCD8" stroke-width="2"/>
