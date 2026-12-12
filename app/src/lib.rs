@@ -25,6 +25,7 @@ pub mod inbox;
 pub mod invites;
 mod keys;
 pub mod leave;
+pub mod payroll;
 mod phone;
 pub mod review;
 mod session;
@@ -87,13 +88,12 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("") view=HomePage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("setup") view=|| view! { <CompanyPage settings=false/> }/>
                     <Route path=StaticSegment("settings") view=|| view! { <CompanyPage settings=true/> }/>
-                    // shortcut: Leave and Payroll show the 404 until their screens are built (M2+).
                     <Route path=StaticSegment("people") view=PeoplePage/>
                     <Route path=StaticSegment("team") view=PeoplePage/>
                     <Route path=StaticSegment("leave") view=team_leave::TeamLeave ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("leave"), StaticSegment("request")) view=leave::RequestLeave ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("leave"), StaticSegment("requests"), ParamSegment("id")) view=decide_leave::LeaveRequestPage ssr=SsrMode::InOrder/>
-                    <Route path=StaticSegment("payroll") view=NotFound/>
+                    <Route path=StaticSegment("payroll") view=payroll::Payroll ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("account")) view=account::Account ssr=SsrMode::InOrder/>

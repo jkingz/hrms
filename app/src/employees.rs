@@ -493,13 +493,7 @@ pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Rate>> {
         .into_iter()
         .map(
             |(amount, frequency, from, when, currency, number_format, date_format)| {
-                let per = match frequency.as_str() {
-                    "hourly" => "an hour",
-                    "weekly" => "a week",
-                    "fortnightly" => "a fortnight",
-                    "yearly" => "a year",
-                    _ => "a month",
-                };
+                let per = per(&frequency);
                 let from = date(&from, &date_format);
                 let note = match when.as_str() {
                     "now" => format!("In force, from {from}"),
@@ -513,6 +507,17 @@ pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Rate>> {
             },
         )
         .collect())
+}
+
+/// A `pay_frequency` as the words after an amount.
+pub(crate) fn per(frequency: &str) -> &'static str {
+    match frequency {
+        "hourly" => "an hour",
+        "weekly" => "a week",
+        "fortnightly" => "a fortnight",
+        "yearly" => "a year",
+        _ => "a month",
+    }
 }
 
 /// Whether a current Employee has any pay on record, without reading it.
