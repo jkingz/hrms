@@ -18,6 +18,7 @@ mod files;
 mod http;
 mod import;
 mod jobs;
+mod payroll;
 
 /// Database URLs come from the environment only (TRD §15).
 fn required_env(name: &str) -> String {
@@ -127,6 +128,13 @@ async fn main() {
             get({
                 let pool = pool.clone();
                 move |q, headers| access_log::export(pool.clone(), q, headers)
+            }),
+        )
+        .route(
+            "/payroll.csv",
+            get({
+                let pool = pool.clone();
+                move |q, headers| payroll::export(pool.clone(), q, headers)
             }),
         )
         .route(

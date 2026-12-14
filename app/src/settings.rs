@@ -781,6 +781,7 @@ pub async fn access_log(
             let what = match (field.as_str(), kind, filename) {
                 ("pay", ..) => "Pay".to_owned(),
                 ("access_log_export", ..) => "Access log export".to_owned(),
+                ("payroll_export", ..) => "Payroll export".to_owned(),
                 ("data_download", ..) => "Data download".to_owned(),
                 (_, Some(k), Some(f)) => format!("{k} document ({f})"),
                 (f, ..) if f.starts_with("document:") => "Document".to_owned(),
@@ -831,17 +832,21 @@ pub async fn export_access_log(
     Ok(Some(log))
 }
 
+/// One quoted CSV cell. One a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, tab, CR)
+/// gets a leading `'`.
+pub fn csv_cell(v: &str) -> String {
+    let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{v}")
+    } else {
+        v.to_owned()
+    };
+    format!("\"{}\"", v.replace('"', "\"\""))
+}
+
 /// S20's export: a header, then one line per reveal. Every cell is quoted, and one a
 /// spreadsheet would run as a formula gets a leading `'` (names are typed by users).
 pub fn access_csv(rows: &[(String, String, String, String)]) -> String {
-    let cell = |v: &str| {
-        let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-            format!("'{v}")
-        } else {
-            v.to_owned()
-        };
-        format!("\"{}\"", v.replace('"', "\"\""))
-    };
+    let cell = |v: &str| csv_cell(v);
     let mut out = String::from("When,Person,What,Revealed by\r\n");
     for (a, b, c, d) in rows {
         out += &[a, b, c, d].map(|v| cell(v)).join(",");

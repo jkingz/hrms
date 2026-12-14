@@ -51,6 +51,39 @@ pub async fn payroll_readiness(
         .ok_or_else(|| ServerFnError::new("Only an HR admin can see payroll."))
 }
 
+#[cfg(feature = "ssr")]
+/// The export's columns. Column mapping (#191) will replace these defaults.
+const HEADERS: [&str; 16] = [
+    "Name",
+    "Job title",
+    "Pay",
+    "Paid",
+    "Old pay",
+    "New pay",
+    "New pay from",
+    "Starts",
+    "Leaves",
+    "Unpaid days",
+    "Bank account name",
+    "Bank",
+    "Bank account number",
+    "Bank routing code",
+    "National ID",
+    "Tax ID",
+];
+
+#[cfg(feature = "ssr")]
+/// RFC 4180 with a byte-order mark, so Excel reads it as UTF-8 (TRD §7).
+pub fn csv(rows: &[Vec<String>]) -> String {
+    let line = |cells: Vec<String>| cells.join(",") + "\r\n";
+    let mut out = String::from('\u{feff}');
+    out += &line(HEADERS.map(crate::settings::csv_cell).to_vec());
+    for r in rows {
+        out += &line(r.iter().map(|v| crate::settings::csv_cell(v)).collect());
+    }
+    out
+}
+
 /// What must be fixed before exporting, each as (what's wrong, where to fix it).
 fn flags(rows: &[Row]) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -176,7 +209,7 @@ fn table(r: &Readiness) -> impl IntoView + use<> {
     }
 }
 
-fn period(r: Readiness) -> impl IntoView + use<> {
+fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
     let first = count::day_number(&r.month).unwrap_or_default();
     let (y, m, _) = count::civil(first);
     let month_name = MONTH_NAMES[(m - 1) as usize];
@@ -204,6 +237,34 @@ fn period(r: Readiness) -> impl IntoView + use<> {
         .into_any();
     }
     let flags = flags(&r.rows);
+    let m = r.month[..7].to_owned();
+    let export = match (flags.is_empty(), confirm) {
+        (true, _) => {
+            view! { <a class="btn" href=format!("/payroll.csv?m={m}") download=format!("payroll-{m}.csv")>"Export CSV"</a> }.into_any()
+        }
+        (false, false) => {
+            view! { <a class="btn" href=format!("/payroll?m={m}&confirm=1")>"Export CSV"</a> }
+                .into_any()
+        }
+        (false, true) => {
+            let items = flags
+                .iter()
+                .map(|(text, _)| view! { <li>{text.clone()}</li> })
+                .collect_view();
+            view! {
+                <section class=CARD aria-labelledby="confirm-h">
+                    <h3 id="confirm-h" class="text-sm font-medium text-ink-3">"Export with things left to fix?"</h3>
+                    <ul class="grid list-disc gap-1 pl-5 text-sm">{items}</ul>
+                    <p class="text-sm text-ink-2">"These are saved with the Export."</p>
+                    <div class="flex flex-wrap gap-2">
+                        <a class="btn" href=format!("/payroll.csv?m={m}&confirm=1") download=format!("payroll-{m}.csv")>"Export anyway"</a>
+                        <a class="btn" href=format!("/payroll?m={m}")>"Cancel"</a>
+                    </div>
+                </section>
+            }
+            .into_any()
+        }
+    };
     let tally = |f: fn(&Row) -> bool| r.rows.iter().filter(|p| f(p)).count();
     let counts = [
         ("Pay changes", tally(|p| !p.pay_changes.is_empty())),
@@ -226,6 +287,7 @@ fn period(r: Readiness) -> impl IntoView + use<> {
         .collect_view();
     view! {
         {header}
+        {export}
         <div class="grid gap-3 md:grid-cols-2">
             <section class=CARD aria-labelledby="fix-h">
                 <h3 id="fix-h" class="text-sm font-medium text-ink-3">"To fix"</h3>
@@ -248,6 +310,7 @@ fn period(r: Readiness) -> impl IntoView + use<> {
 pub fn Payroll() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let q = use_query_map();
+    let confirm = move || q.read().get("confirm").is_some();
     let data = Resource::new(
         move || q.read().get("m").unwrap_or_default(),
         payroll_readiness,
@@ -257,7 +320,7 @@ pub fn Payroll() -> impl IntoView {
         <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 let page = match data.await {
-                    Ok(r) => period(r).into_any(),
+                    Ok(r) => period(r, confirm()).into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                         view! { <Failed message=m retry=move |_| data.refetch() page=true/> }.into_any()
@@ -271,11 +334,25 @@ pub fn Payroll() -> impl IntoView {
 
 #[cfg(feature = "ssr")]
 pub mod store {
-    use super::{Readiness, Row};
+    use super::{Readiness, Row, csv, flags};
     use crate::authorize::{Action, Target, actor, authorize};
     use crate::employees::{mask, per};
     use crate::leave::count;
     use sqlx::PgConnection;
+
+    /// The 16 export cells of one Employee, in `HEADERS` order.
+    struct FullRow([Option<String>; 16]);
+
+    impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for FullRow {
+        fn from_row(r: &'r sqlx::postgres::PgRow) -> sqlx::Result<Self> {
+            use sqlx::Row;
+            let mut cells: [Option<String>; 16] = Default::default();
+            for (i, c) in cells.iter_mut().enumerate() {
+                *c = r.try_get(i)?;
+            }
+            Ok(Self(cells))
+        }
+    }
 
     type RowSql = (
         String,
@@ -380,5 +457,158 @@ pub mod store {
             number_format,
             rows,
         }))
+    }
+
+    pub enum Export {
+        /// Flags are unresolved and the person hasn't confirmed yet.
+        Confirm,
+        /// The Pay period (`YYYY-MM`) and its file.
+        File(String, String),
+    }
+
+    /// S16's Export: the CSV for `month`, saved with its columns, rows and the flags confirmed,
+    /// and logged as a reveal before it is returned. None unless `user` may export payroll.
+    pub async fn export(
+        c: &mut PgConnection,
+        user: &str,
+        month: &str,
+        confirmed: bool,
+    ) -> sqlx::Result<Option<Export>> {
+        let Some(r) = readiness(c, user, month).await? else {
+            return Ok(None);
+        };
+        let flags = flags(&r.rows);
+        if !flags.is_empty() && !confirmed {
+            return Ok(Some(Export::Confirm));
+        }
+        let rows = sqlx::query_as::<_, FullRow>(
+            "select e.first_name || ' ' || e.last_name, e.job_title,
+                    cur.amount, cur.frequency, chg.was, chg.now, chg.on_date,
+                    case when e.start_date >= p.first then e.start_date::text end,
+                    case when e.end_date <= p.last then e.end_date::text end,
+                    (select coalesce(sum(m.unpaid_days), 0)::text
+                     from leave_request r join leave_request_month m on m.request_id = r.id
+                     where r.employee_id = e.id and r.status = 'approved' and m.month = p.first),
+                    s.bank_account_name, s.bank_name, s.bank_account_number, s.bank_routing_code,
+                    s.national_id, s.tax_id
+             from employee e
+             cross join (select $1::date as first,
+                                ($1::date + interval '1 month - 1 day')::date as last) p
+             left join employee_sensitive s on s.employee_id = e.id
+             left join lateral (select r.amount::text as amount, r.frequency::text as frequency
+                                from pay_rate r
+                                where r.employee_id = e.id and r.effective_date <= p.last
+                                order by r.effective_date desc limit 1) cur on true
+             left join lateral (select h.was::text, h.amount::text as now, h.effective_date::text as on_date
+                                from (select amount, frequency, effective_date,
+                                             lag(amount) over w as was, lag(frequency) over w as was_f
+                                      from pay_rate where employee_id = e.id
+                                      window w as (order by effective_date)) h
+                                where h.effective_date between p.first and p.last
+                                  and h.was is not null
+                                  and (h.was, h.was_f) is distinct from (h.amount, h.frequency)
+                                order by h.effective_date desc limit 1) chg on true
+             where e.start_date <= p.last and (e.end_date is null or e.end_date >= p.first)
+             order by e.first_name, e.last_name",
+        )
+        .bind(&r.month)
+        .fetch_all(&mut *c)
+        .await?;
+        let (dates, numbers) = (&r.date_format, &r.number_format);
+        let table: Vec<Vec<String>> = rows
+            .into_iter()
+            .map(|FullRow(row)| {
+                row.into_iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let v = v.unwrap_or_default();
+                        match i {
+                            2 | 4 | 5 | 9 if !v.is_empty() => crate::format::number(&v, numbers),
+                            6..=8 if !v.is_empty() => crate::format::date(&v, dates),
+                            _ => v,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        // JSON is built in SQL from flat text arrays, so the app needs no JSON crate
+        let saved: String = sqlx::query_scalar(
+            "insert into payroll_export (company_id, period_start, period_end, exported_by,
+                                         columns, rows, flags_ignored)
+             select u.company_id, $2::date, ($2::date + interval '1 month - 1 day')::date, u.id,
+                    to_jsonb($3::text[]),
+                    (select coalesce(jsonb_agg(to_jsonb(($4::text[])[i * 16 + 1 : i * 16 + 16]) order by i), '[]')
+                     from generate_series(0, cardinality($4::text[]) / 16 - 1) i),
+                    to_jsonb($5::text[])
+             from app_user u where u.id = $1::uuid
+             returning id::text",
+        )
+        .bind(user)
+        .bind(&r.month)
+        .bind(super::HEADERS.to_vec())
+        .bind(table.concat())
+        .bind(flags.iter().map(|f| f.0.clone()).collect::<Vec<_>>())
+        .fetch_one(&mut *c)
+        .await?;
+        for sql in [
+            "insert into field_change (company_id, entity, entity_id, field, new_value, source,
+                                       changed_by, changed_by_name)
+             select x.company_id, 'payroll_export', x.id, 'exported', to_char(x.period_start, 'YYYY-MM'),
+                    'manual', u.id, coalesce(e.first_name || ' ' || e.last_name, u.email::text)
+             from payroll_export x join app_user u on u.id = x.exported_by
+             left join employee e on e.id = u.employee_id
+             where x.id = $1::uuid",
+            "insert into sensitive_view (company_id, field, viewed_by, viewed_by_name)
+             select x.company_id, 'payroll_export', u.id,
+                    coalesce(e.first_name || ' ' || e.last_name, u.email::text)
+             from payroll_export x join app_user u on u.id = x.exported_by
+             left join employee e on e.id = u.employee_id
+             where x.id = $1::uuid",
+        ] {
+            sqlx::query(sql).bind(&saved).execute(&mut *c).await?;
+        }
+        Ok(Some(Export::File(r.month[..7].to_owned(), csv(&table))))
+    }
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod csv_tests {
+    #[test]
+    fn rfc_4180_with_a_bom_and_formulas_defused() {
+        let row = |v: &str| {
+            let mut r = vec!["x".to_owned(); 16];
+            r[0] = v.to_owned();
+            r
+        };
+        let rows = [
+            "=1+1",
+            "+1",
+            "-1",
+            "@SUM(A1)",
+            "\tx",
+            "\rx",
+            "Lee, \"Jo\"\nB",
+        ]
+        .map(row);
+        let out = super::csv(&rows);
+        assert!(out.starts_with('\u{feff}'));
+        assert!(
+            out.lines()
+                .next()
+                .unwrap()
+                .starts_with("\u{feff}\"Name\",\"Job title\"")
+        );
+        for want in [
+            "\"'=1+1\"",
+            "\"'+1\"",
+            "\"'-1\"",
+            "\"'@SUM(A1)\"",
+            "\"'\tx\"",
+            "\"'\rx\"",
+            "\"Lee, \"\"Jo\"\"\nB\"",
+        ] {
+            assert!(out.contains(want), "{want:?} in {out:?}");
+        }
+        assert!(out.ends_with("\r\n"));
     }
 }
