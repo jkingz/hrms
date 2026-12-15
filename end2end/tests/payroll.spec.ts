@@ -97,8 +97,14 @@ test("S16 Export CSV: flags are confirmed first, the file holds full values, the
   await page.getByRole("button", { name: "Save without invite" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
 
-  // a flag is open: the link asks first, and the file isn't served without the confirmation
+  // the first Export asks for the Column mapping; the default is kept
   await page.goto("/payroll?m=2026-01");
+  await page.getByRole("link", { name: "Export CSV" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Column mapping" })).toBeVisible();
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "January 2026" })).toBeVisible();
+
+  // a flag is open: the link asks first, and the file isn't served without the confirmation
   await page.getByRole("link", { name: "Export CSV" }).click();
   const confirm = page.getByRole("region", { name: "Export with things left to fix?" });
   await expect(confirm).toContainText("Ruth Alvarez has no bank account");
@@ -140,5 +146,75 @@ test("S16 Export CSV: flags are confirmed first, the file holds full values, the
   const p = await plain.newPage();
   await p.goto("/payroll?m=2026-01");
   await expect(p.getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/payroll.csv?m=2026-01");
+  await plain.close();
+});
+
+const BOM = String.fromCharCode(0xfeff);
+
+test("S17 Column mapping: names, order and columns reach the file, reset restores, masked preview, no JavaScript", async ({ page, browser }, info) => {
+  const id = `${Date.now()}-${info.project.name}-columns`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,900.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  await page.goto("/payroll/columns?m=2026-01");
+  await expect(page.getByRole("heading", { level: 1, name: "Column mapping" })).toBeVisible();
+  const preview = page.getByRole("region", { name: "What the accountant receives" });
+  await expect(preview).toContainText("Ruth Alvarez");
+  await expect(preview).toContainText("••••");
+  expect(await page.content()).not.toContain("3,900");
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+
+  // keep four columns, rename Name to something a spreadsheet would run, and put it last
+  for (const f of ["Job title", "Paid", "Old pay", "New pay", "New pay from", "Starts", "Leaves", "Bank account name", "Bank", "Bank routing code", "National ID", "Tax ID"]) {
+    await page.getByRole("checkbox", { name: f, exact: true }).uncheck();
+  }
+  await page.getByRole("textbox", { name: "Name column name", exact: true }).fill("=Employee");
+  await page.getByRole("spinbutton", { name: "Name position", exact: true }).fill("20");
+  await page.getByRole("textbox", { name: "Pay column name", exact: true }).fill("Gross");
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "January 2026" })).toBeVisible();
+  const head = async () => (await (await page.request.get("/payroll.csv?m=2026-01&confirm=1")).text()).split("\r\n")[0];
+  expect(await head()).toBe(BOM + '"Gross","Unpaid days","Bank account number","\'=Employee"');
+
+  // saved: S17 shows it, the preview follows it
+  await page.getByRole("link", { name: "Column mapping" }).click();
+  await expect(page.getByRole("textbox", { name: "Pay column name", exact: true })).toHaveValue("Gross");
+  await expect(page.getByRole("region", { name: "What the accountant receives" })).toContainText("Gross");
+  // a name HR left empty is refused with the form kept
+  await page.getByRole("textbox", { name: "Pay column name", exact: true }).fill(" ");
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Give every column a name.");
+  await noAxeViolations(page);
+
+  // reset restores the default and stays on S17
+  await page.goto("/payroll/columns?m=2026-01");
+  await page.getByRole("button", { name: "Reset to default" }).click();
+  await expect(page.getByRole("status")).toHaveText("Back to the default columns.");
+  await expect(page.getByRole("textbox", { name: "Name column name", exact: true })).toHaveValue("Name");
+  expect((await head()).startsWith(BOM + '"Name","Job title","Pay"')).toBe(true);
+
+  // plain forms: works without JavaScript
+  const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const p = await plain.newPage();
+  await p.goto("/payroll/columns?m=2026-01");
+  await p.getByRole("textbox", { name: "Name column name", exact: true }).fill("Person");
+  await p.getByRole("button", { name: "Save mapping" }).click();
+  await expect(p.getByRole("heading", { level: 2, name: "January 2026" })).toBeVisible();
+  expect((await head()).startsWith(BOM + '"Person","Job title"')).toBe(true);
   await plain.close();
 });

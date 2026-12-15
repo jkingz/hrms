@@ -109,7 +109,7 @@ pub async fn save_company(
 
 /// Writes one Field history row per field, by `user`, for a Company-level `entity`
 /// (`entity_id` None = the Company itself).
-async fn record(
+pub(crate) async fn record(
     c: &mut PgConnection,
     user: &str,
     entity: &str,

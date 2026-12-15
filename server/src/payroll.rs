@@ -1,7 +1,10 @@
 //! S16's Export (#190): the Pay period's CSV as an attachment. A plain route, so a link downloads it.
 
 use crate::documents::signed_in;
-use app::{db::in_company, payroll::store};
+use app::{
+    db::in_company,
+    payroll::{month_param, store},
+};
 use axum::{
     extract::Query,
     http::{HeaderMap, StatusCode, header},
@@ -39,10 +42,11 @@ pub async fn export(
             csv,
         )
             .into_response(),
+        Ok(Some(store::Export::Mapping)) => {
+            Redirect::to(&format!("/payroll/columns?m={}", month_param(month))).into_response()
+        }
         Ok(Some(store::Export::Confirm)) => {
-            let ok = month.len() == 7 && month.bytes().all(|b| b.is_ascii_digit() || b == b'-');
-            let m = if ok { month } else { "" };
-            Redirect::to(&format!("/payroll?m={m}&confirm=1")).into_response()
+            Redirect::to(&format!("/payroll?m={}&confirm=1", month_param(month))).into_response()
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
