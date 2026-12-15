@@ -218,3 +218,89 @@ test("S17 Column mapping: names, order and columns reach the file, reset restore
   expect((await head()).startsWith(BOM + '"Person","Job title"')).toBe(true);
   await plain.close();
 });
+
+test("S18 Export history and S16's comparison: changed cells, Download again from the saved rows, the log", async ({ page, browser }, info) => {
+  const id = `${Date.now()}-${info.project.name}-history`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  // nothing exported yet
+  await page.goto("/payroll/exports");
+  await expect(page.getByText("No exports yet")).toBeVisible();
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,900.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  // the first Export, with the default mapping, while the bank account is missing
+  await page.goto("/payroll/columns?m=2026-01");
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "January 2026" })).toBeVisible();
+  const first = await (await page.request.get("/payroll.csv?m=2026-01&confirm=1")).text();
+  await page.goto("/payroll?m=2026-01");
+  await expect(page.getByRole("region", { name: /^0 changes since the Export on/ })).toBeVisible();
+
+  // a bank account is added: the cell is marked, and the count follows
+  await page.getByRole("region", { name: "To fix" }).getByRole("link", { name: "Ruth Alvarez has no bank account" }).click();
+  await page.getByRole("textbox", { name: /^Account number/ }).fill("55519384412");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Bank and ID" }).getByRole("status")).toHaveText("Saved");
+  await page.goto("/payroll?m=2026-01");
+  await expect(page.getByRole("region", { name: /^1 change since the Export on/ })).toBeVisible();
+  const ruth = page.getByRole("table", { name: "Rows" }).getByRole("row", { name: /Ruth Alvarez/ });
+  await expect(ruth).toContainText("Changed");
+  await expect(page.getByRole("link", { name: /^Changed · 1/ })).toHaveAttribute("aria-current", "true");
+  await page.getByRole("link", { name: /^All · 1/ }).click();
+  await expect(page.getByRole("link", { name: /^All · 1/ })).toHaveAttribute("aria-current", "true");
+  await expect(ruth).toBeVisible();
+  expect(await (await page.request.get("/payroll?m=2026-01")).text()).not.toContain("55519384412");
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+
+  // S18 flags it, and Download again returns the file as it was saved
+  await page.goto("/payroll/exports");
+  const line = page.getByRole("list", { name: "Exports" }).getByRole("listitem");
+  await expect(line).toContainText("January 2026");
+  await expect(line).toContainText("1 change since");
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+  const href = await line.getByRole("link", { name: "Download again, January 2026" }).getAttribute("href");
+  const again = await (await page.request.get(href!)).text();
+  expect(again).toBe(first);
+  expect(again).not.toContain("55519384412");
+  await line.getByRole("link", { name: /^View changes in January 2026/ }).click();
+  await expect(page.getByRole("region", { name: /^1 change since the Export on/ })).toBeVisible();
+
+  // a second Export replaces it as the baseline; the first is marked replaced
+  await page.request.get("/payroll.csv?m=2026-01");
+  await page.goto("/payroll/exports");
+  await expect(line).toHaveCount(2);
+  await expect(line.first()).toContainText("Up to date");
+  await expect(line.nth(1)).toContainText("Replaced by a later Export");
+
+  // the log has the download
+  await page.goto("/settings?section=access_log");
+  await expect(page.getByRole("list", { name: "Reveals" }).getByText("Payroll export, downloaded again")).toHaveCount(1);
+
+  // plain links, so it works without JavaScript
+  const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const p = await plain.newPage();
+  await p.goto("/payroll?m=2026-01&view=all");
+  await expect(p.getByRole("link", { name: /^Changed ·/ })).toBeVisible();
+  await p.goto("/payroll/exports");
+  await expect(p.getByRole("link", { name: "Download again, January 2026" }).first()).toHaveAttribute("href", /^\/payroll\/exports\.csv\?id=/);
+  await plain.close();
+});

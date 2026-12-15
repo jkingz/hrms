@@ -16,6 +16,7 @@ pub mod decide_leave;
 pub mod documents;
 #[cfg(feature = "ssr")]
 pub mod employees;
+pub mod export_history;
 pub mod format;
 mod home;
 #[cfg(feature = "ssr")]
@@ -95,6 +96,7 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("leave"), StaticSegment("requests"), ParamSegment("id")) view=decide_leave::LeaveRequestPage ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("payroll") view=payroll::Payroll ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("payroll"), StaticSegment("columns")) view=payroll::PayrollColumns ssr=SsrMode::InOrder/>
+                    <Route path=(StaticSegment("payroll"), StaticSegment("exports")) view=export_history::PayrollExports ssr=SsrMode::InOrder/>
                     <Route path=StaticSegment("me") view=phone::Profile ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("edit"), ParamSegment("field")) view=phone::EditField ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("me"), StaticSegment("account")) view=account::Account ssr=SsrMode::InOrder/>

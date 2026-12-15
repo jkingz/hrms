@@ -4,8 +4,9 @@
     reason = "a test fails loudly where it went wrong"
 )]
 // M6 Payroll (#189): S16's rows for a Pay period, against Postgres.
+use app::export_history::{download, exports};
 use app::payroll::{
-    Readiness, Row,
+    Readiness, Row, default_mapping, groups,
     store::{Export, columns, export, mapping, readiness, save_mapping},
 };
 use sqlx::PgPool;
@@ -266,4 +267,150 @@ async fn the_preview_row_is_masked_and_the_default_comes_first(pool: PgPool) {
     assert_eq!(s.rows[0].source, "tax_id");
     assert_eq!(s.rows.iter().filter(|r| r.include.is_some()).count(), 1);
     assert_eq!(s.preview, [("Tax".to_owned(), "••••".to_owned())]);
+}
+
+/// Saves the default mapping and makes November's Export; returns its id.
+async fn export_november(pool: &PgPool, hana: &str) -> String {
+    let mut c = pool.acquire().await.unwrap();
+    save_mapping(&mut c, hana, &default_mapping())
+        .await
+        .unwrap();
+    assert!(matches!(
+        export(&mut c, hana, "2026-11", true).await.unwrap(),
+        Some(Export::File(..))
+    ));
+    sqlx::query_scalar("select id::text from payroll_export order by exported_at desc limit 1")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn s16_marks_what_changed_since_the_last_export_and_keeps_masked_values_off_the_page(
+    pool: PgPool,
+) {
+    let (hana, _) = acme(&pool).await;
+    assert!(
+        november(&pool, &hana).await.base.is_none(),
+        "nothing to compare with yet"
+    );
+    export_november(&pool, &hana).await;
+    let r = november(&pool, &hana).await;
+    assert!(
+        r.base
+            .as_ref()
+            .is_some_and(|b| b.same_period && b.month == "2026-11")
+    );
+    assert!(r.rows.iter().all(|p| p.changes.is_empty() && !p.is_new));
+    sqlx::raw_sql(
+        "update employee set job_title = 'Lead' where first_name = 'Dan';
+         update employee_sensitive set bank_account_number = '99900000'
+         where employee_id = (select id from employee where first_name = 'Dan');
+         insert into employee (company_id, first_name, last_name, work_email, start_date)
+         select id, 'Eve', 'X', 'eve@acme.test', '2026-11-20' from company",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let r = november(&pool, &hana).await;
+    let dan = row(&r, "Dan");
+    assert_eq!(groups(&dan.changes), ["Person", "Bank account"]);
+    let job = &dan.changes[0];
+    assert_eq!(
+        (job.field.as_str(), job.old.as_deref(), job.new.as_deref()),
+        ("job_title", Some(""), Some("Lead"))
+    );
+    let bank = &dan.changes[1];
+    assert!(
+        bank.old.is_none() && bank.new.is_none(),
+        "bank values stay on the server"
+    );
+    assert!(row(&r, "Eve").is_new);
+    assert!(row(&r, "Hana").changes.is_empty() && !row(&r, "Hana").is_new);
+    let sent = format!("{r:?}");
+    for secret in ["99900000", "55501234", "7200", "7000"] {
+        assert!(!sent.contains(secret), "{secret} reaches the page");
+    }
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_later_period_is_compared_with_the_latest_earlier_export(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    export_november(&pool, &hana).await;
+    let mut c = pool.acquire().await.unwrap();
+    let r = readiness(&mut c, &hana, "2026-12").await.unwrap().unwrap();
+    let base = r.base.as_ref().unwrap();
+    assert_eq!((base.month.as_str(), base.same_period), ("2026-11", false));
+    // December's rate is 7300, November's file held 7200
+    let dan = row(&r, "Dan");
+    assert!(groups(&dan.changes).contains(&"Pay"));
+    assert!(
+        dan.changes
+            .iter()
+            .all(|c| c.old.is_none() || c.field != "pay")
+    );
+    assert!(row(&r, "Next").is_new);
+    // an earlier period has nothing before it
+    assert!(
+        readiness(&mut c, &hana, "2026-10")
+            .await
+            .unwrap()
+            .unwrap()
+            .base
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn s18_lists_exports_flags_changes_and_downloads_the_saved_rows(pool: PgPool) {
+    let (hana, dan) = acme(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    assert!(exports(&mut c, &hana).await.unwrap().unwrap().is_empty());
+    let first = export_november(&pool, &hana).await;
+    let list = exports(&mut c, &hana).await.unwrap().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(
+        (
+            list[0].month.as_str(),
+            list[0].rows,
+            list[0].latest,
+            list[0].changes
+        ),
+        ("2026-11", 5, true, Some(0))
+    );
+    sqlx::query("update employee set job_title = 'Lead' where first_name = 'Dan'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let list = exports(&mut c, &hana).await.unwrap().unwrap();
+    assert_eq!(list[0].changes, Some(1));
+    let second = export_november(&pool, &hana).await;
+    let list = exports(&mut c, &hana).await.unwrap().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(
+        (list[0].id.as_str(), list[0].latest, list[0].changes),
+        (second.as_str(), true, Some(0))
+    );
+    assert_eq!(
+        (list[1].id.as_str(), list[1].latest, list[1].changes),
+        (first.as_str(), false, None)
+    );
+    // each Export comes back as it was saved, and each download is in the Access log
+    let (month, old) = download(&mut c, &hana, &first).await.unwrap().unwrap();
+    let (_, new) = download(&mut c, &hana, &second).await.unwrap().unwrap();
+    assert_eq!(month, "2026-11");
+    assert!(old.starts_with('\u{feff}') && !old.contains("Lead"));
+    assert!(new.contains("\"Lead\""));
+    let logged: i64 = sqlx::query_scalar(
+        "select count(*) from sensitive_view where field = 'payroll_export_again' and employee_id is null",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(logged, 2);
+    // only an HR admin; and an Export that isn't there is nothing
+    assert!(exports(&mut c, &dan).await.unwrap().is_none());
+    assert!(download(&mut c, &dan, &first).await.unwrap().is_none());
+    let nothing = "00000000-0000-0000-0000-000000000000";
+    assert!(download(&mut c, &hana, nothing).await.unwrap().is_none());
 }

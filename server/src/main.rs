@@ -138,6 +138,13 @@ async fn main() {
             }),
         )
         .route(
+            "/payroll/exports.csv",
+            get({
+                let pool = pool.clone();
+                move |q, headers| payroll::download(pool.clone(), q, headers)
+            }),
+        )
+        .route(
             "/me/data.zip",
             get({
                 let d = docs.clone();

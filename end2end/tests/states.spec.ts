@@ -83,6 +83,7 @@ const HR_PAGES: [string, string, string][] = [
   ["/people/invite", "invite_team_list", "Everyone's invited"],
   ["/payroll", "payroll_readiness", "Pay and bank values are masked."],
   ["/payroll/columns", "payroll_columns", "What the accountant receives"],
+  ["/payroll/exports", "payroll_exports", "No exports yet"],
   ["/setup", "company_settings", "Company name"],
   ["/settings", "company_settings", "Company name"],
   ["/settings?section=leave", "leave_policy", "Add leave type"],
