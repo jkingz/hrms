@@ -121,12 +121,11 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
   - back-dated adjustments: a pay change dated in an already exported period appears as an adjustment line in the next export. The old period's "N changes since export" counter shows it for information only.
 
   It also raises flags, such as missing bank details, no pay on record, or a pending leave request inside the period. Each flag links to its fix.
-- **Column mapping:** saved per company in `column_mapping`. The first export asks for it.
+- **Column mapping (S17):** saved per company in `column_mapping` as an ordered list of `{source, header}`: which of the 16 fields the file holds, under which header, in which order. The first export redirects to `/payroll/columns` until one is saved; Reset to default saves the 16 defaults. Every save writes a `field_change` row (`column_mapping`, field `columns`) in the same transaction. The preview row shows pay, bank and ID cells as `••••`. A header HR types is escaped like any other cell.
 - **Every export saves its column set and exact rows** in `payroll_export`. "N changes since export" counts `field_change` rows for the period's employees changed after the latest `exported_at`. Re-export shows the differences from the last run.
 - **CSV output:** RFC 4180, UTF-8 with a byte-order mark (so Excel opens it correctly), and numbers and dates in the company's format.
   - **Must** neutralise spreadsheet formula injection: any cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`.
-- **Sensitive values:** the screen (S16) stays masked; only the file holds full pay, bank and ID values. The Export is written to the access log (`sensitive_view`, field `payroll_export`, no employee) and to `field_change` in the same transaction as the saved `payroll_export` row, before the file is returned. The route is `GET /payroll.csv?m=YYYY-MM`, HR admin only (`authorize()`: `PayrollExport`), with no values in the URL or the application logs. With unresolved flags it redirects to S16's confirmation; `confirm=1` saves them in `flags_ignored`. Until column mapping (#191) the columns are fixed defaults.
-
+- **Sensitive values:** the screen (S16) stays masked; only the file holds full pay, bank and ID values. The Export is written to the access log (`sensitive_view`, field `payroll_export`, no employee) and to `field_change` in the same transaction as the saved `payroll_export` row, before the file is returned. The route is `GET /payroll.csv?m=YYYY-MM`, HR admin only (`authorize()`: `PayrollExport`), with no values in the URL or the application logs. With unresolved flags it redirects to S16's confirmation; `confirm=1` saves them in `flags_ignored`.
 ## 8. CSV import (F6)
 
 - Upload limit: 2 MB and 1,000 rows. UTF-8 or UTF-8 with a byte-order mark. Comma or semicolon separators are detected automatically.

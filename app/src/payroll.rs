@@ -2,7 +2,8 @@
 //! to fix first. Plain links, so it works without JavaScript.
 
 use crate::leave::{MONTH_NAMES, count, days};
-use crate::{Failed, INTERNAL, Skeleton, failure, format, hr_page, signed_in};
+use crate::{Alert, Failed, INPUT, INTERNAL, Skeleton, failure, format, hr_page, signed_in};
+use leptos::form::ActionForm;
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
@@ -36,6 +37,8 @@ pub struct Readiness {
     pub month: String,
     pub date_format: String,
     pub number_format: String,
+    /// Whether the Company has saved a Column mapping; the first Export asks for one.
+    pub mapped: bool,
     pub rows: Vec<Row>,
 }
 
@@ -51,33 +54,172 @@ pub async fn payroll_readiness(
         .ok_or_else(|| ServerFnError::new("Only an HR admin can see payroll."))
 }
 
-#[cfg(feature = "ssr")]
-/// The export's columns. Column mapping (#191) will replace these defaults.
-const HEADERS: [&str; 16] = [
-    "Name",
-    "Job title",
-    "Pay",
-    "Paid",
-    "Old pay",
-    "New pay",
-    "New pay from",
-    "Starts",
-    "Leaves",
-    "Unpaid days",
-    "Bank account name",
-    "Bank",
-    "Bank account number",
-    "Bank routing code",
-    "National ID",
-    "Tax ID",
+/// What an Export can hold, in the order of a row's cells: (key saved in the mapping, default header).
+pub const FIELDS: [(&str, &str); 16] = [
+    ("name", "Name"),
+    ("job_title", "Job title"),
+    ("pay", "Pay"),
+    ("paid", "Paid"),
+    ("old_pay", "Old pay"),
+    ("new_pay", "New pay"),
+    ("new_pay_from", "New pay from"),
+    ("starts", "Starts"),
+    ("leaves", "Leaves"),
+    ("unpaid_days", "Unpaid days"),
+    ("bank_account_name", "Bank account name"),
+    ("bank", "Bank"),
+    ("bank_account_number", "Bank account number"),
+    ("bank_routing_code", "Bank routing code"),
+    ("national_id", "National ID"),
+    ("tax_id", "Tax ID"),
 ];
+
+/// A Column mapping: (field key, header) in file order.
+pub type Mapping = Vec<(String, String)>;
+
+pub fn default_mapping() -> Mapping {
+    FIELDS.map(|(k, h)| (k.to_owned(), h.to_owned())).to_vec()
+}
+
+/// One line of S17's form. `include` is `Some` when ticked; `position` is typed by HR.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnRow {
+    pub source: String,
+    pub header: String,
+    pub position: String,
+    pub include: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Columns {
+    /// `YYYY-MM`, for the way back to S16.
+    pub month: String,
+    /// False until the first save: S17 then shows the default.
+    pub saved: bool,
+    pub rows: Vec<ColumnRow>,
+    /// The first row of the Export as the mapping would write it: (header, value), pay, bank
+    /// and ID values masked.
+    pub preview: Vec<(String, String)>,
+}
+
+/// The form's lines: the mapped fields in order, ticked, then the rest unticked.
+fn form_rows(map: &[(String, String)]) -> Vec<ColumnRow> {
+    let row = |i: usize, (k, h): &(String, String), on: bool| ColumnRow {
+        source: k.clone(),
+        header: h.clone(),
+        position: (i + 1).to_string(),
+        include: on.then(|| "on".to_owned()),
+    };
+    let rest = default_mapping()
+        .into_iter()
+        .filter(|(k, _)| !map.iter().any(|m| m.0 == *k));
+    let all = map
+        .iter()
+        .cloned()
+        .map(|m| (m, true))
+        .chain(rest.map(|m| (m, false)));
+    all.enumerate().map(|(i, (m, on))| row(i, &m, on)).collect()
+}
+
+/// The ticked lines, in the order of their positions (a blank or bad one goes last), with
+/// headers trimmed.
+fn ordered(rows: &[ColumnRow]) -> Mapping {
+    let mut on: Vec<&ColumnRow> = rows.iter().filter(|r| r.include.is_some()).collect();
+    on.sort_by_key(|r| r.position.trim().parse::<u32>().unwrap_or(u32::MAX));
+    on.into_iter()
+        .map(|r| (r.source.clone(), r.header.trim().to_owned()))
+        .collect()
+}
+
+/// One cell of the preview row: pay, bank and ID values are never filled in.
+// shortcut: "Paid" shows how pay is paid ("a month"), not the file's raw frequency.
+fn preview_cell(p: &Row, i: usize, r: &Readiness) -> String {
+    let date = |d: &str| format::date(d, &r.date_format);
+    match i {
+        0 => p.name.clone(),
+        1 => p.job_title.clone().unwrap_or_default(),
+        3 => p.pay.clone().unwrap_or_default(),
+        6 => p.pay_changes.first().map(|d| date(d)).unwrap_or_default(),
+        7 => p.starter.as_deref().map(date).unwrap_or_default(),
+        8 => p.leaver.as_deref().map(date).unwrap_or_default(),
+        9 => days(p.unpaid_days, &r.number_format),
+        _ => "••••".to_owned(),
+    }
+}
+
+fn preview(r: &Readiness, map: &[(String, String)]) -> Vec<(String, String)> {
+    map.iter()
+        .filter_map(|(k, h)| {
+            let i = FIELDS.iter().position(|f| f.0 == k)?;
+            Some((
+                h.clone(),
+                r.rows
+                    .first()
+                    .map_or_else(String::new, |p| preview_cell(p, i, r)),
+            ))
+        })
+        .collect()
+}
+
+/// S17 for `month`: the saved mapping, or the default before the first save.
+#[server]
+pub async fn payroll_columns(#[server(default)] month: String) -> Result<Columns, ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| store::columns(c, &user, &month).await)
+        .await
+        .map_err(|e| crate::internal("payroll columns", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Only an HR admin can see payroll."))
+}
+
+/// S17's Save: then back to S16, where the Export is one click.
+#[server]
+pub async fn save_payroll_columns(
+    #[server(default)] month: String,
+    #[server(default)] columns: Vec<ColumnRow>,
+) -> Result<(), ServerFnError> {
+    save(&month, ordered(&columns), "/payroll?m=").await
+}
+
+/// S17's Reset to default: stays on S17.
+#[server]
+pub async fn reset_payroll_columns(#[server(default)] month: String) -> Result<(), ServerFnError> {
+    save(&month, default_mapping(), "/payroll/columns?reset=1&m=").await
+}
+
+#[cfg(feature = "ssr")]
+async fn save(month: &str, map: Mapping, to: &str) -> Result<(), ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| store::save_mapping(c, &user, &map).await)
+        .await
+        .map_err(|e| crate::internal("save payroll columns", e))?;
+    match r.flatten() {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("{to}{}", month_param(month)));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new("Only an HR admin can change payroll.")),
+    }
+}
+
+/// `month` for a URL: only `YYYY-MM` shaped text, else nothing (this month).
+#[cfg(feature = "ssr")]
+pub fn month_param(month: &str) -> &str {
+    let ok = month.len() == 7 && month.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    if ok { month } else { "" }
+}
 
 #[cfg(feature = "ssr")]
 /// RFC 4180 with a byte-order mark, so Excel reads it as UTF-8 (TRD §7).
-pub fn csv(rows: &[Vec<String>]) -> String {
+pub fn csv(headers: &[String], rows: &[Vec<String>]) -> String {
     let line = |cells: Vec<String>| cells.join(",") + "\r\n";
     let mut out = String::from('\u{feff}');
-    out += &line(HEADERS.map(crate::settings::csv_cell).to_vec());
+    out += &line(
+        headers
+            .iter()
+            .map(|h| crate::settings::csv_cell(h))
+            .collect(),
+    );
     for r in rows {
         out += &line(r.iter().map(|v| crate::settings::csv_cell(v)).collect());
     }
@@ -238,15 +380,19 @@ fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
     }
     let flags = flags(&r.rows);
     let m = r.month[..7].to_owned();
-    let export = match (flags.is_empty(), confirm) {
-        (true, _) => {
+    let export = match (r.mapped, flags.is_empty(), confirm) {
+        // no download link: it would save S17's page as the file
+        (false, ..) => {
+            view! { <a class="btn" href=format!("/payroll/columns?m={m}")>"Export CSV"</a> }.into_any()
+        }
+        (_, true, _) => {
             view! { <a class="btn" href=format!("/payroll.csv?m={m}") download=format!("payroll-{m}.csv")>"Export CSV"</a> }.into_any()
         }
-        (false, false) => {
+        (_, false, false) => {
             view! { <a class="btn" href=format!("/payroll?m={m}&confirm=1")>"Export CSV"</a> }
                 .into_any()
         }
-        (false, true) => {
+        (_, false, true) => {
             let items = flags
                 .iter()
                 .map(|(text, _)| view! { <li>{text.clone()}</li> })
@@ -265,6 +411,7 @@ fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
             .into_any()
         }
     };
+    let columns = format!("/payroll/columns?m={m}");
     let tally = |f: fn(&Row) -> bool| r.rows.iter().filter(|p| f(p)).count();
     let counts = [
         ("Pay changes", tally(|p| !p.pay_changes.is_empty())),
@@ -287,7 +434,10 @@ fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
         .collect_view();
     view! {
         {header}
-        {export}
+        <div class="flex flex-wrap items-start gap-2">
+            {export}
+            <a class="btn" href=columns>"Column mapping"</a>
+        </div>
         <div class="grid gap-3 md:grid-cols-2">
             <section class=CARD aria-labelledby="fix-h">
                 <h3 id="fix-h" class="text-sm font-medium text-ink-3">"To fix"</h3>
@@ -332,9 +482,101 @@ pub fn Payroll() -> impl IntoView {
     }
 }
 
+/// S17 at `/payroll/columns`: which fields the Export holds, under which names, in which order.
+#[component]
+pub fn PayrollColumns() -> impl IntoView {
+    let me = Resource::new(|| (), |_| signed_in());
+    let q = use_query_map();
+    let save = ServerAction::<SavePayrollColumns>::new();
+    let reset = ServerAction::<ResetPayrollColumns>::new();
+    // `reset` is in the key, so the page after a reset loads the default, not what it held
+    let data = Resource::new(
+        move || (q.read().get("m").unwrap_or_default(), q.read().get("reset")),
+        |(m, _)| payroll_columns(m),
+    );
+    let alert =
+        Signal::derive(move || failure(save.value().get()).or(failure(reset.value().get())));
+    view! {
+        <Title text="Column mapping — HRMS"/>
+        <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
+            {move || Suspend::new(async move {
+                let page = match data.await {
+                    Ok(c) => {
+                        let (saved, cancel) = (c.saved, format!("/payroll?m={}", c.month));
+                        let (month_a, month_b) = (c.month.clone(), c.month.clone());
+                        let rows = c.rows.into_iter().enumerate().map(|(i, r)| {
+                            let f = move |k: &str| format!("columns[{i}][{k}]");
+                            let label = FIELDS.iter().find(|x| x.0 == r.source).map_or("", |x| x.1);
+                            view! {
+                                <li class="grid gap-2 border-t border-line-2 px-4 py-3 first:border-t-0 md:grid-cols-[14rem_1fr_6rem] md:items-center md:gap-4">
+                                    <input type="hidden" name=f("source") value=r.source.clone()/>
+                                    <label class="flex items-center gap-3 text-sm font-medium text-ink max-md:min-h-11">
+                                        <input type="checkbox" name=f("include") checked=r.include.is_some() class="size-4 accent-action"/>
+                                        {label}
+                                    </label>
+                                    <label class="grid">
+                                        <span class="sr-only">{format!("{label} column name")}</span>
+                                        <input class=INPUT name=f("header") value=r.header maxlength="80"/>
+                                    </label>
+                                    <label class="grid">
+                                        <span class="sr-only">{format!("{label} position")}</span>
+                                        <input class=INPUT name=f("position") type="number" min="1" value=r.position/>
+                                    </label>
+                                </li>
+                            }
+                        }).collect_view();
+                        let sample = c.preview.iter().any(|p| !p.1.is_empty());
+                        let preview = c.preview.into_iter().map(|(h, v)| view! {
+                            <dt class="text-ink-3">{h}</dt><dd class="break-words font-medium text-ink">{v}</dd>
+                        }).collect_view();
+                        let lead = if saved {
+                            "Your accountant gets these columns, in this order."
+                        } else {
+                            "The first Export asks which columns your accountant expects. You can change this later."
+                        };
+                        view! {
+                            <h1 class="text-xl font-semibold text-ink">"Column mapping"</h1>
+                            <p class="text-sm text-ink-2">{lead}</p>
+                            {move || q.read().get("reset").is_some().then(|| view! {
+                                <p role="status" class="text-sm font-medium text-ink">"Back to the default columns."</p>
+                            })}
+                            <ActionForm action=save attr:class=CARD>
+                                <input type="hidden" name="month" value=month_a/>
+                                <Alert message=alert/>
+                                <ul class="rounded-lg border border-line" aria-label="Columns">{rows}</ul>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="submit" class="btn pri max-md:min-h-11" disabled=move || save.pending().get()>"Save mapping"</button>
+                                    <a class="btn max-md:min-h-11" href=cancel>"Cancel"</a>
+                                </div>
+                            </ActionForm>
+                            <ActionForm action=reset attr:class="grid justify-items-start">
+                                <input type="hidden" name="month" value=month_b/>
+                                <button type="submit" class="btn max-md:min-h-11" disabled=move || reset.pending().get()>"Reset to default"</button>
+                            </ActionForm>
+                            <section class=CARD aria-labelledby="preview-h">
+                                <h2 id="preview-h" class="text-sm font-medium text-ink-3">"What the accountant receives"</h2>
+                                {(!sample).then(|| view! { <p class="text-sm text-ink-2">"No one works here this month, so there is no sample row."</p> })}
+                                <dl class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">{preview}</dl>
+                                <p class="text-sm text-ink-2">"The first row. Pay, bank and ID values are masked here and full in the file."</p>
+                            </section>
+                        }.into_any()
+                    }
+                    r => {
+                        let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
+                        view! { <Failed message=m retry=move |_| data.refetch() page=true/> }.into_any()
+                    }
+                };
+                hr_page(me.await, page)
+            })}
+        </Transition>
+    }
+}
+
 #[cfg(feature = "ssr")]
 pub mod store {
-    use super::{Readiness, Row, csv, flags};
+    use super::{
+        Columns, FIELDS, Mapping, Readiness, Row, csv, default_mapping, flags, form_rows, preview,
+    };
     use crate::authorize::{Action, Target, actor, authorize};
     use crate::employees::{mask, per};
     use crate::leave::count;
@@ -378,12 +620,14 @@ pub mod store {
         if authorize(&me, Action::PayrollExport, &Target::Company).is_err() {
             return Ok(None);
         }
-        let (today, date_format, number_format): (String, String, String) = sqlx::query_as(
-            "select (now() at time zone time_zone)::date::text, date_format, number_format
+        let (today, date_format, number_format, mapped): (String, String, String, bool) =
+            sqlx::query_as(
+                "select (now() at time zone time_zone)::date::text, date_format, number_format,
+                    exists (select 1 from column_mapping)
              from company",
-        )
-        .fetch_one(&mut *c)
-        .await?;
+            )
+            .fetch_one(&mut *c)
+            .await?;
         let asked = format!("{month}-01");
         let first = if month.len() == 7 && count::day_number(&asked).is_some() {
             asked
@@ -455,11 +699,113 @@ pub mod store {
             month: first,
             date_format,
             number_format,
+            mapped,
             rows,
         }))
     }
 
+    /// The Company's saved Column mapping; None before the first save.
+    pub async fn mapping(c: &mut PgConnection) -> sqlx::Result<Option<Mapping>> {
+        let m: Mapping = sqlx::query_as(
+            "select e.v ->> 'source', e.v ->> 'header'
+             from column_mapping m, jsonb_array_elements(m.columns) with ordinality e (v, n)
+             order by e.n",
+        )
+        .fetch_all(c)
+        .await?;
+        Ok((!m.is_empty()).then_some(m))
+    }
+
+    /// S17 for `month`. None unless `user` may export payroll.
+    pub async fn columns(
+        c: &mut PgConnection,
+        user: &str,
+        month: &str,
+    ) -> sqlx::Result<Option<Columns>> {
+        let Some(r) = readiness(c, user, month).await? else {
+            return Ok(None);
+        };
+        let map = mapping(c).await?.unwrap_or_else(default_mapping);
+        Ok(Some(Columns {
+            month: r.month[..7].to_owned(),
+            saved: r.mapped,
+            rows: form_rows(&map),
+            preview: preview(&r, &map),
+        }))
+    }
+
+    /// Saves the Column mapping and records the change. None unless `user` may export payroll;
+    /// else what is wrong with `map`, in words for HR.
+    pub async fn save_mapping(
+        c: &mut PgConnection,
+        user: &str,
+        map: &[(String, String)],
+    ) -> sqlx::Result<Option<Result<(), &'static str>>> {
+        let me = actor(c, user).await?;
+        if authorize(&me, Action::PayrollExport, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let known = |k: &String| FIELDS.iter().any(|f| f.0 == k);
+        if map.is_empty() {
+            return Ok(Some(Err("Pick at least one column.")));
+        }
+        if !map.iter().all(|m| known(&m.0))
+            || map
+                .iter()
+                .enumerate()
+                .any(|(i, a)| map[..i].iter().any(|b| b.0 == a.0))
+        {
+            return Ok(Some(Err("Pick columns from the list, each once.")));
+        }
+        if map.iter().any(|m| m.1.is_empty()) {
+            return Ok(Some(Err("Give every column a name.")));
+        }
+        if map
+            .iter()
+            .any(|m| m.1.chars().count() > 80 || m.1.chars().any(char::is_control))
+        {
+            return Ok(Some(Err(
+                "Column names are up to 80 characters, on one line.",
+            )));
+        }
+        let (keys, headers): (Vec<&str>, Vec<&str>) =
+            map.iter().map(|m| (m.0.as_str(), m.1.as_str())).unzip();
+        let old: Option<String> = sqlx::query_scalar(
+            "select string_agg(e.v ->> 'header', ', ' order by e.n)
+             from column_mapping m, jsonb_array_elements(m.columns) with ordinality e (v, n)",
+        )
+        .fetch_one(&mut *c)
+        .await?;
+        sqlx::query(
+            "insert into column_mapping (company_id, columns)
+             select u.company_id,
+                    (select jsonb_agg(jsonb_build_object('source', t.s, 'header', t.h) order by t.n)
+                     from unnest($2::text[], $3::text[]) with ordinality t (s, h, n))
+             from app_user u where u.id = $1::uuid
+             on conflict (company_id) do update set columns = excluded.columns, updated_at = now()",
+        )
+        .bind(user)
+        .bind(&keys)
+        .bind(&headers)
+        .execute(&mut *c)
+        .await?;
+        let new = Some(headers.join(", "));
+        crate::settings::record(
+            c,
+            user,
+            "column_mapping",
+            None,
+            &["columns"],
+            &[old],
+            &[new],
+        )
+        .await?;
+        Ok(Some(Ok(())))
+    }
+
     pub enum Export {
+        /// No Column mapping is saved yet: S17 comes first.
+        Mapping,
         /// Flags are unresolved and the person hasn't confirmed yet.
         Confirm,
         /// The Pay period (`YYYY-MM`) and its file.
@@ -477,6 +823,13 @@ pub mod store {
         let Some(r) = readiness(c, user, month).await? else {
             return Ok(None);
         };
+        let Some(map) = mapping(c).await? else {
+            return Ok(Some(Export::Mapping));
+        };
+        let (cols, headers): (Vec<usize>, Vec<String>) = map
+            .into_iter()
+            .filter_map(|(k, h)| Some((FIELDS.iter().position(|f| f.0 == k)?, h)))
+            .unzip();
         let flags = flags(&r.rows);
         if !flags.is_empty() && !confirmed {
             return Ok(Some(Export::Confirm));
@@ -528,8 +881,9 @@ pub mod store {
                             _ => v,
                         }
                     })
-                    .collect()
+                    .collect::<Vec<String>>()
             })
+            .map(|row| cols.iter().map(|&i| row[i].clone()).collect())
             .collect();
         // JSON is built in SQL from flat text arrays, so the app needs no JSON crate
         let saved: String = sqlx::query_scalar(
@@ -537,17 +891,18 @@ pub mod store {
                                          columns, rows, flags_ignored)
              select u.company_id, $2::date, ($2::date + interval '1 month - 1 day')::date, u.id,
                     to_jsonb($3::text[]),
-                    (select coalesce(jsonb_agg(to_jsonb(($4::text[])[i * 16 + 1 : i * 16 + 16]) order by i), '[]')
-                     from generate_series(0, cardinality($4::text[]) / 16 - 1) i),
+                    (select coalesce(jsonb_agg(to_jsonb(($4::text[])[i * $6 + 1 : i * $6 + $6]) order by i), '[]')
+                     from generate_series(0, cardinality($4::text[]) / $6 - 1) i),
                     to_jsonb($5::text[])
              from app_user u where u.id = $1::uuid
              returning id::text",
         )
         .bind(user)
         .bind(&r.month)
-        .bind(super::HEADERS.to_vec())
+        .bind(&headers)
         .bind(table.concat())
         .bind(flags.iter().map(|f| f.0.clone()).collect::<Vec<_>>())
+        .bind(cols.len() as i32)
         .fetch_one(&mut *c)
         .await?;
         for sql in [
@@ -567,7 +922,10 @@ pub mod store {
         ] {
             sqlx::query(sql).bind(&saved).execute(&mut *c).await?;
         }
-        Ok(Some(Export::File(r.month[..7].to_owned(), csv(&table))))
+        Ok(Some(Export::File(
+            r.month[..7].to_owned(),
+            csv(&headers, &table),
+        )))
     }
 }
 
@@ -590,13 +948,14 @@ mod csv_tests {
             "Lee, \"Jo\"\nB",
         ]
         .map(row);
-        let out = super::csv(&rows);
+        let headers = ["=Name", "Job title"].map(String::from);
+        let out = super::csv(&headers, &rows);
         assert!(out.starts_with('\u{feff}'));
         assert!(
             out.lines()
                 .next()
                 .unwrap()
-                .starts_with("\u{feff}\"Name\",\"Job title\"")
+                .starts_with("\u{feff}\"'=Name\",\"Job title\"")
         );
         for want in [
             "\"'=1+1\"",

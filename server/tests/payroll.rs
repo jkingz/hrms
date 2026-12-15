@@ -4,7 +4,10 @@
     reason = "a test fails loudly where it went wrong"
 )]
 // M6 Payroll (#189): S16's rows for a Pay period, against Postgres.
-use app::payroll::{Readiness, Row, store::readiness};
+use app::payroll::{
+    Readiness, Row,
+    store::{Export, columns, export, mapping, readiness, save_mapping},
+};
 use sqlx::PgPool;
 
 /// Acme for November 2026. Hana (HR admin); Ana is a Starter on the 10th with no bank account;
@@ -151,4 +154,116 @@ async fn only_an_hr_admin_sees_it_and_a_bad_month_means_this_one(pool: PgPool) {
         "{}",
         now.month
     );
+}
+
+fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
+    p.iter()
+        .map(|(k, h)| ((*k).to_owned(), (*h).to_owned()))
+        .collect()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_first_export_asks_for_the_mapping_and_later_ones_use_it(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    assert!(matches!(
+        export(&mut c, &hana, "2026-11", true).await.unwrap(),
+        Some(Export::Mapping)
+    ));
+    assert!(!november(&pool, &hana).await.mapped);
+    // headers, order and a subset apply; a header HR types is escaped like any cell
+    let map = pairs(&[
+        ("unpaid_days", "Days"),
+        ("name", "=Who"),
+        ("bank_account_number", "Acct"),
+    ]);
+    assert_eq!(
+        save_mapping(&mut c, &hana, &map).await.unwrap(),
+        Some(Ok(()))
+    );
+    assert!(november(&pool, &hana).await.mapped);
+    let Some(Export::File(month, csv)) = export(&mut c, &hana, "2026-11", true).await.unwrap()
+    else {
+        panic!("no file");
+    };
+    assert_eq!(month, "2026-11");
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines[0], "\u{feff}\"Days\",\"'=Who\",\"Acct\"");
+    assert!(lines[1].ends_with(",\"Ana X\",\"\""), "{}", lines[1]);
+    assert!(
+        lines[3].ends_with(",\"Dan X\",\"555012343\""),
+        "{}",
+        lines[3]
+    );
+    let (cols, width): (String, i32) =
+        sqlx::query_as("select columns::text, jsonb_array_length(rows -> 0) from payroll_export")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(cols, r#"["Days", "=Who", "Acct"]"#);
+    assert_eq!(width, 3);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_bad_mapping_is_refused_and_a_good_one_is_recorded(pool: PgPool) {
+    let (hana, dan) = acme(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let long = "x".repeat(81);
+    for bad in [
+        pairs(&[]),
+        pairs(&[("nope", "A")]),
+        pairs(&[("name", "A"), ("name", "B")]),
+        pairs(&[("name", "")]),
+        pairs(&[("name", "two\nlines")]),
+        pairs(&[("name", &long)]),
+    ] {
+        let r = save_mapping(&mut c, &hana, &bad).await.unwrap();
+        assert!(matches!(r, Some(Err(_))), "{bad:?}");
+    }
+    assert_eq!(mapping(&mut c).await.unwrap(), None);
+    assert_eq!(
+        save_mapping(&mut c, &dan, &pairs(&[("name", "A")]))
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(columns(&mut c, &dan, "2026-11").await.unwrap().is_none());
+    save_mapping(&mut c, &hana, &pairs(&[("name", "A")]))
+        .await
+        .unwrap();
+    save_mapping(&mut c, &hana, &pairs(&[("name", "B"), ("job_title", "C")]))
+        .await
+        .unwrap();
+    let log: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "select old_value, new_value from field_change where entity = 'column_mapping' order by id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let want = |o: Option<&str>, n: &str| (o.map(str::to_owned), Some(n.to_owned()));
+    assert_eq!(log, [want(None, "A"), want(Some("A"), "B, C")]);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn the_preview_row_is_masked_and_the_default_comes_first(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    let mut c = pool.acquire().await.unwrap();
+    let s = columns(&mut c, &hana, "2026-11").await.unwrap().unwrap();
+    assert!(!s.saved);
+    assert_eq!((s.rows.len(), s.preview.len()), (16, 16));
+    assert!(s.rows.iter().all(|r| r.include.is_some()));
+    assert_eq!(s.preview[0], ("Name".to_owned(), "Ana X".to_owned()));
+    let sent = format!("{s:?}");
+    for secret in ["55501234", "3900", "7200", "5000"] {
+        assert!(!sent.contains(secret), "{secret} reaches the page");
+    }
+    // a saved subset leads, the rest follow unticked
+    save_mapping(&mut c, &hana, &pairs(&[("tax_id", "Tax")]))
+        .await
+        .unwrap();
+    let s = columns(&mut c, &hana, "2026-11").await.unwrap().unwrap();
+    assert!(s.saved);
+    assert_eq!(s.rows[0].source, "tax_id");
+    assert_eq!(s.rows.iter().filter(|r| r.include.is_some()).count(), 1);
+    assert_eq!(s.preview, [("Tax".to_owned(), "••••".to_owned())]);
 }
