@@ -782,6 +782,7 @@ pub async fn access_log(
                 ("pay", ..) => "Pay".to_owned(),
                 ("access_log_export", ..) => "Access log export".to_owned(),
                 ("payroll_export", ..) => "Payroll export".to_owned(),
+                ("payroll_export_again", ..) => "Payroll export, downloaded again".to_owned(),
                 ("data_download", ..) => "Data download".to_owned(),
                 (_, Some(k), Some(f)) => format!("{k} document ({f})"),
                 (f, ..) if f.starts_with("document:") => "Document".to_owned(),

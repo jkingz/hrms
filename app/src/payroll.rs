@@ -29,6 +29,70 @@ pub struct Row {
     pub unpaid_days: f64,
     /// Ids of leave requests still pending that touch the Pay period.
     pub pending_leave: Vec<String>,
+    /// The cells that differ from the last Export; empty with none to compare.
+    pub changes: Vec<Change>,
+    /// Not in the last Export at all.
+    pub is_new: bool,
+}
+
+/// A cell of the Export that differs from the last Export. `old` and `new` are None for pay,
+/// bank and ID values, which stay on the server.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Change {
+    /// The field's key in `FIELDS`.
+    pub field: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
+/// What S16 compares the Pay period with: the latest Export of it, else the latest of an
+/// earlier one.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Baseline {
+    /// That Export's Pay period, `YYYY-MM`.
+    pub month: String,
+    /// The day it was made, ISO.
+    pub on: String,
+    /// It is an Export of this very Pay period.
+    pub same_period: bool,
+}
+
+/// The S16 table cell a field is shown in.
+pub fn group(field: &str) -> &'static str {
+    match field {
+        "name" | "job_title" => "Person",
+        "pay" | "paid" | "old_pay" | "new_pay" | "new_pay_from" => "Pay",
+        "starts" | "leaves" => "Status",
+        "unpaid_days" => "Unpaid days",
+        _ => "Bank account",
+    }
+}
+
+/// The cells a row changed in, each once.
+pub fn groups(changes: &[Change]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for c in changes {
+        let g = group(&c.field);
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
+}
+
+/// "2026-11" as "November 2026".
+pub fn month_title(month: &str) -> String {
+    let (y, m) = month.split_once('-').unwrap_or_default();
+    let name = m
+        .parse::<usize>()
+        .ok()
+        .and_then(|m| MONTH_NAMES.get(m.wrapping_sub(1)));
+    format!("{} {y}", name.unwrap_or(&""))
+}
+
+/// Pay, bank and ID cells, by index in `FIELDS`: never shown on screen.
+pub fn is_sensitive(i: usize) -> bool {
+    matches!(i, 2 | 4 | 5 | 10..=15)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -39,6 +103,8 @@ pub struct Readiness {
     pub number_format: String,
     /// Whether the Company has saved a Column mapping; the first Export asks for one.
     pub mapped: bool,
+    /// The Export the rows were compared with, if there is one.
+    pub base: Option<Baseline>,
     pub rows: Vec<Row>,
 }
 
@@ -263,18 +329,54 @@ fn mask(m: String) -> impl IntoView {
     view! { <span class="mask" role="img" aria-label=hidden>{m}</span> }
 }
 
-fn table(r: &Readiness) -> impl IntoView + use<> {
+/// What a cell changed from, as the S16 design shows it: the old value struck through and the
+/// new one. Pay, bank and ID cells only say they changed.
+fn changed(p: &Row, cell: &str) -> impl IntoView + use<> {
+    let of: Vec<&Change> = p
+        .changes
+        .iter()
+        .filter(|c| group(&c.field) == cell)
+        .collect();
+    let hidden = of.iter().any(|c| c.new.is_none());
+    let none = |v: &Option<String>| match v.as_deref() {
+        Some("") | None => "none".to_owned(),
+        Some(v) => v.to_owned(),
+    };
+    let shown = of
+        .into_iter()
+        .filter(|c| c.new.is_some())
+        .map(|c| {
+            let label = FIELDS.iter().find(|f| f.0 == c.field).map_or("", |f| f.1);
+            view! {
+                <span class="block text-xs md:whitespace-nowrap">
+                    {label}": "<s class="text-ink-3" aria-label="was">{none(&c.old)}</s>" → "<span class="font-medium">{none(&c.new)}</span>
+                </span>
+            }
+        })
+        .collect_view();
+    view! {
+        {hidden.then(|| view! { <span class=TAG>"Changed"</span> })}
+        {shown}
+    }
+}
+
+fn table(r: &Readiness, only: bool) -> impl IntoView + use<> {
     let (dates, numbers) = (r.date_format.clone(), r.number_format.clone());
     let rows = r
         .rows
         .iter()
+        .filter(|p| !only || p.is_new || !p.changes.is_empty())
         .map(|p| {
+            let mark = |cell: &str| {
+                if p.changes.iter().any(|c| group(&c.field) == cell) { CHANGED } else { "" }
+            };
             let unpaid = p.unpaid_days > 0.0;
             let tags = [
                 (!p.pay_changes.is_empty()).then_some("Pay change"),
                 p.starter.is_some().then_some("Starter"),
                 p.leaver.is_some().then_some("Leaver"),
                 unpaid.then_some("Unpaid leave"),
+                p.is_new.then_some("New since the Export"),
             ]
             .into_iter()
             .flatten()
@@ -316,20 +418,21 @@ fn table(r: &Readiness) -> impl IntoView + use<> {
                     <th scope="row" class=format!("{TD} text-left font-normal") role="rowheader">
                         <a class="block font-medium text-ink no-underline hover:text-action max-md:py-1.5" href=format!("/people/{}", p.id)>{p.name.clone()}</a>
                         {p.job_title.clone().map(|t| view! { <span class="block text-xs text-ink-3">{t}</span> })}
+                        {changed(p, "Person")}
                         <span class="flex flex-wrap gap-1">{tags}</span>
                     </th>
-                    <td class=format!("{TD}{pay_class}") role="cell">
-                        <span class=CELL_LABEL>"Pay "</span>{pay}{changes}
+                    <td class=format!("{TD}{pay_class}{}", mark("Pay")) role="cell">
+                        <span class=CELL_LABEL>"Pay "</span>{pay}{changes}{changed(p, "Pay")}
                     </td>
-                    <td class=format!("{TD}{}", if p.bank.is_none() { MISSING } else { "" }) role="cell">
+                    <td class=format!("{TD}{}{}", if p.bank.is_none() { MISSING } else { "" }, mark("Bank account")) role="cell">
                         <span class=CELL_LABEL>"Bank account "</span>
-                        {bank}
+                        {bank}{changed(p, "Bank account")}
                     </td>
-                    <td class=format!("{TD}{moved}") role="cell">
-                        <span class=CELL_LABEL>"Status "</span><span class="md:whitespace-nowrap">{status}</span>
+                    <td class=format!("{TD}{moved}{}", mark("Status")) role="cell">
+                        <span class=CELL_LABEL>"Status "</span><span class="md:whitespace-nowrap">{status}</span>{changed(p, "Status")}
                     </td>
-                    <td class=format!("{TD}{}", if unpaid { CHANGED } else { "" }) role="cell">
-                        <span class=CELL_LABEL>"Unpaid days "</span>{days(p.unpaid_days, &numbers)}
+                    <td class=format!("{TD}{}{}", if unpaid { CHANGED } else { "" }, mark("Unpaid days")) role="cell">
+                        <span class=CELL_LABEL>"Unpaid days "</span>{days(p.unpaid_days, &numbers)}{changed(p, "Unpaid days")}
                     </td>
                 </tr>
             }
@@ -351,7 +454,72 @@ fn table(r: &Readiness) -> impl IntoView + use<> {
     }
 }
 
-fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
+/// What S16 shows of the comparison with the last Export: whether only changed rows show, the
+/// card of changes, and the Changed / All switch. Nothing when there is no Export to compare with.
+fn compare(r: &Readiness, m: &str, show: &str) -> (bool, Option<AnyView>, Option<AnyView>) {
+    let Some(b) = &r.base else {
+        return (false, None, None);
+    };
+    let cells = |p: &Row| usize::from(p.is_new) + groups(&p.changes).len();
+    let n: usize = r.rows.iter().map(cells).sum();
+    let moved = r.rows.iter().filter(|p| cells(p) > 0).count();
+    let only = match show {
+        "all" => false,
+        "changed" => true,
+        _ => n > 0,
+    };
+    let when = if b.same_period {
+        format!("the Export on {}", format::date(&b.on, &r.date_format))
+    } else {
+        month_title(&b.month)
+    };
+    let heading = format!(
+        "{n} {} since {when}",
+        if n == 1 { "change" } else { "changes" }
+    );
+    let tally = |g: &str| {
+        r.rows
+            .iter()
+            .filter(|p| groups(&p.changes).contains(&g))
+            .count()
+    };
+    let kinds = [
+        ("New people", r.rows.iter().filter(|p| p.is_new).count()),
+        ("Name or job title", tally("Person")),
+        ("Pay", tally("Pay")),
+        ("Bank and ID", tally("Bank account")),
+        ("Start or leave date", tally("Status")),
+        ("Unpaid days", tally("Unpaid days")),
+    ]
+    .into_iter()
+    .filter(|k| k.1 > 0)
+    .map(|(name, n)| view! { <dt class="text-ink-2">{name}</dt><dd class="font-semibold text-ink">{n}</dd> })
+    .collect_view();
+    let card = view! {
+        <section class=CARD aria-labelledby="since-h">
+            <h3 id="since-h" class="text-sm font-medium text-ink-3">{heading}</h3>
+            {(n == 0).then(|| view! { <p class="text-sm font-medium text-ink">{format!("Nothing changed since {when}")}</p> })}
+            <dl class="grid grid-cols-[1fr_auto] gap-1 text-sm">{kinds}</dl>
+        </section>
+    }
+    .into_any();
+    let link = |label: String, view: &str, on: bool| {
+        view! {
+            <a class=if on { "btn pri max-md:min-h-11" } else { "btn max-md:min-h-11" }
+                href=format!("/payroll?m={m}&view={view}") aria-current=on.then_some("true")>{label}</a>
+        }
+    };
+    let toggle = view! {
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Rows">
+            {link(format!("Changed · {moved}"), "changed", only)}
+            {link(format!("All · {}", r.rows.len()), "all", !only)}
+        </div>
+    }
+    .into_any();
+    (only, Some(card), Some(toggle))
+}
+
+fn period(r: Readiness, confirm: bool, show: &str) -> impl IntoView + use<> {
     let first = count::day_number(&r.month).unwrap_or_default();
     let (y, m, _) = count::civil(first);
     let month_name = MONTH_NAMES[(m - 1) as usize];
@@ -432,11 +600,13 @@ fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
     let changes = counts
         .map(|(name, n)| view! { <dt class="text-ink-2">{name}</dt><dd class="font-semibold text-ink">{n}</dd> })
         .collect_view();
+    let (only, since, toggle) = compare(&r, &m, show);
     view! {
         {header}
         <div class="flex flex-wrap items-start gap-2">
             {export}
             <a class="btn" href=columns>"Column mapping"</a>
+            <a class="btn" href="/payroll/exports">"Export history"</a>
         </div>
         <div class="grid gap-3 md:grid-cols-2">
             <section class=CARD aria-labelledby="fix-h">
@@ -448,9 +618,11 @@ fn period(r: Readiness, confirm: bool) -> impl IntoView + use<> {
                 {unchanged.then(|| view! { <p class="text-sm font-medium text-ink">{format!("Nothing changed in {month_name}")}</p> })}
                 <dl class="grid grid-cols-[1fr_auto] gap-1 text-sm">{changes}</dl>
             </section>
+            {since}
         </div>
         <p class="text-sm text-ink-2">{format!("Rows: {}. Pay and bank values are masked.", r.rows.len())}</p>
-        {table(&r)}
+        {toggle}
+        {table(&r, only)}
     }
     .into_any()
 }
@@ -461,6 +633,7 @@ pub fn Payroll() -> impl IntoView {
     let me = Resource::new(|| (), |_| signed_in());
     let q = use_query_map();
     let confirm = move || q.read().get("confirm").is_some();
+    let show = move || q.read().get("view").unwrap_or_default();
     let data = Resource::new(
         move || q.read().get("m").unwrap_or_default(),
         payroll_readiness,
@@ -470,7 +643,7 @@ pub fn Payroll() -> impl IntoView {
         <Transition fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 let page = match data.await {
-                    Ok(r) => period(r, confirm()).into_any(),
+                    Ok(r) => period(r, confirm(), &show()).into_any(),
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                         view! { <Failed message=m retry=move |_| data.refetch() page=true/> }.into_any()
@@ -579,11 +752,12 @@ pub mod store {
     };
     use crate::authorize::{Action, Target, actor, authorize};
     use crate::employees::{mask, per};
+    use crate::export_history as history;
     use crate::leave::count;
     use sqlx::PgConnection;
 
-    /// The 16 export cells of one Employee, in `HEADERS` order.
-    struct FullRow([Option<String>; 16]);
+    /// The 16 export cells of one Employee, in `FIELDS` order, and their id.
+    struct FullRow([Option<String>; 16], String);
 
     impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for FullRow {
         fn from_row(r: &'r sqlx::postgres::PgRow) -> sqlx::Result<Self> {
@@ -592,7 +766,7 @@ pub mod store {
             for (i, c) in cells.iter_mut().enumerate() {
                 *c = r.try_get(i)?;
             }
-            Ok(Self(cells))
+            Ok(Self(cells, r.try_get(16)?))
         }
     }
 
@@ -664,9 +838,9 @@ pub mod store {
              order by e.first_name, e.last_name",
         )
         .bind(&first)
-        .fetch_all(c)
+        .fetch_all(&mut *c)
         .await?;
-        let rows =
+        let mut rows: Vec<Row> =
             rows.into_iter()
                 .map(|r| {
                     let (
@@ -692,16 +866,96 @@ pub mod store {
                         leaver,
                         unpaid_days: unpaid,
                         pending_leave: pending,
+                        changes: Vec::new(),
+                        is_new: false,
                     }
                 })
                 .collect();
+        let base = match history::baseline(c, &first).await? {
+            Some((base, saved)) => {
+                let now = full_rows(c, &first, &date_format, &number_format).await?;
+                for (id, d) in history::diff(&saved, &now) {
+                    let Some(row) = rows.iter_mut().find(|r| r.id == id) else {
+                        continue;
+                    };
+                    match d {
+                        Some(changes) => row.changes = changes,
+                        None => row.is_new = true,
+                    }
+                }
+                Some(base)
+            }
+            None => None,
+        };
         Ok(Some(Readiness {
             month: first,
             date_format,
             number_format,
             mapped,
+            base,
             rows,
         }))
+    }
+
+    /// Each Employee's 16 export cells for the Pay period starting `first`, formatted as the
+    /// file holds them, with their id. In the order of S16's rows.
+    pub(crate) async fn full_rows(
+        c: &mut PgConnection,
+        first: &str,
+        dates: &str,
+        numbers: &str,
+    ) -> sqlx::Result<Vec<(String, Vec<String>)>> {
+        let rows = sqlx::query_as::<_, FullRow>(
+            "select e.first_name || ' ' || e.last_name, e.job_title,
+                    cur.amount, cur.frequency, chg.was, chg.now, chg.on_date,
+                    case when e.start_date >= p.first then e.start_date::text end,
+                    case when e.end_date <= p.last then e.end_date::text end,
+                    (select coalesce(sum(m.unpaid_days), 0)::text
+                     from leave_request r join leave_request_month m on m.request_id = r.id
+                     where r.employee_id = e.id and r.status = 'approved' and m.month = p.first),
+                    s.bank_account_name, s.bank_name, s.bank_account_number, s.bank_routing_code,
+                    s.national_id, s.tax_id, e.id::text
+             from employee e
+             cross join (select $1::date as first,
+                                ($1::date + interval '1 month - 1 day')::date as last) p
+             left join employee_sensitive s on s.employee_id = e.id
+             left join lateral (select r.amount::text as amount, r.frequency::text as frequency
+                                from pay_rate r
+                                where r.employee_id = e.id and r.effective_date <= p.last
+                                order by r.effective_date desc limit 1) cur on true
+             left join lateral (select h.was::text, h.amount::text as now, h.effective_date::text as on_date
+                                from (select amount, frequency, effective_date,
+                                             lag(amount) over w as was, lag(frequency) over w as was_f
+                                      from pay_rate where employee_id = e.id
+                                      window w as (order by effective_date)) h
+                                where h.effective_date between p.first and p.last
+                                  and h.was is not null
+                                  and (h.was, h.was_f) is distinct from (h.amount, h.frequency)
+                                order by h.effective_date desc limit 1) chg on true
+             where e.start_date <= p.last and (e.end_date is null or e.end_date >= p.first)
+             order by e.first_name, e.last_name",
+        )
+        .bind(first)
+        .fetch_all(c)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|FullRow(row, id)| {
+                let cells = row
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let v = v.unwrap_or_default();
+                        match i {
+                            2 | 4 | 5 | 9 if !v.is_empty() => crate::format::number(&v, numbers),
+                            6..=8 if !v.is_empty() => crate::format::date(&v, dates),
+                            _ => v,
+                        }
+                    })
+                    .collect();
+                (id, cells)
+            })
+            .collect())
     }
 
     /// The Company's saved Column mapping; None before the first save.
@@ -834,66 +1088,22 @@ pub mod store {
         if !flags.is_empty() && !confirmed {
             return Ok(Some(Export::Confirm));
         }
-        let rows = sqlx::query_as::<_, FullRow>(
-            "select e.first_name || ' ' || e.last_name, e.job_title,
-                    cur.amount, cur.frequency, chg.was, chg.now, chg.on_date,
-                    case when e.start_date >= p.first then e.start_date::text end,
-                    case when e.end_date <= p.last then e.end_date::text end,
-                    (select coalesce(sum(m.unpaid_days), 0)::text
-                     from leave_request r join leave_request_month m on m.request_id = r.id
-                     where r.employee_id = e.id and r.status = 'approved' and m.month = p.first),
-                    s.bank_account_name, s.bank_name, s.bank_account_number, s.bank_routing_code,
-                    s.national_id, s.tax_id
-             from employee e
-             cross join (select $1::date as first,
-                                ($1::date + interval '1 month - 1 day')::date as last) p
-             left join employee_sensitive s on s.employee_id = e.id
-             left join lateral (select r.amount::text as amount, r.frequency::text as frequency
-                                from pay_rate r
-                                where r.employee_id = e.id and r.effective_date <= p.last
-                                order by r.effective_date desc limit 1) cur on true
-             left join lateral (select h.was::text, h.amount::text as now, h.effective_date::text as on_date
-                                from (select amount, frequency, effective_date,
-                                             lag(amount) over w as was, lag(frequency) over w as was_f
-                                      from pay_rate where employee_id = e.id
-                                      window w as (order by effective_date)) h
-                                where h.effective_date between p.first and p.last
-                                  and h.was is not null
-                                  and (h.was, h.was_f) is distinct from (h.amount, h.frequency)
-                                order by h.effective_date desc limit 1) chg on true
-             where e.start_date <= p.last and (e.end_date is null or e.end_date >= p.first)
-             order by e.first_name, e.last_name",
-        )
-        .bind(&r.month)
-        .fetch_all(&mut *c)
-        .await?;
-        let (dates, numbers) = (&r.date_format, &r.number_format);
-        let table: Vec<Vec<String>> = rows
-            .into_iter()
-            .map(|FullRow(row)| {
-                row.into_iter()
-                    .enumerate()
-                    .map(|(i, v)| {
-                        let v = v.unwrap_or_default();
-                        match i {
-                            2 | 4 | 5 | 9 if !v.is_empty() => crate::format::number(&v, numbers),
-                            6..=8 if !v.is_empty() => crate::format::date(&v, dates),
-                            _ => v,
-                        }
-                    })
-                    .collect::<Vec<String>>()
-            })
-            .map(|row| cols.iter().map(|&i| row[i].clone()).collect())
+        let all = full_rows(c, &r.month, &r.date_format, &r.number_format).await?;
+        let table: Vec<Vec<String>> = all
+            .iter()
+            .map(|(_, row)| cols.iter().map(|&i| row[i].clone()).collect())
             .collect();
+        let sources: Vec<&str> = cols.iter().map(|&i| FIELDS[i].0).collect();
+        let ids: Vec<&str> = all.iter().map(|(id, _)| id.as_str()).collect();
         // JSON is built in SQL from flat text arrays, so the app needs no JSON crate
         let saved: String = sqlx::query_scalar(
             "insert into payroll_export (company_id, period_start, period_end, exported_by,
-                                         columns, rows, flags_ignored)
+                                         columns, rows, flags_ignored, sources, employee_ids)
              select u.company_id, $2::date, ($2::date + interval '1 month - 1 day')::date, u.id,
                     to_jsonb($3::text[]),
                     (select coalesce(jsonb_agg(to_jsonb(($4::text[])[i * $6 + 1 : i * $6 + $6]) order by i), '[]')
                      from generate_series(0, cardinality($4::text[]) / $6 - 1) i),
-                    to_jsonb($5::text[])
+                    to_jsonb($5::text[]), $7::text[], $8::text[]::uuid[]
              from app_user u where u.id = $1::uuid
              returning id::text",
         )
@@ -903,6 +1113,8 @@ pub mod store {
         .bind(table.concat())
         .bind(flags.iter().map(|f| f.0.clone()).collect::<Vec<_>>())
         .bind(cols.len() as i32)
+        .bind(&sources)
+        .bind(&ids)
         .fetch_one(&mut *c)
         .await?;
         for sql in [
