@@ -414,3 +414,114 @@ async fn s18_lists_exports_flags_changes_and_downloads_the_saved_rows(pool: PgPo
     let nothing = "00000000-0000-0000-0000-000000000000";
     assert!(download(&mut c, &hana, nothing).await.unwrap().is_none());
 }
+
+/// Saves the default mapping once, then makes the Export of `month`; returns its lines.
+async fn exported(pool: &PgPool, hana: &str, month: &str) -> Vec<String> {
+    let mut c = pool.acquire().await.unwrap();
+    if mapping(&mut c).await.unwrap().is_none() {
+        save_mapping(&mut c, hana, &default_mapping())
+            .await
+            .unwrap();
+    }
+    let Some(Export::File(_, csv)) = export(&mut c, hana, month, true).await.unwrap() else {
+        panic!("no file");
+    };
+    csv.lines().map(str::to_owned).collect()
+}
+
+/// A rate entered now, so after every Export made so far.
+async fn rate(pool: &PgPool, first: &str, amount: i32, from: &str) {
+    sqlx::query(
+        "insert into pay_rate (company_id, employee_id, amount, frequency, effective_date)
+         select company_id, id, $2, 'monthly', $3::date from employee where first_name = $1",
+    )
+    .bind(first)
+    .bind(amount)
+    .bind(from)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The adjustment lines of a file: a new rate with no rate in force beside it.
+fn lines_of<'a>(file: &'a [String], first: &str) -> Vec<&'a str> {
+    let start = format!("\"{first} X\",\"\",\"\",");
+    file.iter()
+        .filter(|l| l.starts_with(&start))
+        .map(String::as_str)
+        .collect()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_back_dated_pay_change_is_one_line_in_the_next_export_and_never_again(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    exported(&pool, &hana, "2026-09").await;
+    exported(&pool, &hana, "2026-10").await;
+    rate(&pool, "Hana", 5200, "2026-10-01").await; // one period back
+    rate(&pool, "Dan", 6900, "2026-09-15").await; // two back
+    let r = november(&pool, &hana).await;
+    assert_eq!(row(&r, "Hana").back_dated, ["2026-10-01"]);
+    assert_eq!(row(&r, "Dan").back_dated, ["2026-09-15"]);
+    assert_eq!(
+        row(&r, "Dan").pay_changes,
+        ["2026-11-15"],
+        "a change inside the period isn't back-dated"
+    );
+    let sent = format!("{r:?}");
+    assert!(!sent.contains("5200") && !sent.contains("5,200") && !sent.contains("6,900"));
+    let hana_line = "\"Hana X\",\"\",\"\",\"monthly\",\"5,000.00\",\"5,200.00\",\"2026-10-01\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"";
+    let nov = exported(&pool, &hana, "2026-11").await;
+    assert_eq!(lines_of(&nov, "Hana"), [hana_line]);
+    assert_eq!(lines_of(&nov, "Dan").len(), 1);
+    // exporting that period again keeps them; the period after doesn't have them
+    let again = exported(&pool, &hana, "2026-11").await;
+    assert_eq!(lines_of(&again, "Hana"), [hana_line]);
+    let dec = exported(&pool, &hana, "2026-12").await;
+    assert!(lines_of(&dec, "Hana").is_empty() && lines_of(&dec, "Dan").is_empty());
+    assert!(
+        row(&november(&pool, &hana).await, "Hana")
+            .changes
+            .is_empty(),
+        "the lines don't count as changes to the rows"
+    );
+    let mut c = pool.acquire().await.unwrap();
+    let r = readiness(&mut c, &hana, "2026-12").await.unwrap().unwrap();
+    assert!(r.rows.iter().all(|p| p.back_dated.is_empty()));
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn exporting_the_old_period_again_only_informs_and_a_leaver_is_still_paid(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    exported(&pool, &hana, "2026-10").await;
+    rate(&pool, "Hana", 5200, "2026-10-01").await;
+    rate(&pool, "Ben", 3400, "2026-10-01").await;
+    let mut c = pool.acquire().await.unwrap();
+    assert_eq!(
+        exports(&mut c, &hana).await.unwrap().unwrap()[0].changes,
+        Some(2),
+        "October counts them"
+    );
+    let oct = exported(&pool, &hana, "2026-10").await;
+    assert!(lines_of(&oct, "Hana").is_empty());
+    // Ben left in November, so December has no row for them, only the adjustment
+    let dec = exported(&pool, &hana, "2026-12").await;
+    assert_eq!(lines_of(&dec, "Ben").len(), 1);
+    assert_eq!(dec.iter().filter(|l| l.starts_with("\"Ben X\"")).count(), 1);
+    let r = readiness(&mut c, &hana, "2026-12").await.unwrap().unwrap();
+    let ben = row(&r, "Ben");
+    assert!(ben.gone && ben.leaver.is_none());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_mapping_without_new_pay_leaves_the_adjustment_for_a_later_export(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    exported(&pool, &hana, "2026-10").await;
+    rate(&pool, "Hana", 5200, "2026-10-01").await;
+    let mut c = pool.acquire().await.unwrap();
+    save_mapping(&mut c, &hana, &pairs(&[("name", "Name")]))
+        .await
+        .unwrap();
+    assert_eq!(exported(&pool, &hana, "2026-11").await.len(), 6);
+    let r = readiness(&mut c, &hana, "2026-12").await.unwrap().unwrap();
+    assert_eq!(row(&r, "Hana").back_dated, ["2026-10-01"]);
+}

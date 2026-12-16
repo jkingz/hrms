@@ -304,3 +304,55 @@ test("S18 Export history and S16's comparison: changed cells, Download again fro
   await expect(p.getByRole("link", { name: "Download again, January 2026" }).first()).toHaveAttribute("href", /^\/payroll\/exports\.csv\?id=/);
   await plain.close();
 });
+
+test("S16 Back-dated adjustment: tagged on the next period, one line in its Export, gone after", async ({ page }, info) => {
+  const id = `${Date.now()}-${info.project.name}-backdated`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByLabel("Salary, per month").fill("3,900.00");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+  const profile = page.url();
+
+  // January is exported, then a raise dated inside it is entered
+  await page.goto("/payroll/columns?m=2026-01");
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "January 2026" })).toBeVisible();
+  await page.request.get("/payroll.csv?m=2026-01&confirm=1");
+  await page.goto(`${profile}?edit=pay`);
+  await page.getByRole("textbox", { name: /^New amount/ }).fill("4,250.00");
+  await page.getByRole("textbox", { name: /^Starts/ }).fill("2026-01-15");
+  await page.getByRole("button", { name: "Add rate" }).click();
+  await expect(page.getByRole("region", { name: "Pay" }).getByRole("status")).toHaveText("Saved");
+
+  await page.goto("/payroll?m=2026-02");
+  const ruth = page.getByRole("table", { name: "Rows" }).getByRole("row", { name: /Ruth Alvarez/ });
+  await expect(ruth).toContainText("Back-dated to 2026-01-15");
+  await expect(page.getByRole("region", { name: "Changes", exact: true })).toContainText("Back-dated adjustments");
+  const plain = await page.context().browser()!.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const p = await plain.newPage();
+  await p.goto("/payroll?m=2026-02");
+  await expect(p.getByText("Back-dated to 2026-01-15")).toBeVisible();
+  await plain.close();
+  expect(await (await page.request.get("/payroll?m=2026-02")).text()).not.toContain("4,250");
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+
+  const feb = await (await page.request.get("/payroll.csv?m=2026-02&confirm=1")).text();
+  expect(feb).toContain('"3,900.00","4,250.00","2026-01-15"');
+  const march = await (await page.request.get("/payroll.csv?m=2026-03&confirm=1")).text();
+  expect(march).not.toContain("2026-01-15");
+  await page.goto("/payroll?m=2026-03");
+  await expect(ruth).not.toContainText("Back-dated");
+});

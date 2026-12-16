@@ -33,6 +33,10 @@ pub struct Row {
     pub changes: Vec<Change>,
     /// Not in the last Export at all.
     pub is_new: bool,
+    /// The effective dates of Back-dated adjustments this period's Export carries as lines.
+    pub back_dated: Vec<String>,
+    /// Left before the Pay period: listed only for an adjustment.
+    pub gone: bool,
 }
 
 /// A cell of the Export that differs from the last Export. `old` and `new` are None for pay,
@@ -221,7 +225,8 @@ fn preview(r: &Readiness, map: &[(String, String)]) -> Vec<(String, String)> {
             Some((
                 h.clone(),
                 r.rows
-                    .first()
+                    .iter()
+                    .find(|p| !p.gone)
                     .map_or_else(String::new, |p| preview_cell(p, i, r)),
             ))
         })
@@ -365,7 +370,7 @@ fn table(r: &Readiness, only: bool) -> impl IntoView + use<> {
     let rows = r
         .rows
         .iter()
-        .filter(|p| !only || p.is_new || !p.changes.is_empty())
+        .filter(|p| !only || moved(p))
         .map(|p| {
             let mark = |cell: &str| {
                 if p.changes.iter().any(|c| group(&c.field) == cell) { CHANGED } else { "" }
@@ -380,12 +385,15 @@ fn table(r: &Readiness, only: bool) -> impl IntoView + use<> {
             ]
             .into_iter()
             .flatten()
+            .map(str::to_owned)
+            .chain(p.back_dated.first().map(|d| format!("Back-dated to {}", format::date(d, &dates))))
             .map(|t| view! { <span class=TAG>{t}</span> })
             .collect_view();
             let changes = p
                 .pay_changes
                 .iter()
                 .map(|d| format!("New rate from {}", format::date(d, &dates)))
+                .chain(p.back_dated.iter().map(|d| format!("Back-dated rate from {}", format::date(d, &dates))))
                 .map(|t| view! { <span class="block text-xs md:whitespace-nowrap">{t}</span> })
                 .collect_view();
             let pay = match &p.pay {
@@ -398,12 +406,13 @@ fn table(r: &Readiness, only: bool) -> impl IntoView + use<> {
                 Some(m) => mask(m.clone()).into_any(),
                 None => "Missing".into_any(),
             };
-            let pay_class = match (&p.pay, p.pay_changes.is_empty()) {
+            let pay_class = match (&p.pay, p.pay_changes.is_empty() && p.back_dated.is_empty()) {
                 (None, _) => MISSING,
                 (_, false) => CHANGED,
                 _ => "",
             };
             let status = match (&p.starter, &p.leaver) {
+                _ if p.gone => "Left".to_owned(),
                 (_, Some(d)) => format!("Leaving {}", format::date(d, &dates)),
                 (Some(d), None) => format!("Starts {}", format::date(d, &dates)),
                 (None, None) => "Employed".to_owned(),
@@ -454,6 +463,11 @@ fn table(r: &Readiness, only: bool) -> impl IntoView + use<> {
     }
 }
 
+/// A row "Changed" shows: new, different from the last Export, or with an adjustment.
+fn moved(p: &Row) -> bool {
+    p.is_new || !p.changes.is_empty() || !p.back_dated.is_empty()
+}
+
 /// What S16 shows of the comparison with the last Export: whether only changed rows show, the
 /// card of changes, and the Changed / All switch. Nothing when there is no Export to compare with.
 fn compare(r: &Readiness, m: &str, show: &str) -> (bool, Option<AnyView>, Option<AnyView>) {
@@ -462,7 +476,7 @@ fn compare(r: &Readiness, m: &str, show: &str) -> (bool, Option<AnyView>, Option
     };
     let cells = |p: &Row| usize::from(p.is_new) + groups(&p.changes).len();
     let n: usize = r.rows.iter().map(cells).sum();
-    let moved = r.rows.iter().filter(|p| cells(p) > 0).count();
+    let shown = r.rows.iter().filter(|p| moved(p)).count();
     let only = match show {
         "all" => false,
         "changed" => true,
@@ -511,7 +525,7 @@ fn compare(r: &Readiness, m: &str, show: &str) -> (bool, Option<AnyView>, Option
     };
     let toggle = view! {
         <div class="flex flex-wrap gap-2" role="group" aria-label="Rows">
-            {link(format!("Changed · {moved}"), "changed", only)}
+            {link(format!("Changed · {shown}"), "changed", only)}
             {link(format!("All · {}", r.rows.len()), "all", !only)}
         </div>
     }
@@ -586,6 +600,10 @@ fn period(r: Readiness, confirm: bool, show: &str) -> impl IntoView + use<> {
         ("Starters", tally(|p| p.starter.is_some())),
         ("Leavers", tally(|p| p.leaver.is_some())),
         ("Unpaid leave", tally(|p| p.unpaid_days > 0.0)),
+        (
+            "Back-dated adjustments",
+            r.rows.iter().map(|p| p.back_dated.len()).sum(),
+        ),
     ];
     let unchanged = counts.iter().all(|c| c.1 == 0);
     let to_fix = if flags.is_empty() {
@@ -770,6 +788,70 @@ pub mod store {
         }
     }
 
+    /// A Back-dated adjustment the Export of a Pay period carries: a pay change dated before it,
+    /// in a period that had been exported when it was entered, and not carried by another period's.
+    #[derive(sqlx::FromRow)]
+    struct Adjustment {
+        employee: String,
+        name: String,
+        job_title: Option<String>,
+        frequency: String,
+        was: String,
+        now: String,
+        on_date: String,
+        rate: String,
+    }
+
+    async fn adjustments(c: &mut PgConnection, first: &str) -> sqlx::Result<Vec<Adjustment>> {
+        sqlx::query_as(
+            "select e.id::text as employee, e.first_name || ' ' || e.last_name as name, e.job_title,
+                    h.frequency::text as frequency, h.was::text as was, h.amount::text as now,
+                    h.effective_date::text as on_date, h.id::text as rate
+             from (select id, employee_id, amount, frequency, effective_date, created_at,
+                          lag(amount) over w as was, lag(frequency) over w as was_f
+                   from pay_rate
+                   window w as (partition by employee_id order by effective_date)) h
+             join employee e on e.id = h.employee_id
+             where h.effective_date < $1::date and h.was is not null
+               and (h.was, h.was_f) is distinct from (h.amount, h.frequency)
+               and exists (select from payroll_export x
+                           where h.effective_date between x.period_start and x.period_end
+                             and x.exported_at < h.created_at)
+               and not exists (select from payroll_export x
+                               where x.period_start <> $1::date and h.id = any (x.adjustments))
+             order by e.first_name, e.last_name, h.effective_date",
+        )
+        .bind(first)
+        .fetch_all(c)
+        .await
+    }
+
+    /// Cell `i` of `FIELDS` as the file holds it.
+    fn cell(i: usize, v: String, dates: &str, numbers: &str) -> String {
+        match i {
+            2 | 4 | 5 | 9 if !v.is_empty() => crate::format::number(&v, numbers),
+            6..=8 if !v.is_empty() => crate::format::date(&v, dates),
+            _ => v,
+        }
+    }
+
+    /// An adjustment's line: the person and the pay change. "Pay" stays empty, so the line can't
+    /// be read as a second salary.
+    fn line(a: &Adjustment, dates: &str, numbers: &str) -> Vec<String> {
+        let mut cells = vec![String::new(); FIELDS.len()];
+        for (i, v) in [
+            (0, &a.name),
+            (3, &a.frequency),
+            (4, &a.was),
+            (5, &a.now),
+            (6, &a.on_date),
+        ] {
+            cells[i] = cell(i, v.clone(), dates, numbers);
+        }
+        cells[1] = a.job_title.clone().unwrap_or_default();
+        cells
+    }
+
     type RowSql = (
         String,
         String,
@@ -781,6 +863,7 @@ pub mod store {
         Option<String>,
         f64,
         Vec<String>,
+        bool,
     );
 
     /// S16 for `month` (`YYYY-MM`, else this one in the Company's time zone): everyone employed
@@ -808,6 +891,8 @@ pub mod store {
         } else {
             format!("{}-01", &today[..7])
         };
+        let due = adjustments(c, &first).await?;
+        let owed: Vec<&str> = due.iter().map(|a| a.employee.as_str()).collect();
         let rows: Vec<RowSql> = sqlx::query_as(
             "select e.id::text, e.first_name || ' ' || e.last_name, e.job_title,
                     (select r.frequency::text from pay_rate r
@@ -822,55 +907,66 @@ pub mod store {
                           order by h.effective_date),
                     nullif(s.bank_account_number, ''),
                     case when e.start_date >= p.first then e.start_date::text end,
-                    case when e.end_date <= p.last then e.end_date::text end,
+                    case when e.end_date between p.first and p.last then e.end_date::text end,
                     (select coalesce(sum(m.unpaid_days), 0)::float8
                      from leave_request r join leave_request_month m on m.request_id = r.id
                      where r.employee_id = e.id and r.status = 'approved' and m.month = p.first),
                     array(select r.id::text from leave_request r
                           where r.employee_id = e.id and r.status = 'pending'
                             and r.start_date <= p.last and r.end_date >= p.first
-                          order by r.start_date)
+                          order by r.start_date),
+                    coalesce(e.end_date < p.first, false)
              from employee e
              cross join (select $1::date as first,
                                 ($1::date + interval '1 month - 1 day')::date as last) p
              left join employee_sensitive s on s.employee_id = e.id
-             where e.start_date <= p.last and (e.end_date is null or e.end_date >= p.first)
+             where (e.start_date <= p.last and (e.end_date is null or e.end_date >= p.first))
+                or e.id = any ($2::text[]::uuid[])
              order by e.first_name, e.last_name",
         )
         .bind(&first)
+        .bind(&owed)
         .fetch_all(&mut *c)
         .await?;
-        let mut rows: Vec<Row> =
-            rows.into_iter()
-                .map(|r| {
-                    let (
-                        id,
-                        name,
-                        job_title,
-                        pay,
-                        pay_changes,
-                        bank,
-                        starter,
-                        leaver,
-                        unpaid,
-                        pending,
-                    ) = r;
-                    Row {
-                        id,
-                        name,
-                        job_title,
-                        pay: pay.map(|f| per(&f).to_owned()),
-                        pay_changes,
-                        bank: bank.map(|v| mask("bank_account_number", &v)),
-                        starter,
-                        leaver,
-                        unpaid_days: unpaid,
-                        pending_leave: pending,
-                        changes: Vec::new(),
-                        is_new: false,
-                    }
-                })
-                .collect();
+        let mut rows: Vec<Row> = rows
+            .into_iter()
+            .map(|r| {
+                let (
+                    id,
+                    name,
+                    job_title,
+                    pay,
+                    pay_changes,
+                    bank,
+                    starter,
+                    leaver,
+                    unpaid,
+                    pending,
+                    gone,
+                ) = r;
+                let back_dated = due
+                    .iter()
+                    .filter(|a| a.employee == id)
+                    .map(|a| a.on_date.clone())
+                    .collect();
+                Row {
+                    back_dated,
+                    gone,
+                    id,
+                    name,
+                    job_title,
+                    pay: pay.map(|f| per(&f).to_owned()),
+                    pay_changes,
+                    bank: bank.map(|v| mask("bank_account_number", &v)),
+                    starter,
+                    leaver,
+                    unpaid_days: unpaid,
+                    pending_leave: pending,
+                    changes: Vec::new(),
+                    is_new: false,
+                }
+            })
+            .collect();
         let base = match history::baseline(c, &first).await? {
             Some((base, saved)) => {
                 let now = full_rows(c, &first, &date_format, &number_format).await?;
@@ -944,14 +1040,7 @@ pub mod store {
                 let cells = row
                     .into_iter()
                     .enumerate()
-                    .map(|(i, v)| {
-                        let v = v.unwrap_or_default();
-                        match i {
-                            2 | 4 | 5 | 9 if !v.is_empty() => crate::format::number(&v, numbers),
-                            6..=8 if !v.is_empty() => crate::format::date(&v, dates),
-                            _ => v,
-                        }
-                    })
+                    .map(|(i, v)| cell(i, v.unwrap_or_default(), dates, numbers))
                     .collect();
                 (id, cells)
             })
@@ -1089,21 +1178,44 @@ pub mod store {
             return Ok(Some(Export::Confirm));
         }
         let all = full_rows(c, &r.month, &r.date_format, &r.number_format).await?;
+        // shortcut: without a "New pay" column a line says nothing, so none is written and the
+        // adjustment waits for a mapping that has one; S16 keeps showing it until then.
+        let due = if cols.contains(&5) {
+            adjustments(c, &r.month).await?
+        } else {
+            Vec::new()
+        };
+        let lines: Vec<(&str, Vec<String>)> = due
+            .iter()
+            .map(|a| {
+                let cells = line(a, &r.date_format, &r.number_format);
+                (a.employee.as_str(), cells)
+            })
+            .collect();
+        // lines go after the rows: the comparison takes an Employee's first row
         let table: Vec<Vec<String>> = all
             .iter()
-            .map(|(_, row)| cols.iter().map(|&i| row[i].clone()).collect())
+            .map(|(_, row)| row)
+            .chain(lines.iter().map(|l| &l.1))
+            .map(|row| cols.iter().map(|&i| row[i].clone()).collect())
             .collect();
+        let carried: Vec<&str> = due.iter().map(|a| a.rate.as_str()).collect();
         let sources: Vec<&str> = cols.iter().map(|&i| FIELDS[i].0).collect();
-        let ids: Vec<&str> = all.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = all
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .chain(lines.iter().map(|l| l.0))
+            .collect();
         // JSON is built in SQL from flat text arrays, so the app needs no JSON crate
         let saved: String = sqlx::query_scalar(
             "insert into payroll_export (company_id, period_start, period_end, exported_by,
-                                         columns, rows, flags_ignored, sources, employee_ids)
+                                         columns, rows, flags_ignored, sources, employee_ids,
+                                         adjustments)
              select u.company_id, $2::date, ($2::date + interval '1 month - 1 day')::date, u.id,
                     to_jsonb($3::text[]),
                     (select coalesce(jsonb_agg(to_jsonb(($4::text[])[i * $6 + 1 : i * $6 + $6]) order by i), '[]')
                      from generate_series(0, cardinality($4::text[]) / $6 - 1) i),
-                    to_jsonb($5::text[]), $7::text[], $8::text[]::uuid[]
+                    to_jsonb($5::text[]), $7::text[], $8::text[]::uuid[], $9::text[]::uuid[]
              from app_user u where u.id = $1::uuid
              returning id::text",
         )
@@ -1115,6 +1227,7 @@ pub mod store {
         .bind(cols.len() as i32)
         .bind(&sources)
         .bind(&ids)
+        .bind(&carried)
         .fetch_one(&mut *c)
         .await?;
         for sql in [
