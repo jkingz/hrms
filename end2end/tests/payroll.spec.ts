@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
+import { execFileSync } from "node:child_process";
 
 async function noAxeViolations(page: Page) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -355,4 +356,57 @@ test("S16 Back-dated adjustment: tagged on the next period, one line in its Expo
   expect(march).not.toContain("2026-01-15");
   await page.goto("/payroll?m=2026-03");
   await expect(ruth).not.toContainText("Back-dated");
+});
+
+test("S7 pins last month's Payroll export until it is made", async ({ page, browser }, info) => {
+  test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL, a superuser, to make the Company older");
+  const id = `${Date.now()}-${info.project.name}-due`;
+  await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Jordan");
+  await page.getByLabel("Last name").fill("Lee");
+  await page.getByLabel("Work email").fill(`jordan-${id}@e2e.test`);
+  await page.getByLabel("Password", { exact: true }).fill("harbour-lamp-41");
+  await page.getByLabel("Company name").fill(`Brightwell ${id}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/people/new");
+  await page.getByLabel("First name").fill("Ruth");
+  await page.getByLabel("Last name").fill("Alvarez");
+  await page.getByLabel("Work email").fill(`ruth-${id}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Start date/ }).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save without invite" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ruth Alvarez");
+
+  // a Company founded today is not asked for last month
+  const now = new Date();
+  const last = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const name = last.toLocaleString("en-US", { month: "long" });
+  const month = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}`;
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: `Payroll export · ${name}` })).toHaveCount(0);
+  execFileSync("psql", [process.env.DATABASE_URL!, "-v", "ON_ERROR_STOP=1", "-qc",
+    `update company set created_at = '2020-01-01' where name = 'Brightwell ${id}'`]);
+
+  await page.goto("/");
+  const item = page.getByRole("link", { name: new RegExp(`Payroll export · ${name}`) });
+  await expect(item).toContainText("Period closed");
+  await expect(page.getByRole("link", { name: "Open readiness check" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Payroll \d/ })).toBeVisible();
+  await noAxeViolations(page);
+  await noSidewaysScroll(page);
+  const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const p = await plain.newPage();
+  await p.goto("/");
+  await expect(p.getByRole("link", { name: new RegExp(`Payroll export · ${name}`) })).toBeVisible();
+  await plain.close();
+
+  await item.click();
+  await expect(page.getByRole("heading", { level: 2, name: `${name} ${last.getFullYear()}` })).toBeVisible();
+  await page.goto(`/payroll/columns?m=${month}`);
+  await page.getByRole("button", { name: "Save mapping" }).click();
+  await expect(page.getByRole("heading", { level: 2 })).toContainText(name);
+  expect((await page.request.get(`/payroll.csv?m=${month}&confirm=1`)).status()).toBe(200);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(item).toHaveCount(0);
 });

@@ -1561,13 +1561,17 @@ fn HomePage() -> impl IntoView {
         move |_| async move {
             match (setup.await, me.await) {
                 (Ok(Some(_)), _) => Some((
+                    payroll::payroll_due().await,
                     inbox::rows_to_fix().await,
                     decide_leave::leave_queue().await,
                     inbox::approvals().await,
                 )),
-                (Ok(None), Ok(Some((_, false, true)))) => {
-                    Some((Ok(vec![]), decide_leave::leave_queue().await, Ok(vec![])))
-                }
+                (Ok(None), Ok(Some((_, false, true)))) => Some((
+                    Ok(payroll::Pinned::default()),
+                    Ok(vec![]),
+                    decide_leave::leave_queue().await,
+                    Ok(vec![]),
+                )),
                 _ => None,
             }
         },
@@ -3336,7 +3340,7 @@ fn Checked(
 
 /// S11 Add employee (#67): the HR-owned fields and the first salary. Personal, bank and ID
 /// details are the Employee's to add once invited.
-// shortcut: no "When you save" panel and no live header; their content (invite, payroll) arrives with M6.
+// shortcut: no "When you save" panel (its Payroll card included) and no live header; build them when HR needs to see what saving does first.
 #[component]
 fn AddForm(form: NewForm) -> impl IntoView {
     let (date_format, number_format, currency, departments, people) = form;

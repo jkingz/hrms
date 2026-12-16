@@ -76,6 +76,7 @@ test("S3 works out each step's status from the data and skipping leaves a step o
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("You're up to date");
   await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Coming up" })).toContainText("Payroll export · ");
   await expect(page.getByRole("link", { name: /Setup checklist/ })).toHaveCount(0);
   await noAxeViolations(page);
 });

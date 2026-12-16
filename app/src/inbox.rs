@@ -2,10 +2,12 @@
 //! finished imports that didn't become Employees, fixed here one at a time; leave waiting on the
 //! User (#153), which for HR is leave from Employees with no Manager; and proposed changes to
 //! approve (#108). A Manager's home is the same inbox with their Direct reports' leave only.
+//! HR's also pins a Pay period waiting for its Export (#194), linking to S16.
 //! With nothing to fix, home is the S3 setup checklist until setup is done, then "You're up to date";
 //! `?item=setup` opens the checklist from the queue. Chips and groups follow S7 (#104).
 
 use crate::decide_leave::{DecideLeave, LeavePane, Request};
+use crate::payroll::{Due, Pinned};
 use crate::{Alert, INPUT, INTERNAL, LABEL, failure};
 use leptos::form::ActionForm;
 use leptos::prelude::*;
@@ -136,7 +138,9 @@ pub async fn inbox_count() -> Result<i64, ServerFnError> {
         let imports = crate::import::to_fix_count(c, &user).await?;
         let changes = crate::decide::count(c, &user).await?;
         let leave = crate::decide_leave::store::count(c, &user).await?;
-        Ok(imports.zip(changes).map(|(a, b)| a + b + leave))
+        let payroll = crate::payroll::store::due(c, &user, None).await?;
+        let payroll = payroll.map_or(0, |d| d.len() as i64);
+        Ok(imports.zip(changes).map(|(a, b)| a + b + leave + payroll))
     })
     .await
     .map_err(|e| crate::internal("inbox count", e))?
@@ -191,19 +195,21 @@ pub async fn decide_change(
 }
 
 /// Item types in chip order: the `?type=` value, its chip label and its queue group.
-// shortcut: Pinned and Reminders join with their items (M6–M7)
-const KINDS: [(&str, &str, &str); 3] = [
+// shortcut: Reminders join with their items (M7)
+const KINDS: [(&str, &str, &str); 4] = [
+    ("payroll", "Payroll", "Pinned"),
     ("imports", "Imports", "Blocking"),
     ("leave", "Leave", "Leave requests"),
     ("approvals", "Approvals", "Approvals"),
 ];
 
-/// The split queue and pane: chips, then the queue (imports with rows to fix, then leave, then
-/// proposed changes), then the setup checklist while it's unfinished. `rows`, `leave` and
+/// The split queue and pane: chips, then the queue (Pay periods to export, then imports with rows to fix, then leave, then
+/// proposed changes), then the setup checklist while it's unfinished. `due`, `rows`, `leave` and
 /// `approvals` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
 /// leave is its own group.
 #[component]
 pub fn Inbox(
+    due: Vec<Due>,
     rows: Vec<RowToFix>,
     leave: Vec<Request>,
     approvals: Vec<Approval>,
@@ -223,13 +229,14 @@ pub fn Inbox(
         }
     }
     let kind = kind.filter(|k| KINDS.iter().any(|(t, ..)| t == k));
-    let (imports, leaves, changes) = (jobs.len(), leave.len(), approvals.len());
+    let (pinned, imports, leaves, changes) = (due.len(), jobs.len(), leave.len(), approvals.len());
     // a type filter hides the other kinds' items, and the pane follows the first one left
-    let (show_jobs, show_leave, show_changes) = match kind.as_deref() {
-        Some("imports") => (true, false, false),
-        Some("leave") => (false, true, false),
-        Some("approvals") => (false, false, true),
-        _ => (true, true, true),
+    let (show_due, show_jobs, show_leave, show_changes) = match kind.as_deref() {
+        Some("payroll") => (true, false, false, false),
+        Some("imports") => (false, true, false, false),
+        Some("leave") => (false, false, true, false),
+        Some("approvals") => (false, false, false, true),
+        _ => (true, true, true, true),
     };
     let ids = jobs
         .iter()
@@ -249,7 +256,7 @@ pub fn Inbox(
         .or(ids.first())
         .map(|id| (*id).clone())
         .unwrap_or_default();
-    let n = imports + leaves + changes;
+    let n = pinned + imports + leaves + changes;
     let summary = if n == 1 {
         "1 thing needs you.".to_owned()
     } else {
@@ -258,7 +265,7 @@ pub fn Inbox(
     let chip = "inline-flex min-h-7 items-center rounded-sm border border-line bg-surface px-2.5 text-sm font-medium \
         text-ink-2 aria-[current=true]:border-ink aria-[current=true]:bg-ink aria-[current=true]:text-surface";
     let chips = std::iter::once(("", "All", n))
-        .chain(KINDS.iter().zip([imports, leaves, changes]).map(|((t, label, _), c)| (*t, *label, c)))
+        .chain(KINDS.iter().zip([pinned, imports, leaves, changes]).map(|((t, label, _), c)| (*t, *label, c)))
         .filter(|(_, _, count)| *count > 0)
         .map(|(t, label, count)| {
             let href = if t.is_empty() { "/".to_owned() } else { format!("/?type={t}") };
@@ -276,6 +283,20 @@ pub fn Inbox(
     };
     let item_class = "grid w-full gap-0.5 border-t border-line-2 px-5 py-3 hover:bg-surface-hover \
         aria-[current=true]:bg-action-tint aria-[current=true]:shadow-[inset_0_0_0_1.5px_var(--color-action)]";
+    // a Pay period has no pane: its item opens S16
+    let due_queue = due
+        .iter()
+        .filter(|_| show_due)
+        .map(|d| {
+            let (title, when) = due_text(d);
+            view! {
+                <li><a class=item_class href=format!("/payroll?m={}", d.month)>
+                    <b class="font-medium">{title}</b>
+                    <span class="text-sm text-ink-2">{when}</span>
+                </a></li>
+            }
+        })
+        .collect_view();
     let queue = jobs
         .iter()
         .filter(|_| show_jobs)
@@ -375,6 +396,20 @@ pub fn Inbox(
             }
             .into_any()
         }
+        // nothing to decide here, only a Pay period to export
+        None if selected.is_empty() && show_due && !due.is_empty() => due
+            .first()
+            .map(|d| {
+                let (title, when) = due_text(d);
+                view! {
+                    <div class="grid justify-items-start gap-3">
+                        <h2 id="pane-h" class="text-xl font-semibold text-ink">{title}</h2>
+                        <p class="text-ink-2">{when}</p>
+                        <a class="btn pri" href=format!("/payroll?m={}", d.month)>"Open readiness check"</a>
+                    </div>
+                }
+            })
+            .into_any(),
         None => match leave.into_iter().find(|r| r.id == selected) {
             Some(r) => view! { <LeavePane r decide=decide_leave/> }.into_any(),
             None => match approvals.into_iter().find(|a| a.id == selected) {
@@ -391,16 +426,20 @@ pub fn Inbox(
                     <p class="mt-1 mb-3 text-ink-2">{summary}</p>
                     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">{chips}</div>
                 </div>
-                {((show_jobs && imports > 0) || (hr && show_leave && leaves > 0)).then(|| view! {
+                {(show_due && pinned > 0).then(|| view! {
                     <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[0].2}</h2>
+                    <ul>{due_queue}</ul>
+                })}
+                {((show_jobs && imports > 0) || (hr && show_leave && leaves > 0)).then(|| view! {
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[1].2}</h2>
                     <ul>{queue}{blocking_leave}</ul>
                 })}
                 {(!hr && show_leave && leaves > 0).then(|| view! {
-                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[1].2}</h2>
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[2].2}</h2>
                     <ul>{own_leave}</ul>
                 })}
                 {(show_changes && changes > 0).then(|| view! {
-                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[2].2}</h2>
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[3].2}</h2>
                     <ul>{approval_queue}</ul>
                 })}
                 {(!setup_done && kind.is_none()).then(|| view! {
@@ -493,14 +532,39 @@ fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoVie
     }
 }
 
+/// A pinned Pay period's name and when it closes, as S7 says them.
+fn due_text(d: &Due) -> (String, String) {
+    let month = crate::payroll::month_title(&d.month);
+    let month = month.split(' ').next().unwrap_or_default();
+    let when = match d.days_left {
+        ..0 => format!("Period closed {}", d.ends),
+        0 => "Period closes today".to_owned(),
+        1 => "Period closes tomorrow".to_owned(),
+        n => format!("Period closes {} · in {n} days", d.ends),
+    };
+    (format!("Payroll export · {month}"), when)
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "row" } else { "rows" }
 }
 
 /// S7's empty state, once setup is done and nothing needs HR, or a Manager.
-// shortcut: "Coming up" lists nothing yet: leavers' last days arrive with offboarding (S13), the payroll export in M6, expiring documents in M7
+// shortcut: "Coming up" lists only payroll: leavers' last days arrive with offboarding (S13), expiring documents in M7
 #[component]
-fn UpToDate(hr: bool) -> impl IntoView {
+fn UpToDate(hr: bool, next: Option<(String, String)>) -> impl IntoView {
+    let coming = next.map(|(month, on)| {
+        let title = crate::payroll::month_title(&month);
+        let month = title.split(' ').next().unwrap_or_default();
+        view! {
+            <ul class="mt-4 grid w-full rounded-lg border border-line bg-surface text-left" aria-label="Coming up">
+                <li class="grid px-4 py-3">
+                    <span class="font-medium text-ink">{format!("Payroll export · {month}")}</span>
+                    <span class="text-sm text-ink-2">{format!("Opens here on {on}, 5 days before the period closes")}</span>
+                </li>
+            </ul>
+        }
+    });
     let says = if hr {
         "Nothing needs you right now. New requests, profile changes and reminders will show up here."
     } else {
@@ -511,6 +575,7 @@ fn UpToDate(hr: bool) -> impl IntoView {
             <div class="grid max-w-[420px] justify-items-center gap-2">
                 <h1 class="text-xl font-semibold text-ink">"You're up to date"</h1>
                 <p class="text-ink-2">{says}</p>
+                {coming}
             </div>
         </div>
     }
@@ -560,8 +625,9 @@ fn RowCard(r: RowToFix, fix: ServerAction<FixImportRow>) -> impl IntoView {
     }
 }
 
-/// The import rows, the leave and the proposed changes, as loaded.
+/// The Pay periods to export, the import rows, the leave and the proposed changes, as loaded.
 pub type Queue = (
+    Result<Pinned, ServerFnError>,
     Result<Vec<RowToFix>, ServerFnError>,
     Result<Vec<Request>, ServerFnError>,
     Result<Vec<Approval>, ServerFnError>,
@@ -621,14 +687,17 @@ pub fn home(
     let setup = item.as_deref() == Some("setup");
     // the result sits above the view, so it outlives the last row leaving the inbox
     let page = match rows {
-        Some((Ok(rows), Ok(leave), Ok(approvals)))
-            if !(rows.is_empty() && leave.is_empty() && approvals.is_empty()) && !setup =>
+        Some((Ok(Pinned { due, .. }), Ok(rows), Ok(leave), Ok(approvals)))
+            if !(due.is_empty() && rows.is_empty() && leave.is_empty() && approvals.is_empty())
+                && !setup =>
         {
-            view! { <Inbox rows leave approvals item kind setup_done hr fix decide decide_leave/> }
+            view! { <Inbox due rows leave approvals item kind setup_done hr fix decide decide_leave/> }
                 .into_any()
         }
-        Some((Ok(_), Ok(_), Ok(_))) if setup_done && !setup => view! { <UpToDate hr/> }.into_any(),
-        Some((Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e))) if !setup => {
+        Some((Ok(payroll), Ok(_), Ok(_), Ok(_))) if setup_done && !setup => {
+            view! { <UpToDate hr next=payroll.next/> }.into_any()
+        }
+        Some((Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e))) if !setup => {
             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());
             // the rows come from HR's home page, so Retry reloads it
             view! { <crate::Failed message=m retry=|_| { _ = window().location().reload(); }/> {checklist} }.into_any()
