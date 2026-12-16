@@ -279,7 +279,7 @@
   <rect x="1048" y="490" width="188" height="64" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
   <path d="M 1048 516 h 188" stroke="#E1E5EC"/>
   <text x="1056" y="507" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">payroll_export</text>
-  <text x="1228" y="507" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">11 cols</text>
+  <text x="1228" y="507" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">12 cols</text>
   <text x="1056" y="528" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="1074" y="528" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text><text x="1056" y="544" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#5B6576">FK</text><text x="1074" y="544" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">exported_by</text><text x="1228" y="544" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#3F4A5C">→ app_user</text>
 </g>
 <path class="ends" style="animation-delay:1.80s" d="M 228 242 C 276 242, 244 97, 292 97" fill="none" stroke="none" marker-start="url(#many)" marker-end="url(#one)"/>
