@@ -243,7 +243,7 @@ Render runs the container, Neon holds Postgres and Cloudflare R2 holds Documents
 3. **Neon:** as the owner, run `alter role hrms_app password '<new password>'`. The password lives only in Neon and Render.
 4. **Cloudflare:** create an R2 bucket, and an API token with read and write on that bucket only.
 5. **GitHub:** create a token with `read:packages`, so Render can pull the private image.
-6. **Render:** add that token as a registry credential for `ghcr.io`. Create a web service from the image `ghcr.io/jkingz/hrms:main` (port 8080, health check `/healthz`), then copy its deploy hook into the GitHub secret. Set these environment variables:
+6. **Render:** add that token as a registry credential for `ghcr.io`. Create a web service from the image `ghcr.io/jkingz/hrms:main` (port 8080, health check `/`, not `/healthz`, which queries the database every few seconds and keeps Neon awake), then copy its deploy hook into the GitHub secret. Set these environment variables:
 
 | Variable | Value |
 | --- | --- |
