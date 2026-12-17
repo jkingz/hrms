@@ -190,7 +190,7 @@ CI ([ci.yml](.github/workflows/ci.yml)) runs the chain, then the end-to-end test
 | `end2end/` | Playwright end-to-end tests, with axe |
 | `designs/` | HTML design prototypes: `final/` is approved, `round-*` is history |
 | `docs/` | Requirements, technical design, plan, decisions, diagrams and screenshots |
-| `scripts/` | `readme-diagrams.mjs` (the live roadmap and data model), `check-readme-touched.sh`, and `pr-assets.sh` (PR screenshots) |
+| `scripts/` | `readme-diagrams.mjs` (the live roadmap and data model) and `check-readme-touched.sh` |
 | `.github/workflows/` | CI, the image build, and the README diagrams |
 
 ### Docs
@@ -261,7 +261,7 @@ Read [AGENTS.md](AGENTS.md) first: working rules, the skill for each stage, and 
 
 - Use the words in [GLOSSARY.md](GLOSSARY.md) in code, UI copy and docs. Decisions are in [docs/adr/](docs/adr/); reversing one needs a new ADR.
 - One issue, one branch, one pull request, merged with a merge commit ([git workflow](.claude/skills/git-workflow/SKILL.md)).
-- **Every pull request shows before and after.** A change anyone can see carries screenshots at desktop and phone size, side by side, and a short GIF for a flow; publish them with `scripts/pr-assets.sh <pr> <files>` (the `pr-assets` branch, never `main`). A change with nothing to see shows the failing then passing test.
+- **Every pull request shows before and after.** A change anyone can see carries screenshots at desktop and phone size, side by side, and a short GIF for a flow, in a `ui-evidence` artifact on the pull request's Artifacts tab ([how](AGENTS.md#workflow)). A change with nothing to see shows the failing then passing test.
 - A pull request that changes setup, build or deploy updates this README; CI checks it (`scripts/check-readme-touched.sh`).
 
 ## License
