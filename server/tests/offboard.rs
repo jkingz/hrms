@@ -6,7 +6,7 @@
 // M7 Offboard (#203): S13's plan and confirm, against Postgres.
 use app::employees::history_of;
 use app::leave::store::{Refusal, request};
-use app::offboard::store::{leavers, offboard, view};
+use app::offboard::store::{cancel, leavers, offboard, view};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
@@ -252,4 +252,85 @@ async fn the_last_hr_admin_stays_and_one_who_is_leaving_does_not_count(pool: PgP
     )
     .await;
     assert!(sole.unwrap_err().contains("only HR admin"));
+}
+
+/// Cancels the offboarding as `by`, the way a request does.
+async fn call_it_off(pool: &PgPool, by: &str, who: &str) -> Result<(), String> {
+    let (u, e) = (user(pool, by).await, employee(pool, who).await);
+    let mut tx = pool.begin().await.unwrap();
+    let r = cancel(&mut tx, &u, &e).await.unwrap();
+    tx.commit().await.unwrap();
+    r
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn cancelling_clears_the_end_date_and_reason_and_restores_nothing_else(pool: PgPool) {
+    acme(&pool).await;
+    let last = day(&pool, 15).await;
+    let early = call_it_off(&pool, "Hana", "Lina").await;
+    assert!(early.unwrap_err().contains("aren't leaving"));
+    confirm(&pool, "Hana", "Lina", &last, &MOVED).await.unwrap();
+
+    let by_lina = call_it_off(&pool, "Lina", "Lina").await;
+    assert!(by_lina.unwrap_err().contains("Only HR admins"));
+    let before = one(&pool, "select count(*)::text from field_change").await;
+    call_it_off(&pool, "Hana", "Lina").await.unwrap();
+
+    assert_eq!(
+        one(&pool, "select count(*)::text from employee where end_date is not null or offboard_reason is not null").await,
+        "0"
+    );
+    // both old values stay in Field history, under who cancelled
+    assert_eq!(
+        one(&pool, "select string_agg(field || '=' || old_value, ',' order by field) from field_change
+                    where new_value is null and field in ('end_date', 'offboard_reason') and changed_by_name = 'Hana X'").await,
+        format!("end_date={last},offboard_reason=Resigned: Moving away")
+    );
+    // the leave and the reports stay as the offboarding left them
+    assert_eq!(
+        one(
+            &pool,
+            "select string_agg(status::text, ',' order by start_date) from leave_request"
+        )
+        .await,
+        "approved,withdrawn,cancelled"
+    );
+    assert_eq!(
+        one(&pool, "select count(*)::text from employee m join employee e on e.manager_id = m.id where m.first_name = 'Lina'").await,
+        "0"
+    );
+    // a second click writes nothing more: the two rows above are all there is
+    let again = call_it_off(&pool, "Hana", "Lina").await;
+    assert!(again.unwrap_err().contains("aren't leaving"));
+    let after = one(&pool, "select count(*)::text from field_change").await;
+    assert_eq!(
+        after.parse::<i64>().unwrap() - before.parse::<i64>().unwrap(),
+        2
+    );
+    // employed again, so they can be offboarded again
+    confirm(&pool, "Hana", "Lina", &last, &[]).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn cancelling_works_on_the_last_day_and_is_refused_after_it(pool: PgPool) {
+    acme(&pool).await;
+    let (hana, lina) = (user(&pool, "Hana").await, employee(&pool, "Lina").await);
+    let mut c = pool.acquire().await.unwrap();
+    for (n, open) in [(-1, false), (0, true)] {
+        sqlx::query("update employee set end_date = $1::date, offboard_reason = 'Retired' where first_name = 'Lina'")
+            .bind(day(&pool, n).await)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let o = view(&mut c, &hana, &lina, "").await.unwrap().unwrap();
+        assert_eq!(o.cancellable, open);
+        let r = call_it_off(&pool, "Hana", "Lina").await;
+        assert_eq!(r.is_ok(), open, "{r:?}");
+        let set = one(
+            &pool,
+            "select count(end_date)::text from employee where first_name = 'Lina'",
+        )
+        .await;
+        assert_eq!(set, if open { "0" } else { "1" });
+    }
 }

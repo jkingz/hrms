@@ -30,6 +30,8 @@ pub struct Offboarding {
     pub example: String,
     /// Their last day, once they are leaving.
     pub scheduled: Option<String>,
+    /// With `scheduled`, that day hasn't passed, so it can be cancelled.
+    pub cancellable: bool,
     /// Why they can't be offboarded at all.
     pub blocked: Option<String>,
     /// Why the day asked for can't be their last.
@@ -100,6 +102,22 @@ pub async fn offboard(
     match r {
         Some(Ok(())) => {
             leptos_axum::redirect(&format!("/people/{id}/offboard"));
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(crate::NO_ONE)),
+    }
+}
+
+/// Cancels a scheduled offboarding (`Offboard`, #204), then shows the profile.
+#[server]
+pub async fn cancel_offboarding(id: String) -> Result<(), ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| store::cancel(c, &user, &id).await)
+        .await
+        .map_err(|e| crate::internal("cancel offboarding", e))?;
+    match r {
+        Some(Ok(())) => {
+            leptos_axum::redirect(&format!("/people/{id}"));
             Ok(())
         }
         Some(Err(m)) => Err(ServerFnError::new(m)),
@@ -243,7 +261,33 @@ fn review(id: String, first: String, p: Plan, action: ServerAction<Offboard>) ->
     .into_any()
 }
 
-fn page(id: String, typed: String, o: Offboarding, action: ServerAction<Offboard>) -> AnyView {
+/// Cancelling, under the last day; it says what cancelling won't put back.
+fn cancelling(id: String, first: &str, cancel: ServerAction<CancelOffboarding>) -> AnyView {
+    let error = Signal::derive(move || failure(cancel.value().get()));
+    view! {
+        <section class="rounded-lg border border-line bg-surface p-6" aria-labelledby="cancel-h">
+            <h2 id="cancel-h" class="text-lg font-semibold text-ink">{format!("Is {first} staying?")}</h2>
+            <p class="mt-1 text-ink-2">{format!("Cancelling clears {first}'s last day and the reason. Leave cancelled by the offboarding won't be restored, and direct reports stay with their new manager.")}</p>
+            <Alert message=error/>
+            <ActionForm action=cancel attr:class="mt-4">
+                <input type="hidden" name="id" value=id/>
+                <button type="submit" class="btn" disabled=move || cancel.pending().get()
+                    aria-busy=move || cancel.pending().get().to_string()>
+                    {move || if cancel.pending().get() { "Cancelling" } else { "Cancel offboarding" }}
+                </button>
+            </ActionForm>
+        </section>
+    }
+    .into_any()
+}
+
+fn page(
+    id: String,
+    typed: String,
+    o: Offboarding,
+    action: ServerAction<Offboard>,
+    cancel: ServerAction<CancelOffboarding>,
+) -> AnyView {
     let first = o.first;
     let initials: String = o
         .name
@@ -253,12 +297,19 @@ fn page(id: String, typed: String, o: Offboarding, action: ServerAction<Offboard
         .collect();
     let back = format!("/people/{id}");
     let body = if let Some(day) = o.scheduled {
+        let below = if o.cancellable {
+            cancelling(id, &first, cancel)
+        } else {
+            view! { <p class="text-sm text-ink-2">"That day has passed, so the offboarding can't be cancelled."</p> }
+                .into_any()
+        };
         view! {
             <section class="rounded-lg border border-line bg-surface p-6" role="status">
                 <h2 class="text-lg font-semibold text-ink">{format!("{first}'s last day is {day}")}</h2>
                 <p class="mt-1 text-ink-2">"Their login stops at the end of that day, and the record is read-only from then."</p>
                 <a class="btn mt-4" href=back>{format!("Back to {first}'s profile")}</a>
             </section>
+            {below}
         }
         .into_any()
     } else if let Some(why) = o.blocked {
@@ -315,13 +366,14 @@ pub fn OffboardPage() -> impl IntoView {
     };
     let data = Resource::new(asked, |(id, last)| offboard_plan(id, last));
     let action = ServerAction::<Offboard>::new();
+    let cancel = ServerAction::<CancelOffboarding>::new();
     view! {
         <Suspense fallback=|| view! { <div class="p-6"><Skeleton/></div> }>
             {move || Suspend::new(async move {
                 let page = match data.await {
                     Ok(o) => {
                         let (id, typed) = untrack(asked);
-                        page(id, typed, o, action)
+                        page(id, typed, o, action, cancel)
                     }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
@@ -503,6 +555,7 @@ pub mod store {
             meta,
             example: date(&e.today, f),
             scheduled: e.end.as_deref().map(|d| date(d, f)),
+            cancellable: e.end.as_ref().is_some_and(|d| *d >= e.today),
             blocked: e.sole_hr.then(|| SOLE_HR.to_owned()),
             problem: None,
             plan: None,
@@ -668,6 +721,51 @@ pub mod store {
             vec![row("end_date", last), row("offboard_reason", &why)],
         )
         .await?;
+        Ok(Ok(()))
+    }
+
+    /// HR cancels Employee `id`'s offboarding (`Offboard`), through their last day: clears the end
+    /// date and reason, with Field history, in the caller's transaction. Leave it called off and
+    /// Direct reports it moved stay as they are. Ok(Err) writes nothing.
+    pub async fn cancel(
+        c: &mut PgConnection,
+        user: &str,
+        id: &str,
+    ) -> sqlx::Result<Result<(), String>> {
+        if let Err(m) = crate::may(c, user, id, Action::Offboard).await? {
+            return Ok(Err(m));
+        }
+        // as in `offboard`: one at a time per Company
+        sqlx::query("select from company for update")
+            .execute(&mut *c)
+            .await?;
+        let e = employee(c, id).await?;
+        let Some(end) = e.end else {
+            return Ok(Err(
+                "They aren't leaving, so there is nothing to cancel.".to_owned()
+            ));
+        };
+        if end < e.today {
+            return Ok(Err(format!(
+                "{}'s last day has passed, so the offboarding can't be cancelled.",
+                e.first
+            )));
+        }
+        let why: Option<String> =
+            sqlx::query_scalar("select offboard_reason from employee where id = $1::uuid")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+        sqlx::query(
+            "update employee set end_date = null, offboard_reason = null, version = version + 1 where id = $1::uuid",
+        )
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+        let row = |field, old| ("employee", id.to_owned(), field, Some(old), None, false);
+        let mut rows = vec![row("end_date", end)];
+        rows.extend(why.map(|w| row("offboard_reason", w)));
+        history(c, user, id, rows).await?;
         Ok(Ok(()))
     }
 
