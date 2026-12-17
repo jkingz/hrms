@@ -7,7 +7,7 @@
 use app::export_history::{download, exports};
 use app::payroll::{
     Readiness, Row, default_mapping, groups,
-    store::{Export, columns, export, mapping, readiness, save_mapping},
+    store::{Export, columns, due, export, mapping, next_due, readiness, save_mapping},
 };
 use sqlx::PgPool;
 
@@ -524,4 +524,68 @@ async fn a_mapping_without_new_pay_leaves_the_adjustment_for_a_later_export(pool
     assert_eq!(exported(&pool, &hana, "2026-11").await.len(), 6);
     let r = readiness(&mut c, &hana, "2026-12").await.unwrap().unwrap();
     assert_eq!(row(&r, "Hana").back_dated, ["2026-10-01"]);
+}
+
+/// The months pinned to the inbox at the instant `at`.
+async fn pinned(pool: &PgPool, hana: &str, at: &str) -> Vec<(String, i64)> {
+    let mut c = pool.acquire().await.unwrap();
+    let due = due(&mut c, hana, Some(at)).await.unwrap().unwrap();
+    due.into_iter().map(|d| (d.month, d.days_left)).collect()
+}
+
+async fn founded(pool: &PgPool, at: &str) {
+    sqlx::query("update company set created_at = $1::timestamptz, time_zone = 'Pacific/Auckland'")
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn payroll_is_pinned_from_5_days_before_period_end_until_it_is_exported(pool: PgPool) {
+    let (hana, dan) = acme(&pool).await;
+    founded(&pool, "2026-11-01 00:00Z").await;
+    assert!(pinned(&pool, &hana, "2026-11-24 00:00Z").await.is_empty());
+    // the 24th in UTC is already the 25th where the Company is
+    assert_eq!(
+        pinned(&pool, &hana, "2026-11-24 12:00Z").await,
+        [("2026-11".to_owned(), 5)]
+    );
+    // not exported, it stays after the period has closed
+    assert_eq!(
+        pinned(&pool, &hana, "2026-12-02 00:00Z").await,
+        [("2026-11".to_owned(), -2)]
+    );
+    let mut c = pool.acquire().await.unwrap();
+    assert!(due(&mut c, &dan, None).await.unwrap().is_none());
+    exported(&pool, &hana, "2026-11").await;
+    assert!(pinned(&pool, &hana, "2026-12-02 00:00Z").await.is_empty());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_company_founded_after_a_periods_window_opened_is_not_asked_for_it(pool: PgPool) {
+    let (hana, _) = acme(&pool).await;
+    founded(&pool, "2026-11-25 00:00Z").await;
+    assert!(pinned(&pool, &hana, "2026-11-28 00:00Z").await.is_empty());
+    assert!(pinned(&pool, &hana, "2026-12-02 00:00Z").await.is_empty());
+    assert_eq!(
+        pinned(&pool, &hana, "2026-12-27 00:00Z").await,
+        [("2026-12".to_owned(), 4)]
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn coming_up_names_the_next_period_to_open(pool: PgPool) {
+    let (hana, dan) = acme(&pool).await;
+    founded(&pool, "2026-11-01 00:00Z").await;
+    let mut c = pool.acquire().await.unwrap();
+    let next = |m: &str, on: &str| Some(Some((m.to_owned(), on.to_owned())));
+    let at = Some("2026-11-10 00:00Z");
+    let got = next_due(&mut c, &hana, at).await.unwrap();
+    assert_eq!(got, next("2026-11", "2026-11-25"));
+    // exported early, November is done with
+    exported(&pool, &hana, "2026-11").await;
+    let got = next_due(&mut c, &hana, at).await.unwrap();
+    assert_eq!(got, next("2026-12", "2026-12-26"));
+    assert!(next_due(&mut c, &dan, at).await.unwrap().is_none());
 }

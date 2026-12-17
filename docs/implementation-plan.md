@@ -141,7 +141,7 @@ This is the largest milestone and the core of the product (Job 1, F1).
 - **Column mapping (S17):** saved per company and asked for on the first export.
 - **CSV generation:** RFC 4180, UTF-8 with a byte-order mark, company formats, **formula-injection escaping** (with its own unit test).
 - **Export history (S18):** saved rows and columns, "N changes since export", re-export showing differences.
-- Payroll-due inbox item (a scheduled job, §10).
+- Payroll-due inbox item (computed with the inbox, §11).
 
 **Done when:** one real month's payroll goes to the accountant from the app with no spreadsheet work. *The internal-stage goal is met.*
 

@@ -297,6 +297,39 @@ pub fn csv(headers: &[String], rows: &[Vec<String>]) -> String {
     out
 }
 
+/// A Pay period waiting for its Export, as the inbox pins it (#194).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Due {
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The period's last day, in the Company's date format.
+    pub ends: String,
+    /// Days from today to that day; negative once the period has closed.
+    pub days_left: i64,
+}
+
+/// Payroll on HR's home: the pinned Pay periods, and the next one to be pinned as
+/// (`YYYY-MM`, the day it appears).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Pinned {
+    pub due: Vec<Due>,
+    pub next: Option<(String, String)>,
+}
+
+/// The inbox's payroll, for HR admins; an error for anyone else.
+#[server]
+pub async fn payroll_due() -> Result<Pinned, ServerFnError> {
+    let r = crate::auth::in_session(async |c, user| {
+        let due = store::due(c, &user, None).await?;
+        let next = store::next_due(c, &user, None).await?;
+        Ok(due.zip(next).map(|(due, next)| Pinned { due, next }))
+    })
+    .await
+    .map_err(|e| crate::internal("payroll due", e))?;
+    r.flatten()
+        .ok_or_else(|| ServerFnError::new("Only an HR admin can see payroll."))
+}
+
 /// What must be fixed before exporting, each as (what's wrong, where to fix it).
 fn flags(rows: &[Row]) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -766,7 +799,8 @@ pub fn PayrollColumns() -> impl IntoView {
 #[cfg(feature = "ssr")]
 pub mod store {
     use super::{
-        Columns, FIELDS, Mapping, Readiness, Row, csv, default_mapping, flags, form_rows, preview,
+        Columns, Due, FIELDS, Mapping, Readiness, Row, csv, default_mapping, flags, form_rows,
+        preview,
     };
     use crate::authorize::{Action, Target, actor, authorize};
     use crate::employees::{mask, per};
@@ -991,6 +1025,80 @@ pub mod store {
             base,
             rows,
         }))
+    }
+
+    /// The Pay periods to export at the instant `at` (else now): this one from 5 days before its
+    /// last day, and the one before, until exported. A Company founded after a period's window
+    /// opened is never asked for it. None unless `user` may export payroll.
+    // shortcut: a period older than last month's is no longer pinned.
+    pub async fn due(
+        c: &mut PgConnection,
+        user: &str,
+        at: Option<&str>,
+    ) -> sqlx::Result<Option<Vec<Due>>> {
+        let me = actor(c, user).await?;
+        if authorize(&me, Action::PayrollExport, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let rows: Vec<(String, String, i32, String)> = sqlx::query_as(
+            "with t as (
+                 select (coalesce($1::timestamptz, now()) at time zone time_zone)::date as today,
+                        (created_at at time zone time_zone)::date as founded, date_format
+                 from company)
+             select to_char(p.first, 'YYYY-MM'), p.last::text, p.last - t.today, t.date_format
+             from t,
+                  lateral (values (date_trunc('month', t.today)::date),
+                                  ((date_trunc('month', t.today) - interval '1 month')::date)) m (first),
+                  lateral (select m.first, (m.first + interval '1 month - 1 day')::date as last) p
+             where t.today >= p.last - 5 and t.founded < p.last - 5
+               and not exists (select from payroll_export x where x.period_start = p.first)
+             order by p.first",
+        )
+        .bind(at)
+        .fetch_all(c)
+        .await?;
+        Ok(Some(
+            rows.into_iter()
+                .map(|(month, last, days_left, dates)| Due {
+                    month,
+                    ends: crate::format::date(&last, &dates),
+                    days_left: days_left.into(),
+                })
+                .collect(),
+        ))
+    }
+
+    /// The next Pay period the inbox will pin, as (`YYYY-MM`, the day it appears, in the
+    /// Company's date format). Outer None unless `user` may export payroll.
+    pub async fn next_due(
+        c: &mut PgConnection,
+        user: &str,
+        at: Option<&str>,
+    ) -> sqlx::Result<Option<Option<(String, String)>>> {
+        let me = actor(c, user).await?;
+        if authorize(&me, Action::PayrollExport, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let row: Option<(String, String, String)> = sqlx::query_as(
+            "with t as (
+                 select (coalesce($1::timestamptz, now()) at time zone time_zone)::date as today,
+                        date_format
+                 from company)
+             select to_char(p.first, 'YYYY-MM'), (p.last - 5)::text, t.date_format
+             from t,
+                  lateral (select (date_trunc('month', t.today) + make_interval(months => n))::date
+                                      as first from generate_series(0, 2) n) m,
+                  lateral (select m.first, (m.first + interval '1 month - 1 day')::date as last) p
+             where p.last - 5 > t.today
+               and not exists (select from payroll_export x where x.period_start = p.first)
+             order by p.first limit 1",
+        )
+        .bind(at)
+        .fetch_optional(c)
+        .await?;
+        Ok(Some(row.map(|(month, on, dates)| {
+            (month, crate::format::date(&on, &dates))
+        })))
     }
 
     /// Each Employee's 16 export cells for the Pay period starting `first`, formatted as the
