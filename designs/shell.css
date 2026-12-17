@@ -29,6 +29,8 @@ body.kb kbd{display:inline-block}
 .btn.pri{background:var(--color-action);border-color:var(--color-action);color:var(--color-surface)}
 .btn.pri:hover{background:color-mix(in srgb,var(--color-action) 88%,#000)}
 .btn.pri kbd{background:rgba(255,255,255,.15);color:var(--color-surface);border-color:rgba(255,255,255,.3)}
+.btn.danger{background:var(--color-danger);border-color:var(--color-danger);color:var(--color-surface)}
+.btn.danger:hover{background:color-mix(in srgb,var(--color-danger) 88%,#000)}
 .btn.sm{min-height:var(--size-control-sm);font-size:var(--text-sm);padding:0 10px}
 .link{color:var(--color-action);font-weight:500;text-decoration:none;font-size:var(--text-sm)}
 .link:hover{text-decoration:underline}

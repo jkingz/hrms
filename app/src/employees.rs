@@ -15,7 +15,7 @@ pub const LIMIT: i64 = 200;
 pub const FULL: &str = "Your company has 200 people, the most HRMS holds. Archive someone who has left to add another.";
 
 /// What S11 needs: the Company's date format, number format and currency, its active
-/// Departments and its current Employees (id, name), who can each be a Manager.
+/// Departments and its current Employees who aren't leaving (id, name), who can each be a Manager.
 pub async fn form(c: &mut PgConnection) -> sqlx::Result<NewForm> {
     let (date_format, number_format, currency) =
         sqlx::query_as("select date_format, number_format, currency::text from company")
@@ -28,7 +28,7 @@ pub async fn form(c: &mut PgConnection) -> sqlx::Result<NewForm> {
     .await?;
     let people = sqlx::query_as(
         "select id::text, first_name || ' ' || last_name from employee
-         where delete_after is null order by first_name, last_name",
+         where delete_after is null and end_date is null order by first_name, last_name",
     )
     .fetch_all(c)
     .await?;
@@ -75,7 +75,7 @@ pub async fn add(
     );
     let (known_department, known_manager): (bool, bool) = sqlx::query_as(
         "select $1 = '' or exists (select from department where id::text = $1 and archived_at is null),
-                $2 = '' or exists (select from employee where id::text = $2 and delete_after is null)",
+                $2 = '' or exists (select from employee where id::text = $2 and delete_after is null and end_date is null)",
     )
     .bind(department)
     .bind(manager)
@@ -447,6 +447,8 @@ pub async fn profile(
             recent: vec![],
             stamps: vec![],
             data_download: false,
+            offboard: false,
+            last_day: None,
             leave: None,
         },
     )))
@@ -984,7 +986,7 @@ pub async fn save(
     }
     let (known_department, known_manager, fits_start): (bool, bool, bool) = sqlx::query_as(
         "select $2 = '' or exists (select from department where id::text = $2 and archived_at is null),
-                $3 = '' or $3 <> $1 and exists (select from employee where id::text = $3 and delete_after is null),
+                $3 = '' or $3 <> $1 and exists (select from employee where id::text = $3 and delete_after is null and end_date is null),
                 coalesce((select end_date is null or end_date >= nullif($4, '')::date
                           from employee where id::text = $1), false)
                 and not exists (select from pay_rate where employee_id::text = $1
@@ -1122,7 +1124,7 @@ fn describe(entity: &str, field: &str) -> (&'static str, String) {
 
 /// S10: one Employee's Field history, newest first, up to 200 changes. What the viewer may not
 /// see is left out: pay and Bank and ID rows without `sensitive`, Documents without `documents`,
-/// and the Rehire link without `hr`. Pay amounts and Bank and ID values are never returned, so
+/// and the Rehire link and the reason someone left without `hr`. Pay amounts and Bank and ID values are never returned, so
 /// they can't reach the first render (TRD §4).
 pub async fn history_of(
     c: &mut PgConnection,
@@ -1173,7 +1175,7 @@ pub async fn history_of(
            and ($3 or fc.entity <> 'document')
            and ($2 or not exists (select 1 from document d join document_kind k on k.id = d.kind_id
                                   where fc.entity = 'document' and d.id = fc.entity_id and k.sensitive))
-           and ($4 or fc.field <> 'previous_employee_id')
+           and ($4 or fc.field not in ('previous_employee_id', 'offboard_reason'))
          order by fc.changed_at desc, fc.id desc
          limit 200",
     )

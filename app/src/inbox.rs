@@ -550,20 +550,38 @@ fn plural(n: usize) -> &'static str {
 }
 
 /// S7's empty state, once setup is done and nothing needs HR, or a Manager.
-// shortcut: "Coming up" lists only payroll: leavers' last days arrive with offboarding (S13), expiring documents in M7
+// shortcut: "Coming up" lists the next payroll and leavers' last days; expiring documents arrive with their reminders (#207)
 #[component]
-fn UpToDate(hr: bool, next: Option<(String, String)>) -> impl IntoView {
-    let coming = next.map(|(month, on)| {
+fn UpToDate(
+    hr: bool,
+    next: Option<(String, String)>,
+    leavers: Vec<(String, String, String)>,
+) -> impl IntoView {
+    let any = next.is_some() || !leavers.is_empty();
+    let payroll = next.map(|(month, on)| {
         let title = crate::payroll::month_title(&month);
         let month = title.split(' ').next().unwrap_or_default();
         view! {
-            <ul class="mt-4 grid w-full rounded-lg border border-line bg-surface text-left" aria-label="Coming up">
-                <li class="grid px-4 py-3">
-                    <span class="font-medium text-ink">{format!("Payroll export · {month}")}</span>
-                    <span class="text-sm text-ink-2">{format!("Opens here on {on}, 5 days before the period closes")}</span>
-                </li>
-            </ul>
+            <li class="grid px-4 py-3">
+                <span class="font-medium text-ink">{format!("Payroll export · {month}")}</span>
+                <span class="text-sm text-ink-2">{format!("Opens here on {on}, 5 days before the period closes")}</span>
+            </li>
         }
+    });
+    let leaving = leavers
+        .into_iter()
+        .map(|(id, name, day)| view! {
+            <li class="grid px-4 py-3">
+                <a class="font-medium text-ink underline" href=format!("/people/{id}")>{name}</a>
+                <span class="text-sm text-ink-2">{format!("Last day {day}")}</span>
+            </li>
+        })
+        .collect_view();
+    let coming = any.then(|| view! {
+        <ul class="mt-4 grid w-full divide-y divide-line-2 rounded-lg border border-line bg-surface text-left" aria-label="Coming up">
+            {payroll}
+            {leaving}
+        </ul>
     });
     let says = if hr {
         "Nothing needs you right now. New requests, profile changes and reminders will show up here."
@@ -695,7 +713,7 @@ pub fn home(
                 .into_any()
         }
         Some((Ok(payroll), Ok(_), Ok(_), Ok(_))) if setup_done && !setup => {
-            view! { <UpToDate hr next=payroll.next/> }.into_any()
+            view! { <UpToDate hr next=payroll.next leavers=payroll.leavers/> }.into_any()
         }
         Some((Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e))) if !setup => {
             let m = failure(Some(Err::<(), _>(e))).unwrap_or_else(|| INTERNAL.into());

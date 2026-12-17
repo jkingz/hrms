@@ -308,12 +308,13 @@ pub struct Due {
     pub days_left: i64,
 }
 
-/// Payroll on HR's home: the pinned Pay periods, and the next one to be pinned as
-/// (`YYYY-MM`, the day it appears).
+/// What's dated on HR's home: the pinned Pay periods, the next one to be pinned as
+/// (`YYYY-MM`, the day it appears), and who is leaving as (id, name, last day) (#203).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pinned {
     pub due: Vec<Due>,
     pub next: Option<(String, String)>,
+    pub leavers: Vec<(String, String, String)>,
 }
 
 /// The inbox's payroll, for HR admins; an error for anyone else.
@@ -322,7 +323,11 @@ pub async fn payroll_due() -> Result<Pinned, ServerFnError> {
     let r = crate::auth::in_session(async |c, user| {
         let due = store::due(c, &user, None).await?;
         let next = store::next_due(c, &user, None).await?;
-        Ok(due.zip(next).map(|(due, next)| Pinned { due, next }))
+        let leavers = crate::offboard::store::leavers(c, &user).await?;
+        Ok(due
+            .zip(next)
+            .zip(leavers)
+            .map(|((due, next), leavers)| Pinned { due, next, leavers }))
     })
     .await
     .map_err(|e| crate::internal("payroll due", e))?;
