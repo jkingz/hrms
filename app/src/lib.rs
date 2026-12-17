@@ -26,6 +26,7 @@ pub mod inbox;
 pub mod invites;
 mod keys;
 pub mod leave;
+pub mod offboard;
 pub mod payroll;
 mod phone;
 pub mod review;
@@ -107,6 +108,7 @@ pub fn App() -> impl IntoView {
                     <Route path=(StaticSegment("people"), StaticSegment("invite")) view=invites::InviteTeamPage/>
                     // in order, so S9 and its Record leave arrive complete without JavaScript (#156)
                     <Route path=(StaticSegment("people"), ParamSegment("id")) view=ProfilePage ssr=SsrMode::InOrder/>
+                    <Route path=(StaticSegment("people"), ParamSegment("id"), StaticSegment("offboard")) view=offboard::OffboardPage ssr=SsrMode::InOrder/>
                     <Route path=(StaticSegment("inbox"), StaticSegment("requests"), ParamSegment("id")) view=review::ReviewPage ssr=SsrMode::InOrder/>
                 </ParentRoute>
             </Routes>
@@ -541,6 +543,10 @@ pub struct Record {
     pub stamps: Vec<(String, String)>,
     /// For HR (`DownloadEmployeeData`), once archived: offer their data download (#116).
     pub data_download: bool,
+    /// For HR (`Offboard`), unless archived: offer S13.
+    pub offboard: bool,
+    /// With `offboard`, their last day as shown, once they are leaving.
+    pub last_day: Option<String>,
     /// For HR and their Manager (`ViewTeamLeave`): their Balances and coming leave (#156).
     pub leave: Option<leave::LeaveOnProfile>,
 }
@@ -763,6 +769,16 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         // HR always gets Completeness above, so None means archived
         record.data_download = authorize(&me, Action::DownloadEmployeeData, &target).is_ok()
             && record.completeness.is_none();
+        record.offboard =
+            authorize(&me, Action::Offboard, &target).is_ok() && record.completeness.is_some();
+        if record.offboard {
+            let end: Option<String> =
+                sqlx::query_scalar("select end_date::text from employee where id::text = $1")
+                    .bind(&id)
+                    .fetch_one(&mut *c)
+                    .await?;
+            record.last_day = end.map(|d| format::date(&d, &record.date_format));
+        }
         if authorize(&me, Action::ViewTeamLeave, &target).is_ok() {
             // HR always gets Completeness, so None means archived: nothing more to record
             let can = authorize(&me, Action::RecordLeave, &target).is_ok()
@@ -3532,6 +3548,13 @@ fn ProfilePage() -> impl IntoView {
                                     })}
                                     {record.data_download.then(|| view! {
                                         <a class="btn mt-2" href=format!("/people/{id}/data.zip") download>"Download their data"</a>
+                                    })}
+                                    {record.offboard.then(|| {
+                                        let href = format!("/people/{id}/offboard");
+                                        match record.last_day.clone() {
+                                            Some(day) => view! { <p class="text-sm text-ink-2">"Leaving. "<a class="underline" href=href>{format!("Last day {day}")}</a></p> }.into_any(),
+                                            None => view! { <a class="btn mt-2" href=href>"Offboard"</a> }.into_any(),
+                                        }
                                     })}
                                 </div>
                             </div>

@@ -266,7 +266,14 @@ mod tests {
             role: Role::Employee,
             employee_id: ME,
         };
-        for action in [ManageSettings, DecideChange, Import, PayrollExport, Invite] {
+        for action in [
+            ManageSettings,
+            DecideChange,
+            Import,
+            PayrollExport,
+            Invite,
+            Offboard,
+        ] {
             assert_eq!(
                 authorize(&hr, action, &Target::Company),
                 Ok(()),

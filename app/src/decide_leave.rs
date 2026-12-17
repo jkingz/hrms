@@ -977,6 +977,9 @@ pub mod store {
             other => {
                 let why = match other {
                     Err(Refusal::NoSuchType) => format!("{kind} leave isn't offered any more."),
+                    Err(Refusal::AfterLastDay(day)) => {
+                        format!("{first}'s last day is {}.", crate::format::date(&day, &fmt))
+                    }
                     Err(_) => "choose a first and a last day.".to_owned(),
                     Ok(p) => match p.overlap {
                         Some((_, s, e)) => {

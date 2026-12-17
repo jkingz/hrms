@@ -366,6 +366,11 @@ fn say(r: &store::Refusal, date_format: &str, number_format: &str, name: Option<
             "These days are all weekends or holidays, so there's nothing to request.".into()
         }
         NoteTooLong => "Keep the note to 500 characters.".into(),
+        AfterLastDay(day) => {
+            let whose = name.map_or("Your".to_owned(), |n| format!("{n}'s"));
+            let day = crate::format::date(day, date_format);
+            format!("{whose} last day is {day}. Choose days up to then.")
+        }
         Short {
             left,
             need,
@@ -1130,6 +1135,8 @@ pub mod store {
         BadDates,
         NoWorkingDays,
         NoteTooLong,
+        /// They are leaving, and this ISO day is their last (#203).
+        AfterLastDay(String),
         /// `left` days available for `need`; `as_unpaid` when the rest may go as Unpaid days.
         Short {
             left: f64,
@@ -1277,6 +1284,16 @@ pub mod store {
         let Some(months) = count::working_days(start, end, &days) else {
             return Ok(Err(Refusal::BadDates));
         };
+        let last_day: Option<String> = sqlx::query_scalar(
+            "select end_date::text from employee where id = $1::uuid and end_date < $2::date",
+        )
+        .bind(employee)
+        .bind(end)
+        .fetch_optional(&mut *c)
+        .await?;
+        if let Some(day) = last_day {
+            return Ok(Err(Refusal::AfterLastDay(day)));
+        }
         let mut years: Vec<(i64, Option<f64>, u32)> = Vec::new();
         let mut kind_now = None;
         for (m, d) in &months {
