@@ -83,6 +83,18 @@ test("S13: HR offboards someone, moving their report and cancelling later leave"
   await expect(page.getByRole("link", { name: `Last day ${iso(15)}` })).toBeVisible();
   await expect(page.getByText("No pending or coming leave.")).toBeVisible();
 
+  // #204: called off without JavaScript; Dan is employed again, and his leave stays cancelled
+  const off = await browser.newContext({ ...info.project.use, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const bare = await off.newPage();
+  await bare.goto(`/people/${danId}/offboard`);
+  await expect(bare.getByText("won't be restored")).toBeVisible();
+  await bare.getByRole("button", { name: "Cancel offboarding" }).click();
+  await expect(bare).toHaveURL(new RegExp(`/people/${danId}$`));
+  await expect(bare.getByRole("link", { name: "Offboard" })).toBeVisible();
+  await off.close();
+  await page.reload();
+  await expect(page.getByText("No pending or coming leave.")).toBeVisible();
+
   // with JavaScript too, for Ruth, who has no reports or leave
   const ruthId = psql(`select id from employee where work_email = '${ruth}'`);
   await page.goto(`/people/${ruthId}/offboard?last=${iso(15)}`);
@@ -90,6 +102,16 @@ test("S13: HR offboards someone, moving their report and cancelling later leave"
   await page.getByRole("combobox", { name: "Reason" }).selectOption("Retired");
   await page.getByRole("button", { name: "Offboard Ruth" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ruth's last day" })).toBeVisible();
+  // and called off with it
+  await page.getByRole("button", { name: "Cancel offboarding" }).click();
+  await expect(page).toHaveURL(new RegExp(`/people/${ruthId}$`));
+  await expect(page.getByRole("link", { name: "Offboard" })).toBeVisible();
+  // once the last day has passed there is nothing to cancel
+  psql(`update employee set end_date = '${iso(-3)}' where id = '${ruthId}'`);
+  await page.goto(`/people/${ruthId}/offboard`);
+  await expect(page.getByText("can't be cancelled")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel offboarding" })).toHaveCount(0);
+  await fine(page);
 
   // the only HR admin can't go
   const jordanId = psql(`select manager_id from employee where work_email = '${ruth}'`);
