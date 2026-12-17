@@ -769,6 +769,38 @@ pub mod store {
         Ok(Ok(()))
     }
 
+    /// Archives every Employee whose last day is over in the Company's time zone (TRD §9, §10):
+    /// sets the Purge date, disables their login and ends their sessions, with Field history
+    /// (`system`). Only those without a Purge date, so it's safe to repeat and catches up.
+    // shortcut: runs hourly, so a login and the edits behind `delete_after` outlive the last day by up to an hour; check the date there if that matters
+    pub async fn archive(c: &mut PgConnection) -> sqlx::Result<()> {
+        sqlx::query(
+            "with gone as (
+                 update employee e set version = e.version + 1,
+                        delete_after = (e.end_date + make_interval(months => co.retention_months))::date
+                 from company co
+                 where co.id = e.company_id and e.delete_after is null
+                   and e.end_date < (now() at time zone co.time_zone)::date
+                 returning e.id, e.company_id, e.delete_after
+             ),
+             off as (
+                 update app_user u set disabled_at = now() from gone
+                 where u.employee_id = gone.id and u.disabled_at is null
+                 returning u.id, u.company_id, u.employee_id, u.disabled_at
+             ),
+             ended as (
+                 delete from session s using app_user u, gone where u.id = s.user_id and u.employee_id = gone.id
+             )
+             insert into field_change (company_id, employee_id, entity, entity_id, field, new_value, source)
+             select company_id, id, 'employee', id, 'delete_after', delete_after::text, 'system'::change_source from gone
+             union all
+             select company_id, employee_id, 'app_user', id, 'disabled_at', disabled_at::text, 'system' from off",
+        )
+        .execute(c)
+        .await
+        .map(|_| ())
+    }
+
     /// Who is leaving, soonest first, as (id, name, last day); None unless `user` may offboard.
     pub async fn leavers(
         c: &mut PgConnection,

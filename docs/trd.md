@@ -48,7 +48,7 @@ One deployable binary, one database, one file store.
 - **Invites** (F2): a single-use token, valid 7 days, shown to HR as a link to copy. Resending one revokes the old one.
 - **Forgotten password:** there's no email in v1, so HR issues a reset link the same way as an invite. HR admins reset each other. A sole HR admin who is locked out needs operator help (a support runbook item).
 - **The last HR admin:** an HR admin can't be offboarded or changed to the Employee role while they are the only HR admin whose login isn't disabled.
-- Offboarding: on the last working day, the scheduled job sets `disabled_at` and deletes the person's sessions.
+- Offboarding: once the last working day is over, the scheduled job sets `disabled_at` and deletes the person's sessions.
 
 ### Permissions
 One function, `authorize(actor, action, target)`, decides every permission. Every server function calls it first. UI hiding is a convenience, never the control.
@@ -141,7 +141,7 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
 
 - **Employment status is derived from dates, never stored:** `upcoming` before `start_date`, `employed`, `leaving` once `end_date` is set, `archived` after `end_date`. **Login status** is derived from `app_user`: none, invited (no password yet), active, disabled. There are no draft employees: a record exists once name, work email and start date are saved.
 - **Offboarding** sets `end_date` and the reason (status becomes `leaving`). Cancelling it, through the last day, clears them; leave it cancelled and direct reports it moved stay as they are. HR can't confirm it while the person still has direct reports. Confirming cancels any pending or approved leave after the end date (written to field history); S13 lists it first. Leave that starts by the end date and ends after it blocks the confirm until its dates change, and no leave can be requested past the end date. S13 moves each direct report to a new manager (or none) as it confirms; leave already waiting on the leaver stays with them until their login is disabled, then goes to HR (§6). The end date is today or later. An HR admin who is leaving doesn't count as the one who stays (§3). The remaining balance is shown for HR to settle by hand.
-- **On the last working day** (scheduled job): login disabled, the record becomes read-only (it is `archived` from the next day), and `delete_after = end_date + company.retention_months`.
+- **Once the last working day is over** (scheduled job, in the company's time zone): login disabled, sessions ended, the record becomes read-only, and `delete_after = end_date + company.retention_months`. A missed day is caught up. Only HR can open an archived record. Every edit to it is refused, including changing or cancelling its leave; leave still pending then can be approved or declined, since the last pay period waits on it. Proposed changes still pending drop out of the inbox.
 - **Purge** (scheduled job, daily):
   - 30 days ahead: notifies HR of upcoming deletions.
   - On the date: runs `SET LOCAL app.purge = 'on'` and deletes the employee. Their history, documents, leave and user account are removed by cascade.
@@ -157,7 +157,7 @@ These run hourly, take a Postgres advisory lock (so only one copy runs), and are
 
 | Job | Does |
 |---|---|
-| Offboarding | Disables logins and archives records on `end_date` |
+| Last day | Disables logins and archives records once `end_date` is over |
 | Retention purge | Gives 30 days' notice, then deletes (§9) |
 | Document expiry | Notifies HR 30 and 7 days before `expires_on` |
 | Clean-up | Deletes expired sessions, invites and unfinished import jobs older than 30 days |

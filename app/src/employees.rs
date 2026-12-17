@@ -344,8 +344,10 @@ pub(crate) async fn history(
     Ok(())
 }
 
-/// A current Employee as stored, with every JOB then PERSONAL field as text ("" when unset).
+/// An Employee as stored, with every JOB then PERSONAL field as text ("" when unset).
 struct Current {
+    /// Once archived: their last day and Purge date, ISO.
+    archived: Option<(String, String)>,
     version: i32,
     date_format: String,
     manager_id: Option<String>,
@@ -366,18 +368,25 @@ async fn current(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<Current>
                 e.start_date::text,
                 e.first_name, e.last_name, coalesce(e.phone, ''),
                 coalesce(e.date_of_birth::text, ''), coalesce(e.personal_email::text, ''),
-                coalesce(e.address, '')
+                coalesce(e.address, ''),
+                case when e.delete_after is not null or e.end_date < (now() at time zone co.time_zone)::date
+                     then array[e.end_date, coalesce(e.delete_after, e.end_date + make_interval(months => co.retention_months))::date]::text[] end
          from employee e
          join company co on co.id = e.company_id
          left join department d on d.id = e.department_id
          left join employee m on m.id = e.manager_id
-         where e.id::text = $1 and e.delete_after is null",
+         where e.id::text = $1",
     )
     .bind(id)
     .fetch_optional(c)
     .await?;
     let Some(r) = row else { return Ok(None) };
+    let archived: Option<Vec<Option<String>>> = r.try_get(7 + JOB.len() + PERSONAL.len())?;
     Ok(Some(Current {
+        archived: archived.and_then(|d| match d.as_slice() {
+            [last, Some(purge)] => Some((last.clone().unwrap_or_default(), purge.clone())),
+            _ => None,
+        }),
         version: r.try_get(0)?,
         date_format: r.try_get(1)?,
         manager_id: r.try_get(2)?,
@@ -395,8 +404,8 @@ fn is_date(field: &str) -> bool {
     matches!(field, "start_date" | "date_of_birth")
 }
 
-/// A current Employee's S9 record and their Manager's id (for `authorize`), or None when there
-/// is no such Employee in this Company. `edit` is left None for the caller to fill.
+/// An Employee's S9 record and their Manager's id (for `authorize`; no one's once archived), or
+/// None when there is no such Employee in this Company. `edit` is left None for the caller to fill.
 pub async fn profile(
     c: &mut PgConnection,
     id: &str,
@@ -425,9 +434,16 @@ pub async fn profile(
             ((*field).to_owned(), raw.clone(), shown)
         })
         .collect();
+    let archived = cur.archived.map(|(last, purge)| {
+        (
+            date(&last, &cur.date_format),
+            date(&purge, &cur.date_format),
+        )
+    });
     Ok(Some((
-        cur.manager_id,
+        cur.manager_id.filter(|_| archived.is_none()),
         Record {
+            archived,
             name: cur.name,
             work_email: cur.work_email,
             version: cur.version,
@@ -454,12 +470,11 @@ pub async fn profile(
     )))
 }
 
-/// A Rehire's archived Employee's end date, as shown; None once that record is Purged (the
+/// A Rehire's archived Employee, as (id, end date as shown); None once that record is Purged (the
 /// foreign key clears the link).
-// shortcut: plain text, not a link, until archived profiles open read-only in M7
-pub async fn previously(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<String>> {
-    let row: Option<(String, String)> = sqlx::query_as(
-        "select p.end_date::text, co.date_format from employee e
+pub async fn previously(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<(String, String)>> {
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "select p.id::text, p.end_date::text, co.date_format from employee e
          join employee p on p.id = e.previous_employee_id
          join company co on co.id = e.company_id
          where e.id::text = $1",
@@ -467,10 +482,10 @@ pub async fn previously(c: &mut PgConnection, id: &str) -> sqlx::Result<Option<S
     .bind(id)
     .fetch_optional(c)
     .await?;
-    Ok(row.map(|(end, f)| date(&end, &f)))
+    Ok(row.map(|(id, end, f)| (id, date(&end, &f))))
 }
 
-/// A current Employee's pay series as shown, newest first: each rate in the Company's money
+/// An Employee's pay series as shown, newest first: each rate in the Company's money
 /// format and a note saying whether it's in force (the latest one started on or before today
 /// in the Company's time zone), still to start, or earlier.
 pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Rate>> {
@@ -482,7 +497,6 @@ pub async fn pay(c: &mut PgConnection, id: &str) -> sqlx::Result<Vec<Rate>> {
                      else 'before' end,
                 co.currency::text, co.number_format, co.date_format
          from pay_rate p
-         join employee e on e.id = p.employee_id and e.delete_after is null
          join company co on co.id = p.company_id
          cross join lateral (select (now() at time zone co.time_zone)::date as today) t
          where p.employee_id::text = $1
@@ -971,7 +985,7 @@ pub async fn save(
         .bind(id)
         .execute(&mut *c)
         .await?;
-    let Some(cur) = current(c, id).await? else {
+    let Some(cur) = current(c, id).await?.filter(|e| e.archived.is_none()) else {
         return Ok(Err(crate::NO_ONE.to_owned()));
     };
     let mut new = cur.values.clone();
@@ -1110,6 +1124,7 @@ fn describe(entity: &str, field: &str) -> (&'static str, String) {
         "employee" => match (label(&JOB), label(&PERSONAL)) {
             (Some(l), _) => ("Job", l),
             (_, Some(l)) => ("Personal", l),
+            _ if field == "delete_after" => ("Job", "Deletion date".to_owned()),
             _ => ("Job", plain()),
         },
         "pay_rate" => ("Pay", format!("Pay {}", plain())),
@@ -1195,6 +1210,7 @@ pub async fn history_of(
                 let dated = [
                     "start_date",
                     "end_date",
+                    "delete_after",
                     "date_of_birth",
                     "effective_date",
                     "expires_on",

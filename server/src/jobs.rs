@@ -7,8 +7,15 @@ use std::{future::Future, pin::Pin, time::Duration};
 pub type JobFn =
     for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
 
-// shortcut: Offboarding, Purge and the rest arrive with their milestones.
-const JOBS: &[(&str, JobFn)] = &[("clean-up", CLEAN_UP), ("carry-over", CARRY_OVER)];
+// shortcut: Purge and the rest arrive with their milestones.
+const JOBS: &[(&str, JobFn)] = &[
+    ("last-day", LAST_DAY),
+    ("clean-up", CLEAN_UP),
+    ("carry-over", CARRY_OVER),
+];
+
+/// Last day (#205, TRD §9): archives whoever's last day is over.
+const LAST_DAY: JobFn = |c| Box::pin(app::offboard::store::archive(c));
 
 /// Carry-over (#158, TRD §6): last Leave year's unused days into this one, in the Company's
 /// time zone. Every round, not only on 1 January, so a missed day or a late change to last
@@ -290,5 +297,62 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, ["new draft", "old import"]);
+    }
+
+    /// One row per Employee: name, Purge date, version, login disabled, sessions left, Field history.
+    async fn archive_state(owner: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "select concat_ws('|', e.first_name, coalesce((e.delete_after - e.end_date > 0)::text, '-'), e.version,
+                    u.disabled_at is not null, (select count(*) from session s where s.user_id = u.id),
+                    (select string_agg(f.field || ' ' || f.source, ',' order by f.field) from field_change f where f.employee_id = e.id))
+             from employee e join app_user u on u.employee_id = e.id order by e.first_name",
+        )
+        .fetch_all(owner)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn the_last_day_job_archives_once_the_day_is_over_in_the_companys_time_zone(
+        owner: PgPool,
+    ) {
+        seed(&owner).await;
+        // Kiritimati is 25 hours ahead of Pago Pago: the day that is still on in B is over in A.
+        // Ana and Bo share it as their last day; Bea's passed a month ago, as after a missed run
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "update company set time_zone = 'Pacific/Kiritimati', retention_months = 12 where id = '{A}';
+             update company set time_zone = 'Pacific/Pago_Pago', retention_months = 24 where id = '{B}';
+             update employee set start_date = '2020-01-06', offboard_reason = 'Retired',
+                    end_date = (now() at time zone 'Pacific/Pago_Pago')::date - case first_name when 'Bea' then 30 else 0 end;
+             insert into app_user (company_id, employee_id, email) select company_id, id, work_email from employee;
+             insert into session (token_hash, user_id, expires_at)
+                select sha256(id::text::bytea), id, now() + interval '1 hour' from app_user"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        let archived = "delete_after system,disabled_at system";
+        for _ in 0..2 {
+            assert!(run_round(&pool, JOBS).await.unwrap());
+            assert_eq!(
+                archive_state(&owner).await,
+                [
+                    format!("Ana|true|2|t|0|{archived}"),
+                    format!("Bea|true|2|t|0|{archived}"),
+                    "Bo|-|1|f|1".to_owned(),
+                ]
+            );
+        }
+        let dates: Vec<(String, bool)> = sqlx::query_as(
+            "select e.first_name, e.delete_after = (e.end_date + make_interval(months => c.retention_months))::date
+                    and f.new_value = e.delete_after::text
+             from employee e join company c on c.id = e.company_id
+             join field_change f on f.employee_id = e.id and f.field = 'delete_after' order by 1",
+        )
+        .fetch_all(&owner)
+        .await
+        .unwrap();
+        assert_eq!(dates, [("Ana".to_owned(), true), ("Bea".to_owned(), true)]);
     }
 }

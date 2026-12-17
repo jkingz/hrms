@@ -103,10 +103,12 @@ pub async fn count(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<i64>
     if !allowed(c, user).await? {
         return Ok(None);
     }
-    // a Change request of several Proposed changes is one item (S12), so count requests
+    // a Change request of several Proposed changes is one item (S12), so count requests; an
+    // archived Employee's can't be decided any more
     sqlx::query_scalar(
         "select count(distinct r.id) from change_request_item i join change_request r on r.id = i.request_id
-         where r.status = 'pending' and i.status = 'pending'",
+         join employee e on e.id = r.employee_id
+         where r.status = 'pending' and i.status = 'pending' and e.delete_after is null",
     )
     .fetch_one(c)
     .await
@@ -137,7 +139,7 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
                                 from field_change f where f.employee_id = r.employee_id
                                   and f.entity not in ('change_request', 'change_request_item')
                                 order by f.id desc limit 1) l on true
-             where r.status = 'pending' and i.status = 'pending'
+             where r.status = 'pending' and i.status = 'pending' and e.delete_after is null
              order by r.submitted_at, i.field",
     )
     .fetch_all(&mut *c)

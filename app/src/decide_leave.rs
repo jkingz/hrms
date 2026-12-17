@@ -392,6 +392,8 @@ pub mod store {
     const STARTED: &str =
         "This leave has started, so it can't be cancelled. Ask HR to change its dates.";
     const NO_REASON: &str = "Couldn't decline: give a reason, which the Employee will see.";
+    const ARCHIVED: &str =
+        "This person has left, so their leave can't be changed. Their record is read-only.";
     const LONG_REASON: &str = "Couldn't decline: keep the reason to 500 characters.";
 
     /// Whose request, and who approves it: (employee, approver).
@@ -441,6 +443,15 @@ pub mod store {
     async fn started(c: &mut PgConnection, start: &str) -> sqlx::Result<bool> {
         sqlx::query_scalar("select $1::date <= (now() at time zone time_zone)::date from company")
             .bind(start)
+            .fetch_one(c)
+            .await
+    }
+
+    /// Whether `employee` is archived, so their leave can't be changed or called off. Leave still
+    /// pending then can be decided: their last Pay period waits on it.
+    async fn archived(c: &mut PgConnection, employee: &str) -> sqlx::Result<bool> {
+        sqlx::query_scalar("select delete_after is not null from employee where id::text = $1")
+            .bind(employee)
             .fetch_one(c)
             .await
     }
@@ -683,13 +694,16 @@ pub mod store {
             };
             history.push((what, on));
         }
+        let archived = archived(c, &employee).await?;
         Ok(Some(Request {
             id: id.to_owned(),
             can_decide: status == "pending" && may_decide(&me, &owner),
             overriding: status == "pending" && decides_as(&me, &owner) == Some(true),
-            can_redate: matches!(status.as_str(), "pending" | "approved")
+            can_redate: !archived
+                && matches!(status.as_str(), "pending" | "approved")
                 && may_redate(&me, &owner),
             call_off: match status.as_str() {
+                _ if archived => None,
                 "pending" if may_call_off(&me, &owner) => Some("withdraw".into()),
                 "approved" if may_call_off(&me, &owner) && !started(c, &start).await? => {
                     Some("cancel".into())
@@ -847,8 +861,12 @@ pub mod store {
         };
         let own = employee == me.employee_id.to_string();
         let approver_is_me = approver.as_deref() == Some(me.employee_id.to_string().as_str());
+        let gone = archived(c, &employee).await?;
         if !may_call_off(&me, &(employee, approver)) {
             return Ok(Err(NOT_THEIRS.into()));
+        }
+        if gone {
+            return Ok(Err(ARCHIVED.into()));
         }
         let new = match status.as_str() {
             "pending" => "withdrawn",
@@ -942,6 +960,9 @@ pub mod store {
         let owner = (employee.clone(), approver.clone());
         if !may_redate(&me, &owner) {
             return Ok(Err(ONLY_HR.into()));
+        }
+        if archived(c, &employee).await? {
+            return Ok(Err(ARCHIVED.into()));
         }
         if !matches!(status.as_str(), "pending" | "approved") {
             return Ok(Err(DECIDED.into()));
