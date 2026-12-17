@@ -56,7 +56,7 @@ pub async fn export_archived(
     }
     let archived: bool = sqlx::query_scalar(
         "select exists (select from employee e join company co on co.id = e.company_id
-                        where e.id = $1::uuid and e.delete_after is null
+                        where e.id = $1::uuid
                           and e.end_date < (now() at time zone co.time_zone)::date)",
     )
     .bind(employee)

@@ -627,8 +627,8 @@ async fn a_rehire_reuses_the_archived_email_and_links_until_the_old_record_is_pu
     .unwrap();
     assert_eq!(logged, [old.as_str()]);
     assert_eq!(
-        previously(&mut c, &new).await.unwrap().as_deref(),
-        Some("2025-06-30")
+        previously(&mut c, &new).await.unwrap(),
+        Some((old.clone(), "2025-06-30".to_owned()))
     );
 
     // a Purge (the scheduled job's path) clears the link

@@ -503,7 +503,7 @@ pub const SENSITIVE: [(&str, &str); 6] = [
     ("tax_id", "Tax ID"),
 ];
 
-/// S9 for one current Employee, read at `version`. `fields` holds each JOB and PERSONAL field
+/// S9 for one Employee, read at `version`. `fields` holds each JOB and PERSONAL field
 /// as (field, stored value or "", as shown or None when unset); Personal is left out for
 /// whoever may not see it. `edit` is what an editor picks from (active Departments, current
 /// Employees, each (id, name)), and None for whoever may not edit.
@@ -513,13 +513,15 @@ pub struct Record {
     pub work_email: String,
     pub version: i32,
     pub date_format: String,
+    /// Once archived, so read-only: their last day and Purge date, as shown.
+    pub archived: Option<(String, String)>,
     pub fields: Vec<(String, String, Option<String>)>,
     pub edit: Option<Choices>,
     /// Whether they have pay on record, for whoever may reveal it (`RevealPay`); the amount
     /// itself only comes from `reveal_pay` (TRD §4).
     pub pay: Option<bool>,
-    /// For HR (`ViewRehireLink`): the end date of the archived Employee this one is a Rehire of.
-    pub previously: Option<String>,
+    /// For HR (`ViewRehireLink`): the archived Employee this one is a Rehire of, as (id, end date).
+    pub previously: Option<(String, String)>,
     /// For HR (`EditPay`): the Company's currency and number format, for adding a rate.
     pub pay_form: Option<(String, String)>,
     /// For whoever may reveal them (`RevealSensitive`): each SENSITIVE field as masked, or None
@@ -714,7 +716,7 @@ pub async fn add_employee(
     }
 }
 
-/// S9 for one current Employee, for whoever may see them in the directory (`ViewDirectory`):
+/// S9 for one Employee, read-only once archived, for whoever may see them in the directory (`ViewDirectory`):
 /// Personal only for `ViewPersonal`, and what editing needs only for `EditJob` and
 /// `EditPersonal`. Someone they may not see reads the same as no one.
 #[server]
@@ -726,6 +728,7 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             return Ok(None);
         };
         let target = employee_target(&id, manager_id)?;
+        let current = record.archived.is_none();
         if authorize(&me, Action::ViewDirectory, &target).is_err() {
             return Ok(None);
         }
@@ -740,7 +743,7 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         if authorize(&me, Action::RevealPay, &target).is_ok() {
             record.pay = Some(employees::has_pay(c, &id).await?);
         }
-        if authorize(&me, Action::EditPay, &target).is_ok() {
+        if current && authorize(&me, Action::EditPay, &target).is_ok() {
             record.pay_form = Some(
                 sqlx::query_as("select currency::text, number_format from company")
                     .fetch_one(&mut *c)
@@ -750,7 +753,7 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
         if authorize(&me, Action::RevealSensitive, &target).is_ok() {
             record.sensitive = Some(employees::sensitive(c, &id).await?);
         }
-        record.edit_sensitive = authorize(&me, Action::EditSensitive, &target).is_ok();
+        record.edit_sensitive = current && authorize(&me, Action::EditSensitive, &target).is_ok();
         if authorize(&me, Action::ViewFieldHistory, &target).is_ok() {
             record.history = Some(
                 employees::history_of(
@@ -807,7 +810,7 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
             Action::EditPersonal,
             &target,
         ));
-        if edit.is_ok() {
+        if current && edit.is_ok() {
             let (.., departments, people) = employees::form(c).await?;
             record.edit = Some((departments, people));
         }
@@ -822,19 +825,8 @@ pub async fn employee_profile(id: String) -> Result<Record, ServerFnError> {
 /// and committed before the value is returned; if the log write fails, nothing is.
 #[server]
 pub async fn reveal_pay(id: String) -> Result<Vec<Rate>, ServerFnError> {
-    use authorize::{Action, actor, authorize};
     let r = auth::in_session(async |c, user| {
-        let me = actor(c, &user).await?;
-        let manager_id: Option<Option<String>> = sqlx::query_scalar(
-            "select manager_id::text from employee where id::text = $1 and delete_after is null",
-        )
-        .bind(&id)
-        .fetch_optional(&mut *c)
-        .await?;
-        let Some(manager_id) = manager_id else {
-            return Ok(None);
-        };
-        if authorize(&me, Action::RevealPay, &employee_target(&id, manager_id)?).is_err() {
+        if !may_read(c, &user, &id, authorize::Action::RevealPay).await? {
             return Ok(None);
         }
         employees::reveal_pay(c, &user, &id).await
@@ -887,25 +879,8 @@ pub async fn add_pay_rate(
 /// is logged and committed before the value is returned; if the log write fails, nothing is.
 #[server]
 pub async fn reveal_sensitive(id: String, field: String) -> Result<String, ServerFnError> {
-    use authorize::{Action, actor, authorize};
     let r = auth::in_session(async |c, user| {
-        let me = actor(c, &user).await?;
-        let manager_id: Option<Option<String>> = sqlx::query_scalar(
-            "select manager_id::text from employee where id::text = $1 and delete_after is null",
-        )
-        .bind(&id)
-        .fetch_optional(&mut *c)
-        .await?;
-        let Some(manager_id) = manager_id else {
-            return Ok(None);
-        };
-        if authorize(
-            &me,
-            Action::RevealSensitive,
-            &employee_target(&id, manager_id)?,
-        )
-        .is_err()
-        {
+        if !may_read(c, &user, &id, authorize::Action::RevealSensitive).await? {
             return Ok(None);
         }
         employees::reveal_sensitive(c, &user, &id, &field).await
@@ -979,6 +954,28 @@ async fn may(
         authorize::authorize(&me, action, &employee_target(id, manager_id)?)
             .map_err(|_| "Only HR admins can edit this.".to_owned()),
     )
+}
+
+/// Whether `user` may read what `action` covers of Employee `id`, archived or not. An archived
+/// Employee is no one's Direct report, so only HR can.
+#[cfg(feature = "ssr")]
+pub(crate) async fn may_read(
+    c: &mut sqlx::PgConnection,
+    user: &str,
+    id: &str,
+    action: authorize::Action,
+) -> sqlx::Result<bool> {
+    let me = authorize::actor(c, user).await?;
+    let manager_id: Option<Option<String>> = sqlx::query_scalar(
+        "select case when delete_after is null then manager_id::text end from employee where id::text = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some(manager_id) = manager_id else {
+        return Ok(false);
+    };
+    Ok(authorize::authorize(&me, action, &employee_target(id, manager_id)?).is_ok())
 }
 
 /// S9 Emergency contacts (#72): adds one last (`contact` empty) or edits one, for
@@ -3522,12 +3519,16 @@ fn ProfilePage() -> impl IntoView {
                         let shown = |f: &str| record.fields.iter().find(|(k, ..)| k == f).and_then(|(.., v)| v.clone());
                         let meta = [shown("job_title"), shown("department_id")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
                         let personal = record.fields.len() > JOB.len();
+                        let first = name.split_whitespace().next().unwrap_or_default().to_owned();
                         view! {
                             <Title text=format!("{name} — HRMS")/>
                             <div class="flex items-center gap-3">
                                 <span class="av" aria-hidden="true">{initials}</span>
                                 <div>
-                                    <h1 class="text-xl font-semibold text-ink">{name}</h1>
+                                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                        <h1 class="text-xl font-semibold text-ink">{name}</h1>
+                                        {record.archived.is_some().then(|| view! { <span class="chip">"Archived"</span> })}
+                                    </div>
                                     <p class="text-sm text-ink-2">{meta}</p>
                                     {record.completeness.clone().map(|missing| {
                                         // rounds down, so 100% only when nothing is missing
@@ -3543,8 +3544,8 @@ fn ProfilePage() -> impl IntoView {
                                             </p>
                                         }
                                     })}
-                                    {record.previously.clone().map(|end| view! {
-                                        <p class="text-sm text-ink-3">{format!("Previously employed until {end}")}</p>
+                                    {record.previously.clone().map(|(old, end)| view! {
+                                        <p class="text-sm text-ink-3">"Previously "<a class="underline" href=format!("/people/{old}")>{format!("employed until {end}")}</a></p>
                                     })}
                                     {record.data_download.then(|| view! {
                                         <a class="btn mt-2" href=format!("/people/{id}/data.zip") download>"Download their data"</a>
@@ -3558,6 +3559,11 @@ fn ProfilePage() -> impl IntoView {
                                     })}
                                 </div>
                             </div>
+                            {record.archived.clone().map(|(last, purge)| view! {
+                                <p class="max-w-200 rounded-lg border border-line bg-surface-muted px-6 py-4 text-ink-2">
+                                    {format!("{first}'s last day was {last}. This record is read-only, and will be deleted on {purge}.")}
+                                </p>
+                            })}
                             <Section id=id.clone() section="job" title="Job" fields=&JOB record=record.clone() save/>
                             {record.pay.map(|has| view! {
                                 <PaySection id=id.clone() has form=record.pay_form.clone() date_format=record.date_format.clone() stamps=record.stamps.clone()/>

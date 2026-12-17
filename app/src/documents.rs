@@ -93,10 +93,10 @@ pub async fn kinds(
 /// One Employee's Documents, newest first, for whoever may see them (`ViewDocuments`); a
 /// sensitive kind's only for whoever may reveal it (`RevealSensitive`). None for anyone else.
 pub async fn list(c: &mut PgConnection, user: &str, id: &str) -> sqlx::Result<Option<Vec<Doc>>> {
-    if !may(c, user, id, Action::ViewDocuments).await? {
+    if !crate::may_read(c, user, id, Action::ViewDocuments).await? {
         return Ok(None);
     }
-    let sensitive = may(c, user, id, Action::RevealSensitive).await?;
+    let sensitive = crate::may_read(c, user, id, Action::RevealSensitive).await?;
     let date_format: String = sqlx::query_scalar("select date_format from company")
         .fetch_one(&mut *c)
         .await?;
@@ -431,11 +431,11 @@ pub async fn download(
     let Some((employee, sensitive, filename, mime, key)) = found else {
         return Ok(None);
     };
-    if !may(c, user, &employee, Action::ViewDocuments).await? {
+    if !crate::may_read(c, user, &employee, Action::ViewDocuments).await? {
         return Ok(None);
     }
     if sensitive {
-        if !may(c, user, &employee, Action::RevealSensitive).await? {
+        if !crate::may_read(c, user, &employee, Action::RevealSensitive).await? {
             return Ok(None);
         }
         log_view(c, user, &employee, &format!("document:{doc}")).await?;
