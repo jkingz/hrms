@@ -44,14 +44,14 @@ Rust: write and review to the `rust-best-practices` skill; the workspace lints i
 
 For another tool, change the tool name.
 
-**PR evidence.** Every PR shows before and after. A change anyone can see (a screen, a state, copy) carries screenshots from the release build at desktop (1280) and phone size, before and after side by side; a flow or motion change adds a short GIF clip. They go in a `ui-evidence` artifact on the PR's **Artifacts** tab, not in the body, which links to it. Write a Markdown report that references the local images, then:
+**PR evidence.** Every PR body shows the failing then passing test or command output. Only a PR that adds a screen or changes a screen's layout also carries screenshots, to keep token use down: one before/after pair from the release build at desktop (1280), plus a phone pair only when the phone layout changes (a new screen has no before). Open only the after images to check them. Copy, state and logic changes need none, and no GIFs unless I ask. Screenshots go in a `ui-evidence` artifact on the PR's **Artifacts** tab, not in the body, which links to it. Write a Markdown report that references the local images, then:
 
 ```bash
 gh extension install github/gh-pr-artifact   # once
 gh pr-artifact publish <pr> --name ui-evidence --body-file report.md --attach before.png --attach after.png   # one --attach per image
 ```
 
-An artifact belongs to the PR's head commit: after a push that changes what the screenshots show, retake them and publish again under the same name. A change with nothing to see shows the failing then passing test or command output in the body instead. A UI PR without its artifact isn't ready. Never delete the `pr-assets` branch: older PRs link to its images.
+An artifact belongs to the PR's head commit: after a push that changes what the screenshots show, retake them and publish again under the same name. A PR that needs screenshots isn't ready without its artifact. Never delete the `pr-assets` branch: older PRs link to its images.
 
 Project docs live in `docs/`, not the root. A skill that reads or writes `requirements.md`, `ux-brief.md`, `design-brief.md`, `design-system.md` or `ui-progress.md` uses the copy in `docs/`.
 

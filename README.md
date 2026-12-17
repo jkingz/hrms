@@ -261,7 +261,7 @@ Read [AGENTS.md](AGENTS.md) first: working rules, the skill for each stage, and 
 
 - Use the words in [GLOSSARY.md](GLOSSARY.md) in code, UI copy and docs. Decisions are in [docs/adr/](docs/adr/); reversing one needs a new ADR.
 - One issue, one branch, one pull request, merged with a merge commit ([git workflow](.claude/skills/git-workflow/SKILL.md)).
-- **Every pull request shows before and after.** A change anyone can see carries screenshots at desktop and phone size, side by side, and a short GIF for a flow, in a `ui-evidence` artifact on the pull request's Artifacts tab ([how](AGENTS.md#workflow)). A change with nothing to see shows the failing then passing test.
+- **Every pull request shows its evidence:** the failing then passing test or command output. One that adds a screen or changes a layout also carries a before and after screenshot at desktop size (and phone, if that layout changes), in a `ui-evidence` artifact on the pull request's Artifacts tab ([how](AGENTS.md#workflow)).
 - A pull request that changes setup, build or deploy updates this README; CI checks it (`scripts/check-readme-touched.sh`).
 
 ## License
