@@ -601,6 +601,20 @@ pub struct Doc {
     pub uploaded: String,
 }
 
+/// A Document expiring within 30 days, as HR's inbox says it (#207). Dates in the Company's format.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Expiring {
+    /// The Document's id, and its Employee's.
+    pub id: String,
+    pub employee_id: String,
+    pub who: String,
+    pub kind: String,
+    pub filename: String,
+    pub on: String,
+    /// Days from today to the expiry date.
+    pub days_left: i32,
+}
+
 /// One Emergency contact: id, name, relationship ("" when unset), phone.
 pub type Contact = (String, String, String, String);
 

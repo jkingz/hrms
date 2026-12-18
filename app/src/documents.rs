@@ -3,7 +3,7 @@
 
 use crate::authorize::{self, Action};
 use crate::employees::{history, log_view};
-use crate::{Doc, format};
+use crate::{Doc, Expiring, format};
 use sqlx::PgConnection;
 
 /// The largest upload, in bytes (TRD §12).
@@ -124,6 +124,43 @@ pub async fn list(c: &mut PgConnection, user: &str, id: &str) -> sqlx::Result<Op
                 expires: expires.map(|d| format::date(&d, &date_format)),
                 uploaded: format!("Uploaded by {by}, {}", format::date(&on, &date_format)),
             })
+            .collect(),
+    ))
+}
+
+/// Current Employees' Documents expiring within 30 days in the Company's time zone, soonest
+/// first (#207); None unless `user` is HR. An archived Employee's give none.
+// shortcut: an expired Document drops off the list; keep it there if HR asks to chase renewals
+pub async fn expiring(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Vec<Expiring>>> {
+    let me = authorize::actor(c, user).await?;
+    if authorize::authorize(&me, Action::UploadDocument, &authorize::Target::Company).is_err() {
+        return Ok(None);
+    }
+    type Row = (String, String, String, String, String, String, i32, String);
+    let rows: Vec<Row> = sqlx::query_as(
+        "select d.id::text, e.id::text, e.first_name || ' ' || e.last_name, k.name, d.filename,
+                d.expires_on::text, d.expires_on - (now() at time zone co.time_zone)::date, co.date_format
+         from document d join employee e on e.id = d.employee_id
+         join document_kind k on k.id = d.kind_id join company co on co.id = d.company_id
+         where e.delete_after is null
+           and d.expires_on - (now() at time zone co.time_zone)::date between 0 and 30
+         order by d.expires_on, 3, 4, d.id",
+    )
+    .fetch_all(c)
+    .await?;
+    Ok(Some(
+        rows.into_iter()
+            .map(
+                |(id, employee_id, who, kind, filename, on, days_left, f)| Expiring {
+                    id,
+                    employee_id,
+                    who,
+                    kind,
+                    filename,
+                    on: format::date(&on, &f),
+                    days_left,
+                },
+            )
             .collect(),
     ))
 }

@@ -159,7 +159,6 @@ These run hourly, take a Postgres advisory lock (so only one copy runs), and are
 |---|---|
 | Last day | Disables logins and archives records once `end_date` is over |
 | Retention purge | Deletes archived employees on their purge date, and exports past retention (§9) |
-| Document expiry | Notifies HR 30 and 7 days before `expires_on` |
 | Clean-up | Deletes expired sessions, invites and unfinished import jobs older than 30 days |
 | Carry-over | Sets this Leave year's `carried_over` from last year's unused balance (§6); writes only what changed, so a late change to last year is carried too |
 
@@ -167,7 +166,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 ## 11. Notifications and inbox
 
-- The **inbox** is computed by a query over open work waiting on that person. HR admins: change requests, leave to decide, import rows to fix, Pay periods to export, expiring documents and employees to be purged within 30 days. Managers: leave from their direct reports. It isn't stored, so it can't drift. A Pay period is pinned from 5 days before its last day (in the Company's time zone) until it has an Export; only this month's and last month's, and none whose 5-day window opened before the Company was founded.
+- The **inbox** is computed by a query over open work waiting on that person. HR admins: change requests, leave to decide, import rows to fix, Pay periods to export, current employees' documents whose `expires_on` is within 30 days (until that date passes), and employees to be purged within 30 days. Managers: leave from their direct reports. It isn't stored, so it can't drift. A Pay period is pinned from 5 days before its last day (in the Company's time zone) until it has an Export; only this month's and last month's, and none whose 5-day window opened before the Company was founded.
 - **`notification`** is the per-person feed (decisions, declines, reminders). It's read when a page loads and on navigation. There's no push in v1.
 
 ## 12. Files
