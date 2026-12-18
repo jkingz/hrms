@@ -223,37 +223,37 @@ The full rules are in [TRD §2–§5](docs/trd.md).
 
 ## Deploy
 
-
 [image.yml](.github/workflows/image.yml) builds the container on every push to `main` (and on pull requests that change the `Dockerfile`, `.dockerignore`, `rust-toolchain.toml` or that workflow). On `main` it also:
 
 1. pushes the image to `ghcr.io/jkingz/hrms`, tagged with the commit and `main`;
-2. runs `server migrate` from that image, as the owner role;
-3. calls Render's deploy hook for that commit's image.
+2. runs `server migrate` from that image, as the owner role.
 
-Steps 2 and 3 each log a notice and skip until their secret exists. A migration is never edited once merged: every schema change is a new numbered file.
+Step 2 logs a notice and skips until its secret exists. A migration is never edited once merged: every schema change is a new numbered file.
+
+Vercel deploys `main` on its own: its Git integration builds the `Dockerfile` on each push to `main` (about 26 to 33 minutes) and cancels the build for every other branch ([vercel.json](vercel.json), `ignoreCommand`). It runs beside step 2, so the migration usually lands first but isn't guaranteed to.
 
 ### Staging
 
-Render runs the container, Neon holds Postgres and Cloudflare R2 holds Documents, all on free tiers ([ADR 0005](docs/adr/0005-staging-on-render-neon-r2.md)). Everything is in Singapore: Render's Singapore region, Neon's AWS Singapore (`ap-southeast-1`), and an R2 location hint of Asia-Pacific.
+Vercel runs the container, Neon holds Postgres and Cloudflare R2 holds Documents, all on free tiers ([ADR 0008](docs/adr/0008-staging-on-vercel-neon-r2.md)). Everything is in Singapore: Vercel's `sin1`, Neon's AWS Singapore (`ap-southeast-1`), and an R2 location hint of Asia-Pacific.
 
 **One-time setup.**
 
 1. **Neon:** create a project. Copy the owner's *direct* connection string (not `-pooler`) and set `sslmode=verify-full`, dropping `channel_binding`, which sqlx ignores.
-2. **GitHub:** create an environment named `staging` with two secrets: `OWNER_DATABASE_URL` (that string) and `RENDER_DEPLOY_HOOK_URL` (from step 6). Merge to `main` (or re-run the workflow) so the migration creates `hrms_app`.
-3. **Neon:** as the owner, run `alter role hrms_app password '<new password>'`. The password lives only in Neon and Render.
+2. **GitHub:** create an environment named `staging` with the secret `OWNER_DATABASE_URL` (that string). Merge to `main` (or re-run the workflow) so the migration creates `hrms_app`.
+3. **Neon:** as the owner, run `alter role hrms_app password '<new password>'`. The password lives only in Neon and Vercel.
 4. **Cloudflare:** create an R2 bucket, and an API token with read and write on that bucket only.
-5. **GitHub:** create a token with `read:packages`, so Render can pull the private image.
-6. **Render:** add that token as a registry credential for `ghcr.io`. Create a web service from the image `ghcr.io/jkingz/hrms:main` (port 8080, health check `/`, not `/healthz`, which queries the database every few seconds and keeps Neon awake), then copy its deploy hook into the GitHub secret. Set these environment variables:
+5. **Vercel:** from a checkout, run `vercel link --project hrms`, which connects the GitHub repository. Set these environment variables for Production (`vercel env add <name> production`), then deploy once with `vercel deploy --prod`:
 
 | Variable | Value |
 | --- | --- |
+| `PORT` | `8080`, the port the server listens on |
 | `APP_DATABASE_URL` | Neon direct string with user `hrms_app` and its password, `sslmode=verify-full` |
 | `AWS_BUCKET` | the R2 bucket name |
 | `AWS_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
 | `AWS_DEFAULT_REGION` | `auto` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | from the R2 token |
 
-The free service sleeps after 15 minutes idle, and scheduled jobs don't run while it sleeps. An uptime check, if you add one, should hit `/`, never `/healthz`: that one queries the database and keeps Neon awake.
+Instances scale down after 5 minutes idle, so the first visit after waits for a cold start, and scheduled jobs run only while an instance is up. Requests are capped at 4.5 MB, so staging rejects Documents over that size. An uptime check, if you add one, should hit `/`, never `/healthz`: that one queries the database and keeps Neon awake.
 
 ## Contributing
 

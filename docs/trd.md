@@ -200,7 +200,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 - **Build:** `cargo leptos build --release` produces one container image.
 - **Migrations:** `server migrate` (the sqlx migrator embedded in the binary) runs as the owner role before the new version starts.
 - **Configuration:** environment variables only (database URLs for the app and owner roles, storage settings, session secret). Secrets come from the host's secret store and are never committed.
-- **Hosting:** staging runs on Render (container), Neon (Postgres) and Cloudflare R2 (files), on free tiers ([ADR 0005](adr/0005-staging-on-render-neon-r2.md)). CI pushes the image to `ghcr.io`, migrates as the owner, then deploys. Production plans are not chosen yet.
+- **Hosting:** staging runs on Vercel (container), Neon (Postgres) and Cloudflare R2 (files), on free tiers ([ADR 0008](adr/0008-staging-on-vercel-neon-r2.md)). CI pushes the image to `ghcr.io` and migrates as the owner; Vercel builds and deploys `main` itself. Production plans are not chosen yet.
 
 ## 16. Testing
 
@@ -214,7 +214,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 | Decision | Needed by |
 |---|---|
-| Production hosting provider and region (affects GDPR data residency), stated on P2; staging is Render, Neon and R2 in Singapore (ADR 0005) | Before the first paying client; soon |
+| Production hosting provider and region (affects GDPR data residency), stated on P2; staging is Vercel, Neon and R2 in Singapore (ADR 0008) | Before the first paying client; soon |
 | Backup retention period (§9), stated in the privacy notice. Check what the chosen production host keeps | Before the draft banner comes off P2 (#49) |
 | Company responsible for the data, and its privacy contact address (P2, P3) | Before the draft banner comes off P2 and P3 (#49) |
 | Notice given before early access ends (P3) | Before the draft banner comes off P3 (#49) |
