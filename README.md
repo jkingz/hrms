@@ -230,7 +230,7 @@ The full rules are in [TRD §2–§5](docs/trd.md).
 
 Step 2 logs a notice and skips until its secret exists. A migration is never edited once merged: every schema change is a new numbered file.
 
-Vercel deploys `main` on its own: its Git integration builds the `Dockerfile` on each push to `main` (about 26 to 33 minutes) and skips every other branch ([vercel.json](vercel.json)). It runs beside step 2, so the migration usually lands first but isn't guaranteed to.
+Vercel deploys `main` on its own: its Git integration builds the `Dockerfile` on each push to `main` (about 26 to 33 minutes) and cancels the build for every other branch ([vercel.json](vercel.json), `ignoreCommand`). It runs beside step 2, so the migration usually lands first but isn't guaranteed to.
 
 ### Staging
 

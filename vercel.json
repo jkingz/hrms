@@ -3,10 +3,5 @@
   "regions": [
     "sin1"
   ],
-  "git": {
-    "deploymentEnabled": {
-      "*": false,
-      "main": true
-    }
-  }
+  "ignoreCommand": "[ \"$VERCEL_ENV\" != production ]"
 }

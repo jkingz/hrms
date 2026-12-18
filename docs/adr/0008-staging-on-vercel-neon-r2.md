@@ -10,7 +10,7 @@ Supersedes [ADR 0005](0005-staging-on-render-neon-r2.md). Render suspended the s
 
 ## Consequences
 
-- Vercel deploys `main` itself through its Git integration; other branches and pull requests don't deploy (`git.deploymentEnabled` in `vercel.json`). CI still migrates as the owner on `main` (`image.yml`). The two run side by side, so a migration usually lands minutes before Vercel's build finishes, but nothing enforces that order.
+- Vercel deploys `main` itself through its Git integration; other branches and pull requests are cancelled before they build (`ignoreCommand` in `vercel.json` skips anything but production). CI still migrates as the owner on `main` (`image.yml`). The two run side by side, so a migration usually lands minutes before Vercel's build finishes, but nothing enforces that order.
 - Vercel builds the image itself, without the Dockerfile's cache mounts: about 26 to 33 minutes a build. Pushing the image CI already builds to Vercel's Container Registry would cut that and order the deploy after the migration.
 - Instances scale down after 5 minutes idle and the first request after waits for a cold start. The hourly job round (`server/src/jobs.rs`) runs when an instance starts and then hourly while it stays up, so jobs run late on a quiet staging site.
 - Requests are capped at 4.5 MB, below the 10 MB Document limit (`app/src/documents.rs`): staging rejects Documents between 4.5 and 10 MB.
