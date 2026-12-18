@@ -21,3 +21,5 @@ node_modules/
 /neon.ts
 /package.json
 /package-lock.json
+# Vercel CLI link (vercel link), local only
+.vercel

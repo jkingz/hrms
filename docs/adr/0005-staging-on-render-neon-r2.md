@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0008](0008-staging-on-vercel-neon-r2.md)
 ---
 
 # Staging runs on Render, Neon and Cloudflare R2, on free tiers
