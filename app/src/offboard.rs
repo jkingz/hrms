@@ -19,6 +19,18 @@ pub const REASONS: [&str; 5] = [
     "Other",
 ];
 
+/// An Employee about to be Purged, as the inbox says it (#206). Dates are in the Company's format.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deletion {
+    pub id: String,
+    pub who: String,
+    /// Their last day, and their Purge date.
+    pub left: String,
+    pub on: String,
+    /// Days from today to the Purge date.
+    pub days_left: i32,
+}
+
 /// S13 for one Employee. Dates are in the Company's format unless noted.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Offboarding {
@@ -388,7 +400,7 @@ pub fn OffboardPage() -> impl IntoView {
 
 #[cfg(feature = "ssr")]
 pub mod store {
-    use super::{Offboarding, Plan, REASONS};
+    use super::{Deletion, Offboarding, Plan, REASONS};
     use crate::authorize::{Action, Target, actor, authorize};
     use crate::employees::history;
     use crate::format::{date, parse_date};
@@ -799,6 +811,79 @@ pub mod store {
         .execute(c)
         .await
         .map(|_| ())
+    }
+
+    /// Purges every Employee whose Purge date has come in the Company's time zone (TRD §9), and
+    /// the Exports older than the Retention period. Their stored files go in the sweep that
+    /// follows, since no Document points at them any more. Irreversible; safe to repeat.
+    pub async fn purge(c: &mut PgConnection) -> sqlx::Result<()> {
+        let gone: Vec<String> = sqlx::query_scalar(
+            "select e.id::text from employee e join company co on co.id = e.company_id
+             where e.company_id = current_setting('app.company_id')::uuid
+               and e.delete_after <= (now() at time zone co.time_zone)::date
+             for update of e",
+        )
+        .fetch_all(&mut *c)
+        .await?;
+        if !gone.is_empty() {
+            // lets the append-only history go, for this transaction only
+            sqlx::query("set local app.purge = 'on'")
+                .execute(&mut *c)
+                .await?;
+            // what the delete doesn't cascade to: their row of an imported file, their approver's
+            // Notifications, and archived reports kept longer, whose link would refuse the delete
+            for sql in [
+                "delete from import_row where employee_id = any ($1::uuid[])",
+                "delete from notification where subject_type = 'leave_request'
+                    and subject_id in (select id from leave_request where employee_id = any ($1::uuid[]))",
+                "update employee set manager_id = null where manager_id = any ($1::uuid[])",
+                "delete from employee where id = any ($1::uuid[])",
+            ] {
+                sqlx::query(sql).bind(&gone).execute(&mut *c).await?;
+            }
+        }
+        // this and last month's stay whatever the Retention period: the inbox asks for them again
+        // if they're missing, and the next Export is compared with them
+        sqlx::query(
+            "delete from payroll_export x using company co
+             where co.id = x.company_id and x.company_id = current_setting('app.company_id')::uuid
+               and x.exported_at < now() - make_interval(months => co.retention_months)
+               and x.period_end < date_trunc('month', now() at time zone co.time_zone)::date - interval '1 month'",
+        )
+        .execute(c)
+        .await
+        .map(|_| ())
+    }
+
+    /// Who is Purged within 30 days, soonest first; None unless `user` may offboard.
+    pub async fn deletions(
+        c: &mut PgConnection,
+        user: &str,
+    ) -> sqlx::Result<Option<Vec<Deletion>>> {
+        let me = actor(c, user).await?;
+        if authorize(&me, Action::Offboard, &Target::Company).is_err() {
+            return Ok(None);
+        }
+        let rows: Vec<(String, String, String, String, i32, String)> = sqlx::query_as(
+            "select e.id::text, e.first_name || ' ' || e.last_name, e.end_date::text, e.delete_after::text,
+                    e.delete_after - (now() at time zone co.time_zone)::date, co.date_format
+             from employee e join company co on co.id = e.company_id
+             where e.delete_after <= (now() at time zone co.time_zone)::date + 30
+             order by e.delete_after, e.first_name, e.last_name",
+        )
+        .fetch_all(c)
+        .await?;
+        Ok(Some(
+            rows.into_iter()
+                .map(|(id, who, left, on, days_left, f)| Deletion {
+                    id,
+                    who,
+                    left: date(&left, &f),
+                    on: date(&on, &f),
+                    days_left,
+                })
+                .collect(),
+        ))
     }
 
     /// Who is leaving, soonest first, as (id, name, last day); None unless `user` may offboard.

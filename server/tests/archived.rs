@@ -9,6 +9,7 @@ use app::employees::{
     change_contact, pay, profile, reveal_pay, save, save_contact, save_sensitive,
 };
 use app::leave::store::{adjust, first_year_allowance, record};
+use app::offboard::store::deletions;
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
@@ -285,4 +286,32 @@ async fn hr_still_reads_an_archived_employee(pool: PgPool) {
     .await
     .unwrap();
     assert!(profile(&mut c, &dan).await.unwrap().unwrap().0.is_none());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_is_told_of_a_purge_from_30_days_before_and_no_one_else_is(pool: PgPool) {
+    acme(&pool).await;
+    let user = async |role: &'static str| -> String {
+        sqlx::query_scalar("select id::text from app_user where role::text = $1")
+            .bind(role)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let (hana, dan) = (user("hr_admin").await, user("employee").await);
+    let mut c = pool.acquire().await.unwrap();
+    for (days, told) in [(31, None), (30, Some(30)), (1, Some(1)), (0, Some(0))] {
+        sqlx::query("update employee set delete_after = (now() at time zone 'UTC')::date + $1 where first_name = 'Dan'")
+            .bind(days)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let got = deletions(&mut c, &hana).await.unwrap().unwrap();
+        let got: Vec<_> = got.iter().map(|d| (d.who.as_str(), d.days_left)).collect();
+        assert_eq!(
+            got,
+            told.map(|n| ("Dan X", n)).into_iter().collect::<Vec<_>>()
+        );
+    }
+    assert!(deletions(&mut c, &dan).await.unwrap().is_none());
 }

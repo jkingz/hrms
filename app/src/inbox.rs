@@ -2,11 +2,13 @@
 //! finished imports that didn't become Employees, fixed here one at a time; leave waiting on the
 //! User (#153), which for HR is leave from Employees with no Manager; and proposed changes to
 //! approve (#108). A Manager's home is the same inbox with their Direct reports' leave only.
-//! HR's also pins a Pay period waiting for its Export (#194), linking to S16.
+//! HR's also pins a Pay period waiting for its Export (#194), linking to S16, and reminds of each
+//! Employee Purged within 30 days (#206).
 //! With nothing to fix, home is the S3 setup checklist until setup is done, then "You're up to date";
 //! `?item=setup` opens the checklist from the queue. Chips and groups follow S7 (#104).
 
 use crate::decide_leave::{DecideLeave, LeavePane, Request};
+use crate::offboard::Deletion;
 use crate::payroll::{Due, Pinned};
 use crate::{Alert, INPUT, INTERNAL, LABEL, failure};
 use leptos::form::ActionForm;
@@ -140,7 +142,11 @@ pub async fn inbox_count() -> Result<i64, ServerFnError> {
         let leave = crate::decide_leave::store::count(c, &user).await?;
         let payroll = crate::payroll::store::due(c, &user, None).await?;
         let payroll = payroll.map_or(0, |d| d.len() as i64);
-        Ok(imports.zip(changes).map(|(a, b)| a + b + leave + payroll))
+        let deletions = crate::offboard::store::deletions(c, &user).await?;
+        let deletions = deletions.map_or(0, |d| d.len() as i64);
+        Ok(imports
+            .zip(changes)
+            .map(|(a, b)| a + b + leave + payroll + deletions))
     })
     .await
     .map_err(|e| crate::internal("inbox count", e))?
@@ -195,17 +201,17 @@ pub async fn decide_change(
 }
 
 /// Item types in chip order: the `?type=` value, its chip label and its queue group.
-// shortcut: Reminders join with their items (M7)
-const KINDS: [(&str, &str, &str); 4] = [
+const KINDS: [(&str, &str, &str); 5] = [
     ("payroll", "Payroll", "Pinned"),
     ("imports", "Imports", "Blocking"),
     ("leave", "Leave", "Leave requests"),
     ("approvals", "Approvals", "Approvals"),
+    ("reminders", "Reminders", "Reminders"),
 ];
 
 /// The split queue and pane: chips, then the queue (Pay periods to export, then imports with rows to fix, then leave, then
-/// proposed changes), then the setup checklist while it's unfinished. `due`, `rows`, `leave` and
-/// `approvals` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
+/// proposed changes, then who is Purged soon), then the setup checklist while it's unfinished.
+/// `due`, `rows`, `leave`, `approvals` and `deletions` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
 /// leave is its own group.
 #[component]
 pub fn Inbox(
@@ -213,6 +219,7 @@ pub fn Inbox(
     rows: Vec<RowToFix>,
     leave: Vec<Request>,
     approvals: Vec<Approval>,
+    deletions: Vec<Deletion>,
     item: Option<String>,
     kind: Option<String>,
     setup_done: bool,
@@ -230,14 +237,11 @@ pub fn Inbox(
     }
     let kind = kind.filter(|k| KINDS.iter().any(|(t, ..)| t == k));
     let (pinned, imports, leaves, changes) = (due.len(), jobs.len(), leave.len(), approvals.len());
+    let reminders = deletions.len();
     // a type filter hides the other kinds' items, and the pane follows the first one left
-    let (show_due, show_jobs, show_leave, show_changes) = match kind.as_deref() {
-        Some("payroll") => (true, false, false, false),
-        Some("imports") => (false, true, false, false),
-        Some("leave") => (false, false, true, false),
-        Some("approvals") => (false, false, false, true),
-        _ => (true, true, true, true),
-    };
+    let show = |t: &str| kind.as_deref().is_none_or(|k| k == t);
+    let (show_due, show_jobs, show_leave) = (show("payroll"), show("imports"), show("leave"));
+    let (show_changes, show_reminders) = (show("approvals"), show("reminders"));
     let ids = jobs
         .iter()
         .filter(|_| show_jobs)
@@ -249,6 +253,7 @@ pub fn Inbox(
                 .filter(|a| show_changes && a.count == 1)
                 .map(|a| &a.id),
         )
+        .chain(deletions.iter().filter(|_| show_reminders).map(|d| &d.id))
         .collect::<Vec<_>>();
     let selected = ids
         .iter()
@@ -256,7 +261,7 @@ pub fn Inbox(
         .or(ids.first())
         .map(|id| (*id).clone())
         .unwrap_or_default();
-    let n = pinned + imports + leaves + changes;
+    let n = pinned + imports + leaves + changes + reminders;
     let summary = if n == 1 {
         "1 thing needs you.".to_owned()
     } else {
@@ -265,7 +270,7 @@ pub fn Inbox(
     let chip = "inline-flex min-h-7 items-center rounded-sm border border-line bg-surface px-2.5 text-sm font-medium \
         text-ink-2 aria-[current=true]:border-ink aria-[current=true]:bg-ink aria-[current=true]:text-surface";
     let chips = std::iter::once(("", "All", n))
-        .chain(KINDS.iter().zip([pinned, imports, leaves, changes]).map(|((t, label, _), c)| (*t, *label, c)))
+        .chain(KINDS.iter().zip([pinned, imports, leaves, changes, reminders]).map(|((t, label, _), c)| (*t, *label, c)))
         .filter(|(_, _, count)| *count > 0)
         .map(|(t, label, count)| {
             let href = if t.is_empty() { "/".to_owned() } else { format!("/?type={t}") };
@@ -379,6 +384,19 @@ pub fn Inbox(
             .into_any()
         })
         .collect_view();
+    let reminder_queue = deletions
+        .iter()
+        .filter(|_| show_reminders)
+        .map(|d| {
+            let current = d.id == selected;
+            view! {
+                <li><a class=item_class href=format!("/?{prefix}item={}", d.id) aria-current=current.then_some("true")>
+                    <b class="font-medium">{format!("{}'s record will be deleted", d.who)}</b>
+                    <span class="text-sm text-ink-2">{format!("Retention period ends {} · {}", d.on, in_days(d.days_left))}</span>
+                </a></li>
+            }
+        })
+        .collect_view();
     let pane = match jobs.iter().find(|j| j.0 == selected) {
         Some(job) => {
             let cards = rows
@@ -414,7 +432,11 @@ pub fn Inbox(
             Some(r) => view! { <LeavePane r decide=decide_leave/> }.into_any(),
             None => match approvals.into_iter().find(|a| a.id == selected) {
                 Some(a) => view! { <ApprovalPane a decide/> }.into_any(),
-                None => ().into_any(),
+                None => deletions
+                    .into_iter()
+                    .find(|d| d.id == selected)
+                    .map(|d| view! { <DeletionPane d/> })
+                    .into_any(),
             },
         },
     };
@@ -441,6 +463,10 @@ pub fn Inbox(
                 {(show_changes && changes > 0).then(|| view! {
                     <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[3].2}</h2>
                     <ul>{approval_queue}</ul>
+                })}
+                {(show_reminders && reminders > 0).then(|| view! {
+                    <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[4].2}</h2>
+                    <ul>{reminder_queue}</ul>
                 })}
                 {(!setup_done && kind.is_none()).then(|| view! {
                     <ul><li><a class=item_class href="/?item=setup">
@@ -529,6 +555,48 @@ fn ApprovalPane(a: Approval, decide: ServerAction<DecideChange>) -> impl IntoVie
                 </ActionForm>
             </div>
         </article>
+    }
+}
+
+/// S7's pane for an Employee about to be Purged: what goes, what stays, and a last copy. Nothing
+/// to decide: the notice leaves with the record.
+#[component]
+fn DeletionPane(d: Deletion) -> impl IntoView {
+    let row = |label: &'static str, text: &'static str| {
+        view! {
+            <div class="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)]">
+                <dt class="text-ink-2">{label}</dt>
+                <dd>{text}</dd>
+            </div>
+        }
+    };
+    view! {
+        <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="pane-h">
+            <div class="border-b border-line px-6 py-4">
+                <h2 id="pane-h" class="text-xl font-semibold text-ink">{format!("{} · Scheduled deletion", d.who)}</h2>
+                <p class="mt-1 text-ink-2">
+                    {format!("Left {} · retention period ends {}, {}", d.left, d.on, in_days(d.days_left))}
+                    " · "<a class="font-medium underline" href=format!("/people/{}", d.id)>"Open profile"</a>
+                </p>
+            </div>
+            <dl class="grid gap-3 px-6 py-4">
+                {row("What's deleted", "Their profile, pay, documents, leave, history and login. This can't be undone.")}
+                {row("What stays", "Past payroll exports, until they are older than your retention period. Their name on changes they made to other records.")}
+            </dl>
+            <div class="flex flex-wrap items-center gap-3 border-t border-line px-6 py-4">
+                <a class="btn" href=format!("/people/{}/data.zip", d.id) download>"Download their data"</a>
+                <p class="text-sm text-ink-2">"Download it first if you need a copy."</p>
+            </div>
+        </article>
+    }
+}
+
+/// "in 12 days", as a reminder counts down; "today" until the hourly job has run.
+fn in_days(n: i32) -> String {
+    match n {
+        ..=0 => "today".to_owned(),
+        1 => "tomorrow".to_owned(),
+        n => format!("in {n} days"),
     }
 }
 
@@ -705,11 +773,15 @@ pub fn home(
     let setup = item.as_deref() == Some("setup");
     // the result sits above the view, so it outlives the last row leaving the inbox
     let page = match rows {
-        Some((Ok(Pinned { due, .. }), Ok(rows), Ok(leave), Ok(approvals)))
-            if !(due.is_empty() && rows.is_empty() && leave.is_empty() && approvals.is_empty())
+        Some((Ok(Pinned { due, deletions, .. }), Ok(rows), Ok(leave), Ok(approvals)))
+            if !(due.is_empty()
+                && rows.is_empty()
+                && leave.is_empty()
+                && approvals.is_empty()
+                && deletions.is_empty())
                 && !setup =>
         {
-            view! { <Inbox due rows leave approvals item kind setup_done hr fix decide decide_leave/> }
+            view! { <Inbox due rows leave approvals deletions item kind setup_done hr fix decide decide_leave/> }
                 .into_any()
         }
         Some((Ok(payroll), Ok(_), Ok(_), Ok(_))) if setup_done && !setup => {

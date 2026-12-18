@@ -63,5 +63,24 @@ test("#205: an archived Employee's profile is read-only and says when it is dele
   await expect(plain.getByRole("link", { name: "Offboard" })).toBeVisible();
   await plain.getByRole("link", { name: `employed until ${iso(-3)}` }).click();
   await expect(plain.getByText(banner)).toBeVisible();
+
+  // #206: from 30 days before the Purge date HR's inbox says so; the day before that it doesn't
+  const soon = `Retention period ends ${iso(12)} · in 12 days`;
+  psql(`update employee set delete_after = '${iso(32)}' where id = '${danId}'`);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByText("Dan Okafor's record will be deleted")).toHaveCount(0);
+  psql(`update employee set delete_after = '${iso(12)}' where id = '${danId}'`);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Reminders 1" })).toBeVisible();
+  await expect(page.getByText(soon)).toBeVisible();
+  const pane = page.getByRole("article", { name: "Dan Okafor · Scheduled deletion" });
+  await expect(pane).toContainText("This can't be undone");
+  await fine(page);
+  const download = page.waitForEvent("download");
+  await pane.getByRole("link", { name: "Download their data" }).click();
+  expect((await download).suggestedFilename()).toBe("employee-data.zip");
+  await plain.goto("/?type=reminders");
+  await expect(plain.getByRole("link", { name: /Dan Okafor's record will be deleted/ })).toHaveAttribute("aria-current", "true");
   await ctx.close();
 });

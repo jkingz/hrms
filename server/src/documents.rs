@@ -588,6 +588,134 @@ mod tests {
         assert_eq!(views(&w.owner).await, 3);
     }
 
+    /// The tables with a row that mentions `text` anywhere.
+    async fn mentions(owner: &PgPool, text: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "select tablename::text from pg_tables where schemaname = 'public' and (xpath('/row/n/text()',
+                    query_to_xml(format('select count(*) n from %I t where t::text like %L', tablename, '%' || $1 || '%'),
+                                 false, true, '')))[1]::text::int > 0 order by 1",
+        )
+        .bind(text)
+        .fetch_all(owner)
+        .await
+        .unwrap()
+    }
+
+    // the Purge job lives in jobs.rs; tested here to share this module's World and its files
+    #[sqlx::test(migrations = "../migrations")]
+    async fn a_purge_leaves_nothing_of_the_employee_but_their_name_as_author_and_past_exports(
+        owner: PgPool,
+    ) {
+        let w = world(owner).await;
+        w.up(&w.hr, &w.passport, PDF).await;
+        // Ruth has a row everywhere an Employee can; she also wrote Ben's history, managed Al (who
+        // left before her and is kept longer), came from an import, and her Manager was told of her leave
+        sqlx::raw_sql(
+            "create temp table ruth as select e.id, e.company_id, u.id as user_id from employee e join app_user u on u.employee_id = e.id where e.first_name = 'Ruth';
+             create temp table ben as select id from employee where first_name = 'Ben';
+             insert into pay_rate (company_id, employee_id, amount, frequency, effective_date) select company_id, id, 3000, 'monthly', '2026-01-05' from ruth;
+             insert into employee_sensitive (company_id, employee_id, bank_name) select company_id, id, 'Alvarez Bank' from ruth;
+             insert into emergency_contact (company_id, employee_id, name, phone) select company_id, id, 'Leo Alvarez', '555' from ruth;
+             insert into leave_type (company_id, name, yearly_allowance) select id, 'Annual', 20 from company;
+             insert into leave_allowance (company_id, employee_id, leave_type_id, year, allowance) select r.company_id, r.id, t.id, 2026, 20 from ruth r, leave_type t;
+             insert into leave_request (company_id, employee_id, leave_type_id, start_date, end_date, days, status, approver_id)
+                select r.company_id, r.id, t.id, '2026-02-02', '2026-02-02', 1, 'approved', m.id from ruth r, leave_type t, employee m where m.first_name = 'Mia';
+             insert into leave_request_month (company_id, request_id, month, days) select company_id, id, '2026-02-01', 1 from leave_request;
+             insert into notification (company_id, user_id, kind, subject_type, subject_id, body)
+                select l.company_id, u.id, 'leave_called_off', 'leave_request', l.id, 'Ruth Alvarez''s leave was called off' from leave_request l join app_user u on u.employee_id = l.approver_id;
+             insert into change_request (company_id, employee_id, submitted_by) select company_id, id, user_id from ruth;
+             insert into change_request_item (company_id, request_id, field, new_value) select company_id, id, 'last_name', 'Alvarez-Cole' from change_request;
+             insert into ask (company_id, employee_id, field, asked_by_name) select company_id, id, 'phone', 'Jordan Lee' from ruth;
+             insert into invite (token_hash, company_id, employee_id, expires_at) select '\\x01', company_id, id, now() from ruth;
+             insert into sensitive_view (company_id, employee_id, field, viewed_by_name) select company_id, id, 'pay', 'Jordan Lee' from ruth;
+             insert into import_job (company_id, filename, status) select company_id, 'people.csv', 'imported' from ruth;
+             insert into import_row (company_id, job_id, row_number, data, employee_id) select r.company_id, j.id, 1, '[\"Ruth\", \"Alvarez\"]', r.id from ruth r, import_job j;
+             insert into field_change (company_id, employee_id, entity, field, new_value, source, changed_by, changed_by_name)
+                select r.company_id, b.id, 'employee', 'job_title', 'Lead', 'manual', r.user_id, 'Ruth Alvarez' from ruth r, ben b;
+             insert into employee (company_id, first_name, last_name, work_email, start_date, end_date, delete_after, manager_id)
+                select company_id, 'Al', 'Reed', 'al@x.test', '2020-01-01', '2021-01-01', '2099-01-01', id from ruth;
+             insert into payroll_export (company_id, period_start, period_end, exported_by, columns, rows, employee_ids)
+                select company_id, '2026-01-01', '2026-01-31', user_id, '[\"Name\"]', '[[\"Ruth Alvarez\"]]', array[id] from ruth;
+             drop table ruth, ben",
+        )
+        .execute(&w.owner)
+        .await
+        .unwrap();
+        // moves the clock: every date that matters slides back instead
+        let wait = async |days: i32| {
+            sqlx::query("update employee set start_date = start_date - $1, end_date = end_date - $1, delete_after = delete_after - $1 where first_name = 'Ruth'")
+                .bind(days)
+                .execute(&w.owner)
+                .await
+                .unwrap();
+            for company in std::fs::read_dir(&w.dir).unwrap().flatten() {
+                for file in std::fs::read_dir(company.path()).unwrap().flatten() {
+                    let file = std::fs::File::options()
+                        .write(true)
+                        .open(file.path())
+                        .unwrap();
+                    let then = file.metadata().unwrap().modified().unwrap()
+                        - std::time::Duration::from_secs(86_400 * u64::try_from(days).unwrap());
+                    file.set_modified(then).unwrap();
+                }
+            }
+        };
+        let round = async || {
+            assert!(
+                crate::jobs::run_round(&w.docs.pool, crate::jobs::JOBS)
+                    .await
+                    .unwrap()
+            );
+            sweep(&w.docs.pool, &w.docs.files).await.unwrap()
+        };
+        sqlx::query("update employee set start_date = '2020-01-06', end_date = current_date + 1, offboard_reason = 'Resigned' where first_name = 'Ruth'")
+            .execute(&w.owner)
+            .await
+            .unwrap();
+
+        // her last day passes: archived, and kept to the day before the Purge date
+        wait(3).await;
+        assert_eq!(round().await, 0);
+        let left: i32 = sqlx::query_scalar(
+            "select delete_after - current_date from employee where first_name = 'Ruth'",
+        )
+        .fetch_one(&w.owner)
+        .await
+        .unwrap();
+        assert!(left > 2000, "72 months: {left} days");
+        wait(left - 2).await;
+        assert_eq!(round().await, 0);
+        assert!(
+            mentions(&w.owner, &w.ruth_id)
+                .await
+                .contains(&"document".to_owned())
+        );
+        assert_eq!(w.stored(), 1);
+
+        // the Purge date: everything goes, and the file after it; a second round finds nothing
+        wait(3).await;
+        assert_eq!(round().await, 1);
+        assert_eq!(w.stored(), 0);
+        assert_eq!(round().await, 0);
+        assert_eq!(mentions(&w.owner, &w.ruth_id).await, ["payroll_export"]);
+        assert_eq!(
+            mentions(&w.owner, "Alvarez").await,
+            ["field_change", "payroll_export"]
+        );
+        let kept: (String, String) = sqlx::query_as(
+            "select (select string_agg(first_name, ',' order by first_name) from employee),
+                    (select changed_by_name || ' ' || (changed_by is null) from field_change where new_value = 'Lead')",
+        )
+        .fetch_one(&w.owner)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept,
+            ("Al,Ben,Jordan,Mia".into(), "Ruth Alvarez true".into())
+        );
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
     #[sqlx::test(migrations = "../migrations")]
     async fn the_sweep_deletes_only_old_files_no_document_points_at(owner: PgPool) {
         let w = world(owner).await;
