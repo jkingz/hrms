@@ -1,0 +1,12 @@
+# Kept out of the upload Vercel builds the Dockerfile from (ADR 0008); mirrors .dockerignore
+target/
+.git/
+.claude/
+.impeccable/
+designs/round-*/
+docs/
+**/.DS_Store
+.env
+.env.*node_modules/
+end2end/
+graphify-out/
