@@ -5,6 +5,7 @@
 )]
 // M7 archived Employees (#205): every edit refused on the server, and HR can still read them.
 use app::decide_leave::store::{call_off, decide, detail, redate};
+use app::documents::expiring;
 use app::employees::{
     change_contact, pay, profile, reveal_pay, save, save_contact, save_sensitive,
 };
@@ -314,4 +315,57 @@ async fn hr_is_told_of_a_purge_from_30_days_before_and_no_one_else_is(pool: PgPo
         );
     }
     assert!(deletions(&mut c, &dan).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn hr_is_reminded_of_a_document_from_30_days_before_it_expires_but_not_an_archived_employees(
+    pool: PgPool,
+) {
+    acme(&pool).await;
+    // Hana's own Document counts; archived Dan's, expiring in 5 days, never does
+    sqlx::raw_sql(
+        "insert into document (company_id, employee_id, kind_id, filename, mime_type, size_bytes, storage_key)
+         select e.company_id, e.id, k.id, 'visa.pdf', 'application/pdf', 9, 'k2' from employee e, document_kind k where e.first_name = 'Hana';
+         update document set expires_on = (now() at time zone 'UTC')::date + 5 where storage_key = 'k1'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let hana = one(
+        &pool,
+        "select id::text from app_user where role = 'hr_admin'",
+    )
+    .await;
+    let dan = one(
+        &pool,
+        "select id::text from app_user where role = 'employee'",
+    )
+    .await;
+    let mut c = pool.acquire().await.unwrap();
+    for (days, told) in [
+        (31, None),
+        (30, Some(30)),
+        (7, Some(7)),
+        (0, Some(0)),
+        (-1, None),
+    ] {
+        sqlx::query("update document set expires_on = (now() at time zone 'UTC')::date + $1 where storage_key = 'k2'")
+            .bind(days)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let got = expiring(&mut c, &hana).await.unwrap().unwrap();
+        let got: Vec<_> = got
+            .iter()
+            .map(|d| (d.who.as_str(), d.filename.as_str(), d.days_left))
+            .collect();
+        assert_eq!(
+            got,
+            told.map(|n| ("Hana X", "visa.pdf", n))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            "{days} days"
+        );
+    }
+    assert!(expiring(&mut c, &dan).await.unwrap().is_none());
 }

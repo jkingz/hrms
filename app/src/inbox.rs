@@ -3,10 +3,11 @@
 //! User (#153), which for HR is leave from Employees with no Manager; and proposed changes to
 //! approve (#108). A Manager's home is the same inbox with their Direct reports' leave only.
 //! HR's also pins a Pay period waiting for its Export (#194), linking to S16, and reminds of each
-//! Employee Purged within 30 days (#206).
+//! Employee Purged within 30 days (#206) and each Document expiring within 30 days (#207).
 //! With nothing to fix, home is the S3 setup checklist until setup is done, then "You're up to date";
 //! `?item=setup` opens the checklist from the queue. Chips and groups follow S7 (#104).
 
+use crate::Expiring;
 use crate::decide_leave::{DecideLeave, LeavePane, Request};
 use crate::offboard::Deletion;
 use crate::payroll::{Due, Pinned};
@@ -144,9 +145,11 @@ pub async fn inbox_count() -> Result<i64, ServerFnError> {
         let payroll = payroll.map_or(0, |d| d.len() as i64);
         let deletions = crate::offboard::store::deletions(c, &user).await?;
         let deletions = deletions.map_or(0, |d| d.len() as i64);
+        let expiring = crate::documents::expiring(c, &user).await?;
+        let expiring = expiring.map_or(0, |d| d.len() as i64);
         Ok(imports
             .zip(changes)
-            .map(|(a, b)| a + b + leave + payroll + deletions))
+            .map(|(a, b)| a + b + leave + payroll + deletions + expiring))
     })
     .await
     .map_err(|e| crate::internal("inbox count", e))?
@@ -210,8 +213,8 @@ const KINDS: [(&str, &str, &str); 5] = [
 ];
 
 /// The split queue and pane: chips, then the queue (Pay periods to export, then imports with rows to fix, then leave, then
-/// proposed changes, then who is Purged soon), then the setup checklist while it's unfinished.
-/// `due`, `rows`, `leave`, `approvals` and `deletions` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
+/// proposed changes, then Documents expiring and who is Purged soon), then the setup checklist
+/// while it's unfinished. `due`, `rows`, `leave`, `approvals`, `expiring` and `deletions` are never all empty. For HR, leave with no Manager is Blocking; a Manager's
 /// leave is its own group.
 #[component]
 pub fn Inbox(
@@ -219,6 +222,7 @@ pub fn Inbox(
     rows: Vec<RowToFix>,
     leave: Vec<Request>,
     approvals: Vec<Approval>,
+    expiring: Vec<Expiring>,
     deletions: Vec<Deletion>,
     item: Option<String>,
     kind: Option<String>,
@@ -237,7 +241,7 @@ pub fn Inbox(
     }
     let kind = kind.filter(|k| KINDS.iter().any(|(t, ..)| t == k));
     let (pinned, imports, leaves, changes) = (due.len(), jobs.len(), leave.len(), approvals.len());
-    let reminders = deletions.len();
+    let reminders = expiring.len() + deletions.len();
     // a type filter hides the other kinds' items, and the pane follows the first one left
     let show = |t: &str| kind.as_deref().is_none_or(|k| k == t);
     let (show_due, show_jobs, show_leave) = (show("payroll"), show("imports"), show("leave"));
@@ -253,6 +257,7 @@ pub fn Inbox(
                 .filter(|a| show_changes && a.count == 1)
                 .map(|a| &a.id),
         )
+        .chain(expiring.iter().filter(|_| show_reminders).map(|d| &d.id))
         .chain(deletions.iter().filter(|_| show_reminders).map(|d| &d.id))
         .collect::<Vec<_>>();
     let selected = ids
@@ -384,6 +389,19 @@ pub fn Inbox(
             .into_any()
         })
         .collect_view();
+    let expiry_queue = expiring
+        .iter()
+        .filter(|_| show_reminders)
+        .map(|d| {
+            let current = d.id == selected;
+            view! {
+                <li><a class=item_class href=format!("/?{prefix}item={}", d.id) aria-current=current.then_some("true")>
+                    <b class="font-medium">{format!("{}'s {} expires", d.who, lower(&d.kind))}</b>
+                    <span class="text-sm text-ink-2">{format!("{} · {}", d.on, in_days(d.days_left))}</span>
+                </a></li>
+            }
+        })
+        .collect_view();
     let reminder_queue = deletions
         .iter()
         .filter(|_| show_reminders)
@@ -432,11 +450,14 @@ pub fn Inbox(
             Some(r) => view! { <LeavePane r decide=decide_leave/> }.into_any(),
             None => match approvals.into_iter().find(|a| a.id == selected) {
                 Some(a) => view! { <ApprovalPane a decide/> }.into_any(),
-                None => deletions
-                    .into_iter()
-                    .find(|d| d.id == selected)
-                    .map(|d| view! { <DeletionPane d/> })
-                    .into_any(),
+                None => match expiring.into_iter().find(|d| d.id == selected) {
+                    Some(d) => view! { <ExpiringPane d/> }.into_any(),
+                    None => deletions
+                        .into_iter()
+                        .find(|d| d.id == selected)
+                        .map(|d| view! { <DeletionPane d/> })
+                        .into_any(),
+                },
             },
         },
     };
@@ -466,7 +487,7 @@ pub fn Inbox(
                 })}
                 {(show_reminders && reminders > 0).then(|| view! {
                     <h2 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-ink-3">{KINDS[4].2}</h2>
-                    <ul>{reminder_queue}</ul>
+                    <ul>{expiry_queue}{reminder_queue}</ul>
                 })}
                 {(!setup_done && kind.is_none()).then(|| view! {
                     <ul><li><a class=item_class href="/?item=setup">
@@ -588,6 +609,41 @@ fn DeletionPane(d: Deletion) -> impl IntoView {
                 <p class="text-sm text-ink-2">"Download it first if you need a copy."</p>
             </div>
         </article>
+    }
+}
+
+/// S7's pane for a Document about to expire: which file, when, and the way to S9's Documents.
+#[component]
+fn ExpiringPane(d: Expiring) -> impl IntoView {
+    view! {
+        <article class="max-w-190 rounded-lg border border-line bg-surface" aria-labelledby="pane-h">
+            <div class="border-b border-line px-6 py-4">
+                <h2 id="pane-h" class="text-xl font-semibold text-ink">{format!("{} · {}", d.who, d.kind)}</h2>
+                <p class="mt-1 text-ink-2">{format!("Expires {}, {}", d.on, in_days(d.days_left))}</p>
+            </div>
+            <dl class="grid gap-3 px-6 py-4">
+                <div class="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)]">
+                    <dt class="text-ink-2">"Current file"</dt>
+                    <dd class="break-words">{d.filename}</dd>
+                </div>
+            </dl>
+            <div class="flex flex-wrap items-center gap-3 border-t border-line px-6 py-4">
+                <a class="btn" href=format!("/people/{}#documents-h", d.employee_id)>"Open their documents"</a>
+                <p class="text-sm text-ink-2">"Upload the renewal there. This reminder goes once the expiry date has passed."</p>
+            </div>
+        </article>
+    }
+}
+
+/// A Document kind inside a sentence: "Work permit" as "work permit", "ID card" kept.
+fn lower(kind: &str) -> String {
+    let mut c = kind.chars();
+    match (c.next(), c.next()) {
+        (Some(a), Some(b)) if b.is_lowercase() => a
+            .to_lowercase()
+            .chain(kind[a.len_utf8()..].chars())
+            .collect(),
+        _ => kind.to_owned(),
     }
 }
 
@@ -773,15 +829,16 @@ pub fn home(
     let setup = item.as_deref() == Some("setup");
     // the result sits above the view, so it outlives the last row leaving the inbox
     let page = match rows {
-        Some((Ok(Pinned { due, deletions, .. }), Ok(rows), Ok(leave), Ok(approvals)))
+        Some((Ok(Pinned { due, deletions, expiring, .. }), Ok(rows), Ok(leave), Ok(approvals)))
             if !(due.is_empty()
                 && rows.is_empty()
                 && leave.is_empty()
                 && approvals.is_empty()
-                && deletions.is_empty())
+                && deletions.is_empty()
+                && expiring.is_empty())
                 && !setup =>
         {
-            view! { <Inbox due rows leave approvals deletions item kind setup_done hr fix decide decide_leave/> }
+            view! { <Inbox due rows leave approvals expiring deletions item kind setup_done hr fix decide decide_leave/> }
                 .into_any()
         }
         Some((Ok(payroll), Ok(_), Ok(_), Ok(_))) if setup_done && !setup => {
@@ -795,4 +852,13 @@ pub fn home(
         _ => checklist,
     };
     view! { {done} {page} {toast} {leave_toast} }.into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_document_kind_reads_lower_case_in_a_sentence_unless_it_starts_with_an_acronym() {
+        let got = ["Work permit", "Visa", "ID card", "X", "Été"].map(super::lower);
+        assert_eq!(got, ["work permit", "visa", "ID card", "X", "été"]);
+    }
 }

@@ -153,8 +153,8 @@ This is the largest milestone and the core of the product (Job 1, F1).
 - **Scheduled jobs (§10):**
   - Offboarding: disable the login, archive, set `delete_after`.
   - Purge: 30 days' notice, then deletion with `app.purge`, then file deletion.
-  - Document expiry reminders (a should-have).
 - Archived profiles are read-only, with a banner showing the deletion date.
+- Document expiry reminders in the S7 inbox, from 30 days before `expires_on` (a should-have).
 - A test covers the full purge: the employee, history, files and login are all gone.
 
 **Done when:** someone can be offboarded and, with the clock moved forward in a test, is fully deleted after the retention period.
@@ -201,7 +201,7 @@ M2 → M2b public pages (alongside M3 onward)
 
 Some work can run alongside the main line:
 - M2's leave-type settings can be built alongside M3.
-- S14 (calendar) and the document-expiry job are should-haves. They can slip past M7 without blocking the internal-stage goal.
+- S14 (calendar) and the document-expiry reminders are should-haves. They can slip past M7 without blocking the internal-stage goal.
 
 ## Risks
 

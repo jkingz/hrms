@@ -7,7 +7,6 @@ use std::{future::Future, pin::Pin, time::Duration};
 pub type JobFn =
     for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
 
-// shortcut: Document expiry arrives with its issue (#207).
 pub(crate) const JOBS: &[(&str, JobFn)] = &[
     ("last-day", LAST_DAY),
     ("purge", PURGE),
