@@ -7,15 +7,19 @@ use std::{future::Future, pin::Pin, time::Duration};
 pub type JobFn =
     for<'c> fn(&'c mut PgConnection) -> Pin<Box<dyn Future<Output = sqlx::Result<()>> + Send + 'c>>;
 
-// shortcut: Purge and the rest arrive with their milestones.
-const JOBS: &[(&str, JobFn)] = &[
+// shortcut: Document expiry arrives with its issue (#207).
+pub(crate) const JOBS: &[(&str, JobFn)] = &[
     ("last-day", LAST_DAY),
+    ("purge", PURGE),
     ("clean-up", CLEAN_UP),
     ("carry-over", CARRY_OVER),
 ];
 
 /// Last day (#205, TRD §9): archives whoever's last day is over.
 const LAST_DAY: JobFn = |c| Box::pin(app::offboard::store::archive(c));
+
+/// Purge (#206, TRD §9): deletes whoever's Purge date has come, and Exports past retention.
+const PURGE: JobFn = |c| Box::pin(app::offboard::store::purge(c));
 
 /// Carry-over (#158, TRD §6): last Leave year's unused days into this one, in the Company's
 /// time zone. Every round, not only on 1 January, so a missed day or a late change to last
@@ -354,5 +358,72 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(dates, [("Ana".to_owned(), true), ("Bea".to_owned(), true)]);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn nobody_is_purged_before_the_date_in_their_companys_time_zone(owner: PgPool) {
+        seed(&owner).await;
+        // tomorrow in Pago Pago has already come in Kiritimati, 25 hours ahead. Ana and Bo share it
+        // as their Purge date; Bea still works there
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "update company set time_zone = 'Pacific/Kiritimati' where id = '{A}';
+             update company set time_zone = 'Pacific/Pago_Pago' where id = '{B}';
+             update employee set start_date = '2019-01-07', end_date = '2020-01-31',
+                    delete_after = (now() at time zone 'Pacific/Pago_Pago')::date + 1 where first_name <> 'Bea'"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        let left = async || -> Vec<String> {
+            sqlx::query_scalar("select first_name from employee order by 1")
+                .fetch_all(&owner)
+                .await
+                .unwrap()
+        };
+        for _ in 0..2 {
+            assert!(run_round(&pool, JOBS).await.unwrap());
+            assert_eq!(left().await, ["Bea", "Bo"]);
+        }
+        // a day missed is caught up
+        sqlx::query("update employee set delete_after = delete_after - 3 where first_name = 'Bo'")
+            .execute(&owner)
+            .await
+            .unwrap();
+        assert!(run_round(&pool, JOBS).await.unwrap());
+        assert_eq!(left().await, ["Bea"]);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn exports_are_deleted_once_older_than_their_companys_retention_period(owner: PgPool) {
+        seed(&owner).await;
+        // A keeps 12 months and B 36; each has an Export from 13 months ago and one from 11.
+        // With no Retention period at all, this and last month's Exports still stay
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "update company set retention_months = case id when '{A}' then 12 else 36 end;
+             insert into company (id, name, retention_months) values ('00000000-0000-0000-0000-00000000000c', 'C', 0);
+             insert into payroll_export (company_id, period_start, period_end, exported_at, columns, rows)
+             select c.id, m, m + interval '1 month - 1 day', now() - make_interval(months => n, mins => 1), '[]', '[]'
+             from company c, unnest(array[0, 1, 2, 11, 13]) n,
+                  lateral (select (date_trunc('month', now()) - make_interval(months => n))::date as m) p
+             where (n > 2) = (c.name <> 'C')"
+        )))
+        .execute(&owner)
+        .await
+        .unwrap();
+        let pool = app_pool(&owner, 3).await;
+        for _ in 0..2 {
+            assert!(run_round(&pool, JOBS).await.unwrap());
+            let left: Vec<String> = sqlx::query_scalar(
+                "select c.name || ' ' || string_agg((extract(year from a) * 12 + extract(month from a))::int::text, ',' order by a)
+                 from company c join payroll_export x on x.company_id = c.id,
+                      lateral age(date_trunc('month', now()), x.period_start::timestamptz) a
+                 group by c.name order by 1",
+            )
+            .fetch_all(&owner)
+            .await
+            .unwrap();
+            assert_eq!(left, ["A 11", "B 11,13", "C 0,1"]);
+        }
     }
 }

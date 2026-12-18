@@ -309,28 +309,36 @@ pub struct Due {
 }
 
 /// What's dated on HR's home: the pinned Pay periods, the next one to be pinned as
-/// (`YYYY-MM`, the day it appears), and who is leaving as (id, name, last day) (#203).
+/// (`YYYY-MM`, the day it appears), who is leaving as (id, name, last day) (#203), and who is
+/// Purged within 30 days (#206).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pinned {
     pub due: Vec<Due>,
     pub next: Option<(String, String)>,
     pub leavers: Vec<(String, String, String)>,
+    pub deletions: Vec<crate::offboard::Deletion>,
 }
 
 /// The inbox's payroll, for HR admins; an error for anyone else.
 #[server]
 pub async fn payroll_due() -> Result<Pinned, ServerFnError> {
-    let r = crate::auth::in_session(async |c, user| {
-        let due = store::due(c, &user, None).await?;
-        let next = store::next_due(c, &user, None).await?;
-        let leavers = crate::offboard::store::leavers(c, &user).await?;
-        Ok(due
-            .zip(next)
-            .zip(leavers)
-            .map(|((due, next), leavers)| Pinned { due, next, leavers }))
-    })
-    .await
-    .map_err(|e| crate::internal("payroll due", e))?;
+    let r =
+        crate::auth::in_session(async |c, user| {
+            let due = store::due(c, &user, None).await?;
+            let next = store::next_due(c, &user, None).await?;
+            let leavers = crate::offboard::store::leavers(c, &user).await?;
+            let deletions = crate::offboard::store::deletions(c, &user).await?;
+            Ok(due.zip(next).zip(leavers).zip(deletions).map(
+                |(((due, next), leavers), deletions)| Pinned {
+                    due,
+                    next,
+                    leavers,
+                    deletions,
+                },
+            ))
+        })
+        .await
+        .map_err(|e| crate::internal("payroll due", e))?;
     r.flatten()
         .ok_or_else(|| ServerFnError::new("Only an HR admin can see payroll."))
 }

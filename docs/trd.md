@@ -142,11 +142,11 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
 - **Employment status is derived from dates, never stored:** `upcoming` before `start_date`, `employed`, `leaving` once `end_date` is set, `archived` after `end_date`. **Login status** is derived from `app_user`: none, invited (no password yet), active, disabled. There are no draft employees: a record exists once name, work email and start date are saved.
 - **Offboarding** sets `end_date` and the reason (status becomes `leaving`). Cancelling it, through the last day, clears them; leave it cancelled and direct reports it moved stay as they are. HR can't confirm it while the person still has direct reports. Confirming cancels any pending or approved leave after the end date (written to field history); S13 lists it first. Leave that starts by the end date and ends after it blocks the confirm until its dates change, and no leave can be requested past the end date. S13 moves each direct report to a new manager (or none) as it confirms; leave already waiting on the leaver stays with them until their login is disabled, then goes to HR (§6). The end date is today or later. An HR admin who is leaving doesn't count as the one who stays (§3). The remaining balance is shown for HR to settle by hand.
 - **Once the last working day is over** (scheduled job, in the company's time zone): login disabled, sessions ended, the record becomes read-only, and `delete_after = end_date + company.retention_months`. A missed day is caught up. Only HR can open an archived record. Every edit to it is refused, including changing or cancelling its leave; leave still pending then can be approved or declined, since the last pay period waits on it. Proposed changes still pending drop out of the inbox.
-- **Purge** (scheduled job, daily):
-  - 30 days ahead: notifies HR of upcoming deletions.
-  - On the date: runs `SET LOCAL app.purge = 'on'` and deletes the employee. Their history, documents, leave and user account are removed by cascade.
-  - It then deletes their files from storage. A storage failure is retried; it never blocks the database delete.
-  - Past `payroll_export.rows` keep what was sent (a payroll record). They're deleted when the export is older than the retention period.
+- **Purge** (scheduled job; a missed day is caught up):
+  - From 30 days ahead, the HR inbox shows each upcoming deletion (§11), with a link to download the person's data.
+  - On the date, in the company's time zone: runs `SET LOCAL app.purge = 'on'` and deletes the employee. Their history, documents, leave and user account are removed by cascade; their rows of imported files and their approver's notifications about them are deleted too. A direct report archived earlier but kept longer loses the link to them.
+  - It then deletes their files from storage: the hourly sweep removes every stored file over a day old that no record points at. A storage failure is retried; it never blocks the database delete.
+  - Past `payroll_export.rows` keep what was sent (a payroll record). They're deleted when the export is older than the retention period, except this and last month's, which the next export still needs.
 - **Data download:** any user can download their own data as a zip containing JSON of their record, history, leave and requests, plus their documents. It's generated on request and streamed, never stored. An HR admin can generate the same download for an archived employee who asks for their data after leaving; it's logged in the access log.
 - **Backups:** daily, with point-in-time recovery. The retention period isn't decided yet (§17); 35 days is the working target. A purged person disappears from backups when those age out. The decided period **must** be stated in the privacy notice.
 - **Closing an account:** all of the company's data is deleted 30 days after it closes its account (stated on P2).
@@ -158,7 +158,7 @@ These run hourly, take a Postgres advisory lock (so only one copy runs), and are
 | Job | Does |
 |---|---|
 | Last day | Disables logins and archives records once `end_date` is over |
-| Retention purge | Gives 30 days' notice, then deletes (§9) |
+| Retention purge | Deletes archived employees on their purge date, and exports past retention (§9) |
 | Document expiry | Notifies HR 30 and 7 days before `expires_on` |
 | Clean-up | Deletes expired sessions, invites and unfinished import jobs older than 30 days |
 | Carry-over | Sets this Leave year's `carried_over` from last year's unused balance (§6); writes only what changed, so a late change to last year is carried too |
@@ -167,7 +167,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 ## 11. Notifications and inbox
 
-- The **inbox** is computed by a query over open work waiting on that person. HR admins: change requests, leave to decide, import rows to fix, Pay periods to export and expiring documents. Managers: leave from their direct reports. It isn't stored, so it can't drift. A Pay period is pinned from 5 days before its last day (in the Company's time zone) until it has an Export; only this month's and last month's, and none whose 5-day window opened before the Company was founded.
+- The **inbox** is computed by a query over open work waiting on that person. HR admins: change requests, leave to decide, import rows to fix, Pay periods to export, expiring documents and employees to be purged within 30 days. Managers: leave from their direct reports. It isn't stored, so it can't drift. A Pay period is pinned from 5 days before its last day (in the Company's time zone) until it has an Export; only this month's and last month's, and none whose 5-day window opened before the Company was founded.
 - **`notification`** is the per-person feed (decisions, declines, reminders). It's read when a page loads and on navigation. There's no push in v1.
 
 ## 12. Files
