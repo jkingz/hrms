@@ -7,6 +7,7 @@ designs/round-*/
 docs/
 **/.DS_Store
 .env
-.env.*node_modules/
+.env.*
+node_modules/
 end2end/
 graphify-out/
