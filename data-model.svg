@@ -19,13 +19,13 @@
   <rect x="40" y="142" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
   <text x="52" y="162" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">app_user</text>
   <text x="52" y="179" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ company, employee</text>
-  <rect x="213" y="150" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="162" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+  
 </g>
 <g class="card" style="animation-delay:0.070s">
   <rect x="40" y="200" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
   <text x="52" y="220" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">session</text>
   <text x="52" y="237" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user</text>
-  <rect x="213" y="208" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="220" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+  
 </g>
 <g class="card" style="animation-delay:0.105s">
   <rect x="40" y="258" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
@@ -37,7 +37,7 @@
   <rect x="40" y="316" width="227" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
   <text x="52" y="336" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">invite</text>
   <text x="52" y="353" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="10" fill="#5B6576">→ app_user, employee</text>
-  <rect x="213" y="324" width="44" height="16" rx="2" fill="#FFF7E6"/><text x="235" y="336" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#855000">no RLS</text>
+  
 </g><text x="283" y="54" font-family="'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="600" fill="#141C29">People</text>
 <text x="283" y="70" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#5B6576">5 tables</text>
 <g class="card" style="animation-delay:0.175s">
