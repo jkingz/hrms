@@ -23,3 +23,4 @@ node_modules/
 /package-lock.json
 # Vercel CLI link (vercel link), local only
 .vercel
+.env*
