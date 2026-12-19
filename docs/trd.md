@@ -33,7 +33,7 @@ One deployable binary, one database, one file store.
 - Every table has `company_id`. References between tables include it (composite foreign keys), so a row can't point at another company's data.
 - Row-level security (RLS) is a backstop behind the app's own checks. The app **must** connect as a role that doesn't own the tables (`hrms_app`), so RLS applies to it. Migrations run as a separate owner role.
 - With no `app.company_id` set, HR tables return nothing.
-- **Exception:** `app_user`, `session` and `invite` have no RLS, because sign-in happens before the company is known. They hold no HR data. Every query on them **must** filter by token hash or email, and never list rows.
+- **Exception:** `app_user`, `session` and `invite` show every row while no company is set, because sign-in, accepting an invite and the session lookup happen before the company is known. Inside a company's transaction RLS limits them to that company, like every other table. They hold no HR data. Queries outside a company's transaction **must** filter by token hash or email, and never list rows. `sign_in_failure` has no company and no RLS.
 - **Sign-up** generates the company id, sets `app.company_id` to it, then inserts the company, the first `hr_admin` user and their employee record in one transaction.
 - One company per login in v1 (email is unique among enabled users). Work email is unique per company among employees that aren't archived, so a **rehire** (ADR 0004) is a new employee with the same email and a display-only "previously employed" link (`previous_employee_id`), shown to HR only. v1 launches with one company. The 200-employee limit is checked by the app on create and import.
 
