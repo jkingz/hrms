@@ -451,7 +451,7 @@ pub mod tests {
     }
 
     #[sqlx::test(migrations = "../migrations")]
-    async fn after_5_failures_for_an_email_even_the_right_password_is_refused(owner: PgPool) {
+    async fn after_5_failures_for_an_email_from_an_address_it_is_refused_there(owner: PgPool) {
         let pool = app_pool(&owner, 2).await;
         signed_up(&pool).await;
         for _ in 0..4 {
@@ -462,10 +462,22 @@ pub mod tests {
             "4 failures: not yet"
         );
         assert!(!try_sign_in(&pool, "harbour-lamp-42", HOME).await);
-        // the 6th attempt: refused like a wrong password, from any address
+        // the 6th attempt: refused like a wrong password, even the right one
         assert!(!try_sign_in(&pool, "harbour-lamp-41", HOME).await);
+        // a stranger's guesses don't lock the owner out at their own address (#217)
         let elsewhere = std::net::IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 1));
-        assert!(!try_sign_in(&pool, "harbour-lamp-41", elsewhere).await);
+        assert!(try_sign_in(&pool, "harbour-lamp-41", elsewhere).await);
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn after_100_failures_for_an_email_from_anywhere_it_is_refused(owner: PgPool) {
+        let pool = app_pool(&owner, 2).await;
+        signed_up(&pool).await;
+        for n in 0..100u8 {
+            let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, n));
+            assert!(!try_sign_in(&pool, "harbour-lamp-42", ip).await);
+        }
+        assert!(!try_sign_in(&pool, "harbour-lamp-41", HOME).await);
     }
 
     #[sqlx::test(migrations = "../migrations")]
