@@ -154,7 +154,8 @@ pub(crate) async fn password_matches(password: String, hash: Option<String>) -> 
 }
 
 /// The address a request came from: the last `X-Forwarded-For` entry, else the peer.
-// shortcut: trusts the last entry as the one our proxy appended (Render does); revisit if a CDN goes in front.
+// shortcut: trusts the last entry, which Vercel overwrites with the client's address (no spoofing
+// through it); revisit if a CDN goes in front or the origin can be reached directly.
 pub fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::IpAddr) -> std::net::IpAddr {
     headers
         .get("x-forwarded-for")

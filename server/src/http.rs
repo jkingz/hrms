@@ -79,6 +79,9 @@ async fn same_origin(req: Request<Body>, next: Next) -> Response {
 struct Limit {
     max: u32,
     per: Duration,
+    /// Addresses counted apart in one window; past it, new ones share a count, so a flood of
+    /// distinct addresses can't grow memory without end (#218).
+    addresses: usize,
     seen: Mutex<(Instant, HashMap<IpAddr, u32>)>,
 }
 
@@ -87,6 +90,7 @@ impl Limit {
         Self {
             max,
             per,
+            addresses: 10_000,
             seen: Mutex::new((Instant::now(), HashMap::new())),
         }
     }
@@ -97,6 +101,11 @@ impl Limit {
         if now.duration_since(seen.0) >= self.per {
             *seen = (now, HashMap::new()); // a new window forgets every address
         }
+        let ip = if seen.1.len() >= self.addresses && !seen.1.contains_key(&ip) {
+            IpAddr::from([0, 0, 0, 0])
+        } else {
+            ip
+        };
         let n = seen.1.entry(ip).or_default();
         *n += 1;
         *n <= self.max
@@ -117,9 +126,10 @@ async fn rate_limit(req: Request<Body>, next: Next) -> Response {
             .map_or(IpAddr::from([0, 0, 0, 0]), |c| c.0.ip());
         let ip = app::auth::client_ip(req.headers(), peer);
         let now = Instant::now();
-        // loopback is development and the end-to-end tests, which sign up a Company per test;
-        // behind the proxy the address is never loopback
-        let ok = ip.is_loopback()
+        // a local connection with nothing forwarded is development or the end-to-end tests, which
+        // sign up a Company per test; a forwarded address is never trusted to skip the limits
+        let local = peer.is_loopback() && !req.headers().contains_key("x-forwarded-for");
+        let ok = local
             || ANY.allows(ip, now)
                 && (!(path.starts_with("/api/sign_in") || path.starts_with("/api/accept_invite"))
                     || SIGN_IN.allows(ip, now))
@@ -302,20 +312,48 @@ mod tests {
             app.clone().oneshot(req.body(Body::empty()).unwrap())
         };
         // accepting an invite shares sign-in's count, so it gets an address of its own here
-        for (path, ip) in [
-            ("/api/sign_in", "203.0.113.7"),
-            ("/api/sign_up", "203.0.113.7"),
-            ("/api/accept_invite", "203.0.113.9"),
+        for (path, ip, forged) in [
+            ("/api/sign_in", "203.0.113.7", "127.0.0.1"),
+            ("/api/sign_up", "203.0.113.7", "127.0.0.1"),
+            ("/api/accept_invite", "203.0.113.9", "127.0.0.2"),
         ] {
             for _ in 0..100 {
                 assert_eq!(call(path, ip).await.unwrap().status(), 200);
             }
             assert_eq!(call(path, ip).await.unwrap().status(), 429, "{path}");
             assert_eq!(call(path, "198.51.100.1").await.unwrap().status(), 200);
-            for _ in 0..101 {
-                assert_eq!(call(path, "127.0.0.1").await.unwrap().status(), 200);
+            // a forwarded loopback address is a forgery, counted like any other (#218)
+            for _ in 0..100 {
+                assert_eq!(call(path, forged).await.unwrap().status(), 200);
             }
+            assert_eq!(call(path, forged).await.unwrap().status(), 429, "{path}");
         }
+        // a local connection with nothing forwarded is development or the end-to-end tests
+        for _ in 0..101 {
+            let req = Request::post("/api/sign_up")
+                .header(header::HOST, "hrms.test")
+                .header(header::ORIGIN, "https://hrms.test")
+                .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 3000))));
+            let res = app.clone().oneshot(req.body(Body::empty()).unwrap());
+            assert_eq!(res.await.unwrap().status(), 200);
+        }
+    }
+
+    #[test]
+    fn a_limit_holds_a_bounded_number_of_addresses() {
+        let mut limit = Limit::new(1, Duration::from_secs(60));
+        limit.addresses = 2;
+        let ip = |n: u8| IpAddr::from([198, 51, 100, n]);
+        let t = Instant::now();
+        assert!(limit.allows(ip(1), t) && limit.allows(ip(2), t));
+        // once full, new addresses share one count, so memory stays bounded
+        assert!(limit.allows(ip(3), t));
+        assert!(!limit.allows(ip(4), t));
+        assert!(
+            !limit.allows(ip(1), t),
+            "known addresses keep their own count"
+        );
+        assert_eq!(limit.seen.lock().unwrap().1.len(), 3);
     }
 
     #[tokio::test]
