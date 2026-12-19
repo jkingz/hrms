@@ -162,8 +162,11 @@ pub fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::IpAddr) -> std
         .unwrap_or(peer)
 }
 
-/// Login throttling (TRD §3): None while the email has 5 failures, or the address 20, in the
-/// last 15 minutes; attempts then wait out the window, even with the right password. Otherwise
+/// Login throttling (TRD §3): None while the email has 5 failures from this address, the
+/// address 20, or the email 100 from anywhere, in the last 15 minutes; attempts then wait out
+/// the window, even with the right password. Counting an email per address means a stranger's
+/// guesses can't lock its owner out (#217); the higher cap per email still stops guessing
+/// spread across addresses. Otherwise
 /// records this attempt as a failure before its password is checked, so guesses sent at once
 /// can't all pass the count, and returns that row's id for `release` on success.
 async fn reserve(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<Option<String>> {
@@ -181,7 +184,10 @@ async fn reserve(pool: &PgPool, email: &str, ip: &str) -> sqlx::Result<Option<St
          insert into sign_in_failure (email, ip)
          select $1::citext, $2::inet
          where (select count(*) from sign_in_failure
-                where email = $1::citext and at > now() - interval '15 minutes') < 5
+                where email = $1::citext and ip = $2::inet
+                  and at > now() - interval '15 minutes') < 5
+           and (select count(*) from sign_in_failure
+                where email = $1::citext and at > now() - interval '15 minutes') < 100
            and (select count(*) from sign_in_failure
                 where ip = $2::inet and at > now() - interval '15 minutes') < 20
          returning ctid::text",
