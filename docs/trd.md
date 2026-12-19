@@ -59,13 +59,19 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 | Personal and emergency details | All, edit | Direct reports, read-only | Self: propose edits |
 | Pay | Reveal (logged), edit | **Never** | Self: reveal (logged), read-only |
 | Bank and ID numbers, sensitive documents | Reveal (logged), edit | **Never** | Self: reveal (logged), propose edits |
-| Documents (any kind; a sensitive kind's download is a logged reveal) | All, upload | **Never** | Self, read-only |
+| Documents (any kind; a sensitive kind's download is a logged reveal) | All, upload | **Never** | Self, read-only; send one to HR as a proposed change |
+| Proposed changes | Approve, decline, undo | No | Self: propose |
 | Leave requests | All: record, override, edit dates | Direct reports: approve, decline | Self: request, cancel |
+| Team leave calendar | All | Direct reports | No |
+| Balances: first-year Allowance, Adjustments | Edit | No | No |
 | Field history | All | Direct reports, without pay or sensitive fields | Self |
 | A Rehire's "previously employed" link (ADR 0004) | Yes | No | No |
+| Completeness (what is missing, including pay and bank and ID) | Yes | No | No |
 | Access log (who revealed which sensitive value of whom) | Yes | No | No |
 | Settings, import, export, invites, offboarding | Yes | No | No |
 | Download own data | Yes | Yes | Yes |
+| Change own password | Yes | Yes | Yes |
+| An archived Employee's data download | Yes | No | No |
 | Own notifications | Self | Self | Self |
 | Ask an Employee for a missing detail or document | Yes | No | No |
 

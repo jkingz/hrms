@@ -23,6 +23,17 @@ begin
         assert false, 'app role should not create tables';
     exception when insufficient_privilege then null;
     end;
+    -- row triggers keep the Access log and Field history append-only, but TRUNCATE skips them
+    begin
+        truncate sensitive_view;
+        assert false, 'app role should not truncate the Access log';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        truncate field_change;
+        assert false, 'app role should not truncate Field history';
+    exception when insufficient_privilege then null;
+    end;
 
     perform set_config('app.company_id', a::text, true);
     insert into company (id, name) values (a, 'A');
