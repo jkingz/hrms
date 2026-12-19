@@ -836,7 +836,13 @@ pub async fn export_access_log(
 /// One quoted CSV cell. One a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, tab, CR)
 /// gets a leading `'`.
 pub fn csv_cell(v: &str) -> String {
-    let v = if v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    // A negative number like -1,234.50 can't run as a formula, so it stays a number (#216).
+    let negative_number = v.strip_prefix('-').is_some_and(|n| {
+        n.starts_with(|c: char| c.is_ascii_digit())
+            && n.chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    });
+    let v = if !negative_number && v.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{v}")
     } else {
         v.to_owned()
