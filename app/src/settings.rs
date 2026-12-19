@@ -169,7 +169,7 @@ pub async fn setup(c: &mut PgConnection, user: &str) -> sqlx::Result<Setup> {
                   or exists (select from employee e
                              where e.id is distinct from
                                    (select employee_id from app_user where id = $1::uuid)),
-                -- Invite your team: any invite sent (invite has no RLS: filter by company)
+                -- Invite your team: any invite sent (filter by company: RLS shows every invite when no company is set)
                 exists (select from invite i where i.company_id = c.id)
          from company c",
     )

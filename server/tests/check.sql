@@ -158,6 +158,29 @@ begin
     exception when check_violation then null;
     end;
 
+    -- login tables (0011): a Company sees only its own logins, sessions and invites;
+    -- with no Company set (sign-in, accepting an invite) every one is visible
+    declare ub uuid;
+    begin
+        perform set_config('app.company_id', b::text, true);
+        insert into app_user (company_id, employee_id, email) values (b, eb, 'bo@b.test') returning id into ub;
+        insert into session (token_hash, user_id, expires_at) values ('\x02', ub, now() + interval '1 hour');
+        insert into invite (token_hash, company_id, employee_id, expires_at) values ('\x03', b, eb, now() + interval '1 day');
+        perform set_config('app.company_id', a::text, true);
+        select (select count(*) from app_user where id = ub) + (select count(*) from session where user_id = ub)
+             + (select count(*) from invite where company_id = b) into n;
+        assert n = 0, 'RLS: A should see none of B''s logins, sessions or invites';
+        begin
+            insert into app_user (company_id, email) values (b, 'sly@b.test');
+            assert false, 'A should not add a login to B';
+        exception when insufficient_privilege then null;
+        end;
+        perform set_config('app.company_id', '', true);
+        select (select count(*) from app_user where id = ub) + (select count(*) from session where user_id = ub)
+             + (select count(*) from invite where company_id = b) into n;
+        assert n = 3, 'no Company set: sign-in still sees every login';
+    end;
+
     raise notice 'schema check: all passed';
 end $$;
 rollback;
