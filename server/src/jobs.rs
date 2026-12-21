@@ -60,13 +60,21 @@ const CLEAN_UP: JobFn = |c| {
 /// Any fixed key works; every runner must use the same one.
 const LOCK_KEY: i64 = 0x6872_6d73_6a6f_6273; // "hrmsjobs"
 
-/// Runs a round now, then every hour, for as long as the server runs.
-pub fn spawn(pool: PgPool, files: crate::files::Files) {
+/// Runs a round now, then every hour, until `stop` changes; a round under way finishes first,
+/// so the returned task ends once it's safe to exit.
+pub fn spawn(
+    pool: PgPool,
+    files: crate::files::Files,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
         every_hour.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            every_hour.tick().await;
+            tokio::select! {
+                _ = every_hour.tick() => {}
+                _ = stop.changed() => return,
+            }
             if let Err(e) = run_round(&pool, JOBS).await {
                 tracing::error!("scheduled jobs: {e}");
             }
@@ -75,7 +83,7 @@ pub fn spawn(pool: PgPool, files: crate::files::Files) {
                 tracing::error!("sweep stored files: {e}");
             }
         }
-    });
+    })
 }
 
 /// Runs every job for every Company. Returns false when another runner holds the lock,

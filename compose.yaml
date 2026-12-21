@@ -31,6 +31,8 @@ services:
   app:
     build: .
     image: hrms:local
+    # longer than the server's 30 s to finish requests after SIGTERM (TRD §13)
+    stop_grace_period: 35s
     ports:
       - "127.0.0.1:8080:8080"
     environment:

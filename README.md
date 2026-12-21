@@ -232,6 +232,8 @@ Step 2 logs a notice and skips until its secret exists. A migration is never edi
 
 Vercel deploys `main` on its own: its Git integration builds the `Dockerfile` on each push to `main` (about 26 to 33 minutes) and cancels the build for every other branch ([vercel.json](vercel.json), `ignoreCommand`). It runs beside step 2, so the migration usually lands first but isn't guaranteed to.
 
+On SIGTERM the server stops taking connections and gives requests in flight and the job round 30 s, so the platform's stop timeout must be at least 35 s (`stop_grace_period` in [compose.yaml](compose.yaml)).
+
 ### Staging
 
 Vercel runs the container, Neon holds Postgres and Cloudflare R2 holds Documents, all on free tiers ([ADR 0008](docs/adr/0008-staging-on-vercel-neon-r2.md)). Everything is in Singapore: Vercel's `sin1`, Neon's AWS Singapore (`ap-southeast-1`), and an R2 location hint of Asia-Pacific.

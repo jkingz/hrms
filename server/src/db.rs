@@ -1,7 +1,10 @@
 //! Database roles (TRD §2, §15): migrations run as the owner, the server as `hrms_app`.
 
 use axum::http::StatusCode;
-use sqlx::{PgExecutor, PgPool, postgres::PgPoolOptions};
+use sqlx::{
+    PgExecutor, PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use std::time::Duration;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../migrations");
@@ -14,16 +17,27 @@ pub async fn migrate(owner_url: &str) -> Result<(), Box<dyn std::error::Error>> 
 }
 
 /// Connects as the app role, refusing a role that RLS wouldn't apply to.
+/// Pool settings are in TRD §13.
 pub async fn connect_app(app_url: &str) -> Result<PgPool, Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .min_connections(0)
         // a health check must answer quickly when the database is gone
         .acquire_timeout(Duration::from_secs(3))
-        .connect(app_url)
+        .idle_timeout(Duration::from_secs(5 * 60))
+        .max_lifetime(Duration::from_secs(30 * 60))
+        .connect_with(statement_limit(app_url.parse()?))
         .await?;
     if !is_restricted(&pool).await? {
         return Err("APP_DATABASE_URL must use the hrms_app role: this role owns tables or bypasses row-level security".into());
     }
     Ok(pool)
+}
+
+/// A statement that runs this long is a bug or a stuck lock: it fails, and its transaction
+/// rolls back, instead of holding a connection past the request's own limit.
+fn statement_limit(o: PgConnectOptions) -> PgConnectOptions {
+    o.options([("statement_timeout", "15s")])
 }
 
 /// True when the connected role isn't a superuser, can't bypass RLS, and neither owns
@@ -55,6 +69,21 @@ pub mod tests {
     use super::*;
     use app::db::in_company;
     use sqlx::PgConnection;
+
+    #[sqlx::test(migrations = false)]
+    async fn app_connections_stop_a_statement_after_15_seconds(
+        _: PgPoolOptions,
+        o: PgConnectOptions,
+    ) -> sqlx::Result<()> {
+        let pool = PgPoolOptions::new()
+            .connect_with(statement_limit(o))
+            .await?;
+        let limit: String = sqlx::query_scalar("show statement_timeout")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(limit, "15s");
+        Ok(())
+    }
 
     #[sqlx::test(migrations = "../migrations")]
     async fn only_the_app_role_counts_as_restricted(pool: PgPool) -> sqlx::Result<()> {

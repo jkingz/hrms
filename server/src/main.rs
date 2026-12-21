@@ -46,7 +46,8 @@ async fn main() {
         pool: pool.clone(),
         files: files::Files::from_env().expect("file storage"),
     };
-    jobs::spawn(pool.clone(), docs.files.clone());
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let jobs = jobs::spawn(pool.clone(), docs.files.clone(), stopped.clone());
 
     let conf = get_configuration(None).expect("leptos configuration");
     let addr = conf.leptos_options.site_addr;
@@ -180,11 +181,18 @@ async fn main() {
         .await
         .expect("bind site-addr");
     tracing::info!("listening on http://{addr}");
-    // the peer address feeds login throttling (auth::client_ip)
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .await
-    .expect("server");
+    let mut server = tokio::spawn(http::serve(listener, app, stopped));
+    tokio::select! {
+        () = http::stop_signal() => {}
+        ended = &mut server => ended.expect("server task").expect("server"),
+    }
+    tracing::info!("stopping: finishing requests in flight and the job round");
+    _ = stop.send(true);
+    let finish = async {
+        _ = server.await;
+        _ = jobs.await;
+    };
+    if tokio::time::timeout(http::GRACE, finish).await.is_err() {
+        tracing::warn!("stopped after {:?} with work still running", http::GRACE);
+    }
 }
