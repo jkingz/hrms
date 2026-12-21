@@ -31,7 +31,7 @@ fn required_env(name: &str) -> String {
     reason = "startup stops at once on bad settings, naming what failed"
 )]
 async fn main() {
-    http::init_logs();
+    let _tracker = http::init_logs();
     if std::env::args().nth(1).as_deref() == Some("migrate") {
         db::migrate(&required_env("OWNER_DATABASE_URL"))
             .await

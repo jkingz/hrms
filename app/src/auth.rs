@@ -96,7 +96,7 @@ pub async fn session(
     let Some(token) = session_token(cookies) else {
         return Ok(None);
     };
-    sqlx::query_as(
+    let ids: Option<(String, String)> = sqlx::query_as(
         "update session s set expires_at = least(now() + interval '8 hours', s.created_at + interval '14 days')
          from app_user u
          where s.token_hash = $1 and s.expires_at > now() and s.created_at > now() - interval '14 days'
@@ -105,7 +105,14 @@ pub async fn session(
     )
     .bind(token_hash(token))
     .fetch_optional(pool)
-    .await
+    .await?;
+    if let Some((company, user)) = &ids {
+        // the request span's ids, for the logs and the error tracker (TRD §14)
+        tracing::Span::current()
+            .record("company_id", company.as_str())
+            .record("user_id", user.as_str());
+    }
+    Ok(ids)
 }
 
 /// Seconds until the session in a `Cookie` header ends, or None when it's missing or over.

@@ -197,7 +197,8 @@ Each job runs once per company, with that company's `app.company_id` set.
 ## 14. Observability
 
 - `tracing` with structured JSON logs. Each request has an id and records user id and company id, **never** names, emails or sensitive values.
-- An error tracker receives scrubbed errors only.
+- An error tracker (any Sentry-protocol service, `SENTRY_DSN`) receives scrubbed errors only: each error log line and panic, with its message and the request, user and company ids.
+- An uptime monitor on `/healthz` alerts when it fails (README, Monitoring).
 - Health endpoint `/healthz` checks the database connection.
 
 ## 15. Environments and deployment
