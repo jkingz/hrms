@@ -20,7 +20,12 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
     trace::{DefaultOnResponse, TraceLayer},
 };
-use tracing::{Level, field::Empty};
+use tracing::{
+    Level, Subscriber,
+    field::{Empty, Field, Visit},
+    span,
+};
+use tracing_subscriber::{filter::LevelFilter, layer, prelude::*, registry::LookupSpan};
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
@@ -28,12 +33,139 @@ const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const STRICT_CSP: &str =
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-/// One JSON object per line on stdout.
-pub fn init_logs() {
-    tracing_subscriber::fmt()
-        .json()
-        .with_max_level(Level::INFO)
+/// One JSON object per line on stdout and, when `SENTRY_DSN` is set, each error and panic to the
+/// error tracker (TRD §14). Keep the guard until exit: dropping it sends what's queued.
+#[expect(
+    clippy::expect_used,
+    reason = "startup stops at once on a bad SENTRY_DSN"
+)]
+pub fn init_logs() -> sentry::ClientInitGuard {
+    let dsn = std::env::var("SENTRY_DSN").ok().filter(|d| !d.is_empty());
+    let guard = sentry::init(tracker_options(dsn.map(|d| d.parse().expect("SENTRY_DSN"))));
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_filter(LevelFilter::INFO),
+        )
+        .with(Tracker)
         .init();
+    report_panics();
+    guard
+}
+
+/// A panic is logged as an error, so it reaches the logs and the tracker with its request's ids
+/// (the hook runs inside the panicking request's span); the default hook still prints it.
+fn report_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("{info}");
+        default(info);
+    }));
+}
+
+/// No DSN: nothing is sent.
+fn tracker_options(dsn: Option<sentry::types::Dsn>) -> sentry::ClientOptions {
+    let mut o = sentry::ClientOptions::default();
+    o.dsn = dsn;
+    o.release = sentry::release_name!(); // SENTRY_ENVIRONMENT names the environment
+    o.send_default_pii = false;
+    o.before_send = Some(std::sync::Arc::new(|e| Some(scrub(e))));
+    o.before_breadcrumb = Some(std::sync::Arc::new(|_| None));
+    o
+}
+
+/// The span and event fields an error event may carry; every other field is dropped, as it can
+/// hold a name, an email or a Sensitive value.
+const TAGS: [&str; 4] = ["request_id", "user_id", "company_id", "job"];
+
+/// What the tracker receives of a span or an event: its message and error text (the same the
+/// logs carry) and the fields in [`TAGS`].
+#[derive(Default)]
+struct Kept {
+    message: String,
+    tags: std::collections::BTreeMap<String, String>,
+}
+
+impl Visit for Kept {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        match field.name() {
+            "message" => self.message.insert_str(0, value),
+            "error" => self.message.push_str(&format!(": {value}")),
+            name if TAGS.contains(&name) => {
+                self.tags.insert(name.to_owned(), value.to_owned());
+            }
+            _ => {}
+        }
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.record_str(field, &format!("{value:?}"));
+    }
+}
+
+/// Sends each error event to the tracker with its spans' ids, built from [`Kept`] only.
+struct Tracker;
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> tracing_subscriber::Layer<S> for Tracker {
+    fn on_new_span(&self, attrs: &span::Attributes<'_>, id: &span::Id, ctx: layer::Context<'_, S>) {
+        let mut kept = Kept::default();
+        attrs.record(&mut kept);
+        if let Some(span) = ctx.span(id) {
+            span.extensions_mut().insert(kept);
+        }
+    }
+
+    // user_id and company_id are recorded once the session is known (app::auth::session)
+    fn on_record(&self, id: &span::Id, values: &span::Record<'_>, ctx: layer::Context<'_, S>) {
+        if let Some(span) = ctx.span(id)
+            && let Some(kept) = span.extensions_mut().get_mut::<Kept>()
+        {
+            values.record(kept);
+        }
+    }
+
+    fn on_event(&self, event: &tracing::Event<'_>, ctx: layer::Context<'_, S>) {
+        if *event.metadata().level() != Level::ERROR {
+            return;
+        }
+        let mut kept = Kept::default();
+        event.record(&mut kept);
+        for span in ctx.event_scope(event).into_iter().flatten() {
+            if let Some(ids) = span.extensions().get::<Kept>() {
+                for (k, v) in &ids.tags {
+                    kept.tags.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+        sentry::capture_event(sentry::protocol::Event {
+            message: Some(kept.message),
+            logger: Some(event.metadata().target().to_owned()),
+            tags: kept.tags,
+            ..Default::default()
+        });
+    }
+}
+
+/// The last check before an event leaves: the tracker gets the message, the ids and the
+/// release, never request data (headers, cookies, query strings), user details or host names.
+fn scrub(e: sentry::protocol::Event<'static>) -> sentry::protocol::Event<'static> {
+    let tags = e
+        .tags
+        .into_iter()
+        .filter(|(k, _)| TAGS.contains(&k.as_str()))
+        .collect();
+    sentry::protocol::Event {
+        event_id: e.event_id,
+        level: e.level,
+        message: e.message,
+        logger: e.logger,
+        timestamp: e.timestamp,
+        release: e.release,
+        environment: e.environment,
+        sdk: e.sdk,
+        tags,
+        ..Default::default()
+    }
 }
 
 /// Called while rendering a page: allows only the inline scripts carrying this response's nonce
@@ -409,6 +541,93 @@ mod tests {
             tokio::net::TcpStream::connect(addr).await.is_err(),
             "no new connections after the stop"
         );
+    }
+
+    #[test]
+    fn errors_reach_the_tracker_with_ids_only() {
+        let events = sentry::test::with_captured_events_options(
+            || {
+                let _s =
+                    tracing::subscriber::set_default(tracing_subscriber::registry().with(Tracker));
+                let span = tracing::info_span!(
+                    "request",
+                    request_id = "r-1",
+                    method = "GET",
+                    path = "/people/7",
+                    user_id = Empty,
+                    company_id = Empty
+                );
+                let _in = span.enter();
+                span.record("company_id", "c-1");
+                span.record("user_id", "u-1");
+                tracing::warn!("not an error");
+                tracing::error!(
+                    email = "ana@example.com",
+                    name = "Ana",
+                    error = "disk full",
+                    "save document"
+                );
+                // whatever the SDK or a later caller adds is dropped too
+                sentry::capture_event(sentry::protocol::Event {
+                    message: Some("direct".into()),
+                    server_name: Some("host-1".into()),
+                    user: Some(sentry::protocol::User {
+                        email: Some("ana@example.com".into()),
+                        ..Default::default()
+                    }),
+                    request: Some(sentry::protocol::Request {
+                        url: "https://hrms.test/people?email=ana%40example.com"
+                            .parse()
+                            .ok(),
+                        query_string: Some("email=ana%40example.com".into()),
+                        cookies: Some("session=secret-token".into()),
+                        ..Default::default()
+                    }),
+                    extra: [("salary".to_owned(), "52000".into())]
+                        .into_iter()
+                        .collect(),
+                    tags: [("email".to_owned(), "ana@example.com".to_owned())]
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                });
+            },
+            tracker_options(None),
+        );
+        assert_eq!(events.len(), 2, "{events:#?}");
+        let e = &events[0];
+        assert_eq!(e.message.as_deref(), Some("save document: disk full"));
+        let tags: Vec<_> = e.tags.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        assert_eq!(tags, ["company_id=c-1", "request_id=r-1", "user_id=u-1"]);
+        let all = format!("{events:?}");
+        for secret in [
+            "example.com",
+            "Ana",
+            "secret-token",
+            "52000",
+            "host-1",
+            "/people",
+        ] {
+            assert!(!all.contains(secret), "{secret} leaked: {all}");
+        }
+    }
+
+    #[test]
+    fn a_panic_reaches_the_tracker() {
+        let events = sentry::test::with_captured_events_options(
+            || {
+                let _s =
+                    tracing::subscriber::set_default(tracing_subscriber::registry().with(Tracker));
+                report_panics();
+                let span = tracing::info_span!("request", request_id = "r-2");
+                let _in = span.enter();
+                assert!(std::panic::catch_unwind(|| panic!("boom")).is_err());
+            },
+            tracker_options(None),
+        );
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert!(events[0].message.as_deref().unwrap().contains("boom"));
+        assert_eq!(events[0].tags["request_id"], "r-2");
     }
 
     #[test]

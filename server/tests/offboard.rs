@@ -166,10 +166,12 @@ async fn offboarding_sets_the_end_date_moves_reports_and_cancels_only_later_leav
 #[sqlx::test(migrations = "../migrations")]
 async fn the_balance_counts_leave_after_the_last_day_as_returned(pool: PgPool) {
     acme(&pool).await;
-    // all three requests in one Leave year, whatever today is
+    // all three requests in one Leave year, whatever today is; first out of each other's way, since
+    // the no-overlap rule is checked row by row
     sqlx::raw_sql(
-        "update leave_request set start_date = make_date(extract(year from current_date)::int + 1, 1, 1) + (start_date - current_date),
-                                  end_date = make_date(extract(year from current_date)::int + 1, 1, 1) + (end_date - current_date);
+        "update leave_request set start_date = start_date + 1000, end_date = end_date + 1000;
+         update leave_request set start_date = make_date(extract(year from current_date)::int + 1, 1, 1) + (start_date - 1000 - current_date),
+                                  end_date = make_date(extract(year from current_date)::int + 1, 1, 1) + (end_date - 1000 - current_date);
          update leave_request_month m set month = date_trunc('month', r.start_date)::date from leave_request r where r.id = m.request_id",
     )
     .execute(&pool)

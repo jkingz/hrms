@@ -109,6 +109,8 @@ It builds the production image from the [Dockerfile](Dockerfile), runs the migra
 | `OWNER_DATABASE_URL` | `server migrate` | Postgres as the table owner, for migrations only |
 | `FILES_DIR` | server | Folder for Documents, when there's no bucket |
 | `AWS_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT` | server | S3-compatible storage instead of `FILES_DIR` (`AWS_ENDPOINT` for a non-AWS store). The server won't start with neither |
+| `SENTRY_DSN` | server | The error tracker's DSN (Sentry, or any service that speaks its protocol, such as GlitchTip). Unset: nothing is sent. Errors and panics go with their message and the request, User and Company ids only |
+| `SENTRY_ENVIRONMENT` | server | Optional: the environment name events carry, such as `staging` |
 | `DATABASE_URL` | tests | A Postgres 19 superuser; each database test makes its own database |
 | `BASE_URL` | end-to-end tests | The server to test, `http://127.0.0.1:3000` by default |
 | `LEPTOS_TAILWIND_VERSION` | build | The Tailwind CLI version, `v4.3.5` |
@@ -256,6 +258,11 @@ Vercel runs the container, Neon holds Postgres and Cloudflare R2 holds Documents
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | from the R2 token |
 
 Instances scale down after 5 minutes idle, so the first visit after waits for a cold start, and scheduled jobs run only while an instance is up. Requests are capped at 4.5 MB, so staging rejects Documents over that size. An uptime check, if you add one, should hit `/`, never `/healthz`: that one queries the database and keeps Neon awake.
+
+### Monitoring
+
+- **Errors:** set `SENTRY_DSN` (Configuration). Every `error`-level log line and every panic becomes an event. It carries the message, the request, User and Company ids, the release and the environment, and nothing else: no names, emails, Sensitive values, cookies, headers or query strings (`server/src/http.rs`, tested there). Turn on the tracker's alert for new issues.
+- **Uptime (production):** point an uptime monitor (the tracker's own, or any other) at `https://<host>/healthz` every minute. Alert after 2 failures in a row, by email to the owner. `/healthz` answers 503 when the database doesn't, so the alert covers the app and its database. On staging, check `/` instead (above).
 
 ## Contributing
 
