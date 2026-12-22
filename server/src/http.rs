@@ -277,6 +277,74 @@ async fn rate_limit(req: Request<Body>, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Longest a request may run before it gets a 503 (TRD §13): the handler is dropped, so its
+/// transaction rolls back. An upload or import, up to 10 MB from a phone on slow 4G, gets longer.
+const REQUEST: Duration = Duration::from_secs(30);
+const UPLOAD: Duration = Duration::from_secs(120);
+
+/// After the stop signal, how long requests in flight and the job round get before the server
+/// exits anyway. The platform's stop timeout must be longer (README, Deploy).
+pub const GRACE: Duration = Duration::from_secs(30);
+
+fn time_limit_for(method: &axum::http::Method, path: &str) -> Duration {
+    let upload = path == "/api/my-documents"
+        || path == "/api/import"
+        || path.starts_with("/api/import/")
+        || path.starts_with("/api/documents/");
+    if method == axum::http::Method::POST && upload {
+        UPLOAD
+    } else {
+        REQUEST
+    }
+}
+
+async fn time_limit(req: Request<Body>, next: Next) -> Response {
+    let limit = time_limit_for(req.method(), req.uri().path());
+    match tokio::time::timeout(limit, next.run(req)).await {
+        Ok(res) => res,
+        Err(_) => {
+            tracing::error!("request stopped after {limit:?}");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "That took too long. Try again in a minute.",
+            )
+                .into_response()
+        }
+    }
+}
+
+/// SIGTERM (a deploy, `docker stop`) or Ctrl-C.
+#[expect(
+    clippy::expect_used,
+    reason = "startup stops at once if signals can't be handled"
+)]
+pub async fn stop_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate()).expect("listen for SIGTERM");
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+    }
+}
+
+/// Serves until `stop` changes, then takes no new connections and lets requests in flight
+/// finish. The caller bounds the wait ([`GRACE`]).
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    app: Router,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    // the peer address feeds login throttling (auth::client_ip)
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        _ = stop.changed().await;
+    })
+    .await
+}
+
 /// Wraps every route. The request span holds ids only: never the query string, headers or
 /// body, which can carry names, emails or Sensitive values.
 pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> {
@@ -313,6 +381,7 @@ pub fn layers<S: Clone + Send + Sync + 'static>(router: Router<S>) -> Router<S> 
     router
         .layer(from_fn(same_origin))
         .layer(from_fn(rate_limit))
+        .layer(from_fn(time_limit))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(STRICT_CSP),
@@ -411,6 +480,67 @@ mod tests {
         for secret in ["example.com", "name=", "secret-token"] {
             assert!(!logs.contains(secret), "{secret} leaked: {logs}");
         }
+    }
+
+    #[test]
+    fn uploads_and_imports_get_longer_than_other_requests() {
+        use axum::http::Method;
+        for path in [
+            "/api/documents/7",
+            "/api/my-documents",
+            "/api/import",
+            "/api/import/9/run",
+        ] {
+            assert_eq!(time_limit_for(&Method::POST, path), UPLOAD, "{path}");
+        }
+        for (m, path) in [
+            (Method::POST, "/api/import_rows123"),
+            (Method::POST, "/api/sign_in"),
+            (Method::GET, "/documents/7"),
+            (Method::GET, "/people"),
+        ] {
+            assert_eq!(time_limit_for(&m, path), REQUEST, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_finishes_after_the_stop_signal() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        let slow = || async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            "done"
+        };
+        let server = tokio::spawn(serve(
+            listener,
+            Router::new().route("/slow", get(slow)),
+            stopped,
+        ));
+
+        let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+        c.write_all(b"GET /slow HTTP/1.1\r\nHost: hrms.test\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await; // the request is in flight
+        stop.send(true).unwrap();
+
+        let mut out = String::new();
+        c.read_to_string(&mut out).await.unwrap();
+        assert!(
+            out.starts_with("HTTP/1.1 200") && out.ends_with("done"),
+            "{out}"
+        );
+        let ended = tokio::time::timeout(Duration::from_secs(2), server).await;
+        assert!(
+            ended.unwrap().unwrap().is_ok(),
+            "the server stops once it's done"
+        );
+        assert!(
+            tokio::net::TcpStream::connect(addr).await.is_err(),
+            "no new connections after the stop"
+        );
     }
 
     #[test]
