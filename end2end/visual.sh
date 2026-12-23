@@ -5,7 +5,7 @@
 # container puts the server at 127.0.0.1:3000.
 set -e
 cd "$(dirname "$0")"
-docker run --rm -e VISUAL=1 -v "$PWD":/e2e -w /e2e mcr.microsoft.com/playwright:v1.65.1-noble sh -c '
+docker run --rm -e VISUAL=1 -v "$PWD":/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.1-noble sh -c '
   node -e "const n=require(\"net\");n.createServer(c=>{const s=n.connect(3000,\"host.docker.internal\");c.pipe(s).pipe(c);s.on(\"error\",()=>c.destroy());c.on(\"error\",()=>s.destroy())}).listen(3000,\"127.0.0.1\")" &
   sleep 1
   npx playwright test visual --project desktop "$@"' sh "$@"
