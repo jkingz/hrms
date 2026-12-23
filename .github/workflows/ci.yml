@@ -107,7 +107,7 @@ jobs:
             mcr.microsoft.com/playwright:v1.65.1-noble npx playwright test visual --project desktop
       # a visual diff's expected, actual and diff images (tests/visual.spec.ts)
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-results
           path: end2end/test-results/
