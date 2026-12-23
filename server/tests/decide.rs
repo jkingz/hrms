@@ -439,6 +439,66 @@ async fn a_stale_change_shows_the_conflict_and_is_approved_only_anyway(pool: PgP
     assert_eq!(phone(&pool).await, "333");
 }
 
+/// The inbox checks its changes together (#225): each is compared with its own field, on its own
+/// Employee's record.
+#[sqlx::test(migrations = "../migrations")]
+async fn several_waiting_changes_each_show_their_own_conflict_or_file(pool: PgPool) {
+    let (hana, _, _) = company(&pool).await;
+    // one request each: old value, then what the record holds
+    sqlx::raw_sql(
+        r#"insert into employee (company_id, first_name, last_name, work_email, start_date, phone, date_of_birth)
+           select id, n, 'X', n || '@acme.test', '2026-01-05', '111', '1990-02-03'
+           from company, unnest('{Ana,Ben,Cy,Dee,Eve,Fay,Gus}'::text[]) n;
+           insert into employee_sensitive (employee_id, company_id, bank_account_number)
+           select id, company_id, '5550001234' from employee where first_name = 'Dee';
+           insert into emergency_contact (company_id, employee_id, name, phone)
+           select company_id, id, 'Mum', '999' from employee where first_name = 'Eve';
+           insert into field_change (company_id, employee_id, entity, entity_id, field, new_value, source, changed_by_name)
+           select company_id, id, 'employee', id, 'phone', '111', 'manual', first_name || '''s editor' from employee;
+           create temp table w as
+           select e.id as employee, e.company_id, gen_random_uuid() as request, v.* from employee e join (values
+             ('Ana', 'phone', '111', '222'), ('Ben', 'phone', '000', '222'), ('Cy', 'date_of_birth', '1990-02-03', '1991-01-01'),
+             ('Dee', 'bank_account_number', '', '5550009999'), ('Eve', 'contact:', '888', '777'),
+             ('Fay', 'contact:00000000-0000-0000-0000-000000000000.phone', '888', '777'),
+             ('Gus', 'document:x', null, '{"kind": "Visa", "filename": "visa.png", "mime": "image/png", "sensitive": true}'))
+             v(name, field, old, new) on v.name = e.first_name;
+           update w set field = 'contact:' || (select id from emergency_contact) || '.phone' where name = 'Eve';
+           insert into change_request (id, company_id, employee_id, submitted_at)
+           select request, company_id, employee, '2026-02-01'::timestamptz + ascii(name) * interval '1 minute' from w;
+           insert into change_request_item (company_id, request_id, field, old_value, new_value)
+           select company_id, request, field, old, new from w;
+           drop table w"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut c = pool.acquire().await.unwrap();
+    let got = pending(&mut c, &hana).await.unwrap().unwrap();
+    let got: Vec<_> = got
+        .iter()
+        .map(|a| {
+            let conflict = a
+                .conflict
+                .as_ref()
+                .map(|(who, now)| (who.as_str(), now.as_str()));
+            (a.first.as_str(), conflict, a.file.is_some())
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Ana", None, false),
+            ("Ben", Some(("Ben's editor", "111")), false),
+            ("Cy", None, false),
+            ("Dee", Some(("Someone", "•••• 1234")), false),
+            ("Eve", Some(("Someone", "999")), false),
+            // the contact is gone, so there is nothing to compare
+            ("Fay", None, false),
+            ("Gus", None, true),
+        ]
+    );
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn declining_a_stale_change_is_unaffected(pool: PgPool) {
     let (hana, _, _, item) = sent(&pool).await;

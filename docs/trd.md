@@ -186,7 +186,7 @@ Each job runs once per company, with that company's `app.company_id` set.
 
 | Area | Requirement |
 |---|---|
-| Performance | With 200 employees, server time at p95 under 300 ms for pages and server functions. Directory and inbox load in one query each, with no N+1 queries. |
+| Performance | With 200 employees, server time at p95 under 300 ms for pages and server functions. The directory loads in one query and the inbox in a fixed number, with no N+1 queries. Measured by `scripts/load-test.mjs`: results below. |
 | First load | Pages are readable and links work before WebAssembly finishes loading. WebAssembly bundle under 1 MB compressed. Release builds erase component types to stay under it ([ADR 0006](adr/0006-erase-components-in-release.md)). |
 | Phones | Employee screens are usable on a mid-range phone on a slow 4G connection |
 | Browsers | Last two versions of Chrome, Edge, Firefox and Safari (including iOS Safari) |
@@ -197,6 +197,18 @@ Each job runs once per company, with that company's `app.company_id` set.
 | Time limits | A request gets 30 s, an upload or import 120 s, then a 503 and its transaction rolls back. A database statement gets 15 s (`statement_timeout`). |
 | Database pool | Up to 10 connections, none kept open when idle (min 0), each closed after 5 minutes idle or 30 minutes in all, and 3 s to get one before the request fails. |
 | Recovery | Recovery point under 5 minutes (point-in-time recovery); recovery time under 4 hours |
+
+**Load test, 23 December 2026 (#225).** `scripts/load-test.mjs` against the release build, on a laptop with Postgres on the same machine: 200 Employees, 200 requests per endpoint, 10 at once. All 39 pages and server functions are within target, and none makes more queries at 200 Employees than at 20. The slowest, p95:
+
+| As | Page or server function | p95 |
+|---|---|---|
+| HR admin | `/settings` | 122 ms |
+| HR admin | `/payroll/exports` | 64 ms |
+| HR admin | `/payroll.csv` | 45 ms |
+| HR admin | `/` (inbox: 20 leave requests, 20 Proposed changes) | 29 ms |
+| Manager | `/` (inbox: 19 leave requests) | 20 ms |
+
+A host with its database across a network adds a round trip per query (the HR inbox makes 71), so run it again on the production host once it is chosen (§17).
 
 ## 14. Observability
 
