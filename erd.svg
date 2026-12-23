@@ -165,7 +165,7 @@
   <rect x="544" y="84" width="188" height="48" rx="6" fill="#FFFFFF" stroke="#C5CCD8"/>
   <path d="M 544 110 h 188" stroke="#E1E5EC"/>
   <text x="552" y="101" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#141C29">company</text>
-  <text x="724" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">9 cols</text>
+  <text x="724" y="101" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#5B6576">10 cols</text>
   <text x="552" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="8" font-weight="600" fill="#855000">PK</text><text x="570" y="122" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#141C29">id</text>
 </g>
 <g class="card" style="animation-delay:0.44s">
