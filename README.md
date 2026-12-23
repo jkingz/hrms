@@ -177,6 +177,12 @@ npm run test:visual --prefix end2end          # compare
 npm run test:visual:update --prefix end2end   # re-render, then commit the PNGs
 ```
 
+The load test ([load-test.mjs](scripts/load-test.mjs)) signs up Companies of 20 and 200 Employees, then checks each page and server function against the targets in [TRD §13](docs/trd.md). Run it by hand with the release server up, on a throwaway Postgres started with `-c shared_preload_libraries=pg_stat_statements`:
+
+```bash
+OWNER_DATABASE_URL=postgres://postgres@127.0.0.1/hrms node scripts/load-test.mjs
+```
+
 CI ([ci.yml](.github/workflows/ci.yml)) runs the chain, then the end-to-end tests against the release build and Postgres 19, on every push to `main` and every pull request, except when only docs change (Markdown, `docs/`, `designs/` apart from `tokens.css` and `shell.css`, `.gitattributes`, `.claude/`). It also runs `cargo sqlx prepare --check`, `cargo audit` and the WebAssembly size limit. When the visual test fails, the run's `playwright-results` artifact holds the expected, actual and diff images.
 
 ### Project layout
@@ -192,7 +198,7 @@ CI ([ci.yml](.github/workflows/ci.yml)) runs the chain, then the end-to-end test
 | `end2end/` | Playwright end-to-end tests, with axe |
 | `designs/` | HTML design prototypes: `final/` is approved, `round-*` is history |
 | `docs/` | Requirements, technical design, plan, decisions, diagrams and screenshots |
-| `scripts/` | `readme-diagrams.mjs` (the live roadmap and data model) and `check-readme-touched.sh` |
+| `scripts/` | `readme-diagrams.mjs` (the live roadmap and data model), `load-test.mjs` and `check-readme-touched.sh` |
 | `.github/workflows/` | CI, the image build, and the README diagrams |
 
 ### Docs
