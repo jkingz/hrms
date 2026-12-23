@@ -8,8 +8,12 @@ use crate::{
 };
 use sqlx::PgConnection;
 
-/// The Company, and the Time zones to choose from: every region/city name Postgres knows.
-pub async fn company(c: &mut PgConnection) -> sqlx::Result<(Company, Vec<String>)> {
+/// How long a closed Company is kept, as P2 promises (TRD §9).
+const CLOSED_DAYS: i32 = 30;
+
+/// The Company, the Time zones to choose from (every region/city name Postgres knows), and the
+/// ISO day it would be deleted if its account were closed today.
+pub async fn company(c: &mut PgConnection) -> sqlx::Result<(Company, Vec<String>, String)> {
     let company = sqlx::query_as(
         "select name, currency::text, date_format, number_format, retention_months, time_zone
          from company",
@@ -20,9 +24,73 @@ pub async fn company(c: &mut PgConnection) -> sqlx::Result<(Company, Vec<String>
         "select name from pg_timezone_names
          where name ~ '^[A-Z][a-z]+/' and name !~ '^(Etc|SystemV)/' order by name",
     )
-    .fetch_all(c)
+    .fetch_all(&mut *c)
     .await?;
-    Ok((company, zones))
+    let deleted_on =
+        sqlx::query_scalar("select ((now() at time zone time_zone)::date + $1)::text from company")
+            .bind(CLOSED_DAYS)
+            .fetch_one(c)
+            .await?;
+    Ok((company, zones, deleted_on))
+}
+
+/// An HR admin closes the Company's account (`ManageSettings`), typing its name to confirm: sets
+/// the day it's deleted, disables every User and ends every session, with a Field history row.
+/// Ok(Err) says why not, and writes nothing.
+pub async fn close(
+    c: &mut PgConnection,
+    user: &str,
+    typed: &str,
+) -> sqlx::Result<Result<(), &'static str>> {
+    use crate::authorize::{Action, Target, actor, authorize};
+    let me = actor(c, user).await?;
+    if authorize(&me, Action::ManageSettings, &Target::Company).is_err() {
+        return Ok(Err(crate::DENIED));
+    }
+    let closed: Option<String> = sqlx::query_scalar(
+        "update company set delete_on = (now() at time zone time_zone)::date + $1
+         where name = $2 and delete_on is null returning delete_on::text",
+    )
+    .bind(CLOSED_DAYS)
+    .bind(typed.trim())
+    .fetch_optional(&mut *c)
+    .await?;
+    if closed.is_none() {
+        return Ok(Err(
+            "That doesn't match. Type the name exactly as it's shown.",
+        ));
+    }
+    record(c, user, "company", None, &["delete_on"], &[None], &[closed]).await?;
+    // RLS limits both to this Company
+    sqlx::query("delete from session").execute(&mut *c).await?;
+    sqlx::query("update app_user set disabled_at = now() where disabled_at is null")
+        .execute(c)
+        .await?;
+    Ok(Ok(()))
+}
+
+/// Deletes this Company and all its rows once its day has come in its time zone; false when it
+/// isn't due. Irreversible.
+pub async fn delete_closed(c: &mut PgConnection) -> sqlx::Result<bool> {
+    let due: Option<i32> = sqlx::query_scalar(
+        "select 1 from company where id = current_setting('app.company_id')::uuid
+           and delete_on <= (now() at time zone time_zone)::date for update",
+    )
+    .fetch_optional(&mut *c)
+    .await?;
+    if due.is_none() {
+        return Ok(false);
+    }
+    for sql in [
+        // lets the append-only history go, for this transaction only
+        "set local app.purge = 'on'",
+        // Company-level history has no Employee, so the delete doesn't cascade to it
+        "delete from field_change where company_id = current_setting('app.company_id')::uuid",
+        "delete from company where id = current_setting('app.company_id')::uuid",
+    ] {
+        sqlx::query(sql).execute(&mut *c).await?;
+    }
+    Ok(true)
 }
 
 /// Saves the Company step, with one Field history row per changed field in the same

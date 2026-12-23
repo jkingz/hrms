@@ -61,6 +61,15 @@ impl Files {
             .collect())
     }
 
+    /// Every key under a Company.
+    pub async fn all(&self, company_id: &str) -> object_store::Result<Vec<Path>> {
+        let listed = self
+            .0
+            .list_with_delimiter(Some(&Path::from(company_id)))
+            .await?;
+        Ok(listed.objects.into_iter().map(|o| o.location).collect())
+    }
+
     /// Deleting a missing key succeeds, so the Purge can retry a deletion that half-finished.
     pub async fn delete(&self, key: &Path) -> object_store::Result<()> {
         match self.0.delete(key).await {

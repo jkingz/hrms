@@ -24,7 +24,7 @@ test("S19 Settings saves each section on its own and shows it saved", async ({ p
   await expect(rail).toHaveAttribute("data-original-rail", "");
   const sections = page.getByRole("navigation", { name: "Settings" });
   await expect(sections.getByRole("link", { name: "Company and formats" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Company and formats");
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Company and formats");
   await noAxeViolations(page);
 
   await page.getByLabel("Currency").selectOption("GBP");

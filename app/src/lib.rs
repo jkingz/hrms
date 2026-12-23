@@ -224,9 +224,10 @@ pub async fn sign_out() -> Result<(), ServerFnError> {
 }
 
 /// The Company's name, currency, date and number format, retention in months and Time zone,
-/// with the Time zones to choose from, for an HR admin (`ManageSettings`).
+/// with the Time zones to choose from and the ISO day a close today would delete it, for an HR
+/// admin (`ManageSettings`).
 #[server]
-pub async fn company_settings() -> Result<Option<(Company, Vec<String>)>, ServerFnError> {
+pub async fn company_settings() -> Result<Option<(Company, Vec<String>, String)>, ServerFnError> {
     use authorize::{Action, Target, actor, authorize};
     let r = auth::in_session(async |c, user| {
         let me = actor(c, &user).await?;
@@ -1265,6 +1266,28 @@ pub async fn save_company(
     }
 }
 
+/// Closes the Company's account (S19, #224): `name` is its name, typed to confirm. Everyone is
+/// signed out, this browser too.
+#[server]
+pub async fn close_company(name: String) -> Result<(), ServerFnError> {
+    let r = auth::in_session(async |c, user| settings::close(c, &user, &name).await)
+        .await
+        .map_err(|e| internal("close company", e))?;
+    match r {
+        Some(Ok(())) => {
+            // the session is gone already; this clears its cookie
+            let cookie = auth::sign_out(&expect_context(), None)
+                .await
+                .map_err(|e| internal("close company", e))?;
+            set_cookie(&cookie);
+            leptos_axum::redirect("/sign-in?state=closed");
+            Ok(())
+        }
+        Some(Err(m)) => Err(ServerFnError::new(m)),
+        None => Err(ServerFnError::new(DENIED)),
+    }
+}
+
 /// A rail destination: its label, path and 24px icon (from `designs/nav.js` and the E1 tab bar).
 type Destination = (&'static str, &'static str, &'static str);
 
@@ -2041,10 +2064,17 @@ fn SignUpPage() -> impl IntoView {
 #[component]
 fn SignInPage() -> impl IntoView {
     let action = ServerAction::<SignIn>::new();
+    let query = leptos_router::hooks::use_query_map();
+    let closed = move || query.read().get("state").as_deref() == Some("closed");
     let switch = view! { "New to HRMS? " <a class="link" href="/sign-up">"Create an account"</a> };
     view! {
         <AuthCard title="Sign in" lead="To your company's HRMS." switch=switch.into_any()>
             <ActionForm action attr:class="grid gap-4" attr:novalidate=true>
+                {move || closed().then(|| view! {
+                    <p role="status" class="text-sm font-medium text-ink">
+                        "Your company's account is closed. Its data is deleted 30 days after closing."
+                    </p>
+                })}
                 <Alert message=Signal::derive(move || failure(action.value().get()))/>
                 <Field label="Work email" name="email" kind="email" autocomplete="email"/>
                 <PasswordField autocomplete="current-password"/>
@@ -2287,7 +2317,13 @@ fn CompanyStep(settings: bool) -> impl IntoView {
         <Suspense fallback=|| view! { <Skeleton/> }>
             {move || Suspend::new(async move {
                 match company.await {
-                    Ok(Some((c, zones))) => view! { <CompanyForm company=c zones settings/> }.into_any(),
+                    Ok(Some((c, zones, deleted_on))) => {
+                        let (name, day) = (c.0.clone(), format::date(&deleted_on, &c.2));
+                        view! {
+                            <CompanyForm company=c zones settings/>
+                            {settings.then(|| view! { <CloseForm name day/> })}
+                        }.into_any()
+                    }
                     r => {
                         let m = failure(Some(r)).unwrap_or_else(|| INTERNAL.into());
                         view! { <Failed message=m retry=move |_| company.refetch()/> }.into_any()
@@ -2295,6 +2331,35 @@ fn CompanyStep(settings: bool) -> impl IntoView {
                 }
             })}
         </Suspense>
+    }
+}
+
+/// S19: closing the Company's account, under its settings. `day` is when it would be deleted.
+#[component]
+fn CloseForm(name: String, day: String) -> impl IntoView {
+    let action = ServerAction::<CloseCompany>::new();
+    let error = Signal::derive(move || failure(action.value().get()));
+    view! {
+        <ActionForm action attr:class="mt-6 grid max-w-190 gap-4 rounded-lg border border-line bg-surface p-6" attr:novalidate=true>
+            <div>
+                <h2 class="text-lg font-semibold text-ink">"Close this account"</h2>
+                <p class="mt-1 text-ink-2">
+                    "Everyone, including you, is signed out at once and can't sign in again. On "
+                    <b class="font-semibold text-ink">{day}</b>
+                    ", every record, document and history entry is deleted for good. You can't reopen the account, so export what you need first."
+                </p>
+            </div>
+            <Alert message=error/>
+            <label class=LABEL>
+                <span>"To confirm, type "<b class="font-semibold text-ink">{name}</b></span>
+                <input class=INPUT.to_owned() + " sm:max-w-100 aria-invalid:border-danger" type="text" name="name"
+                    required autocomplete="off" aria-invalid=move || error.get().map(|_| "true")/>
+            </label>
+            <button type="submit" class="btn danger justify-self-start" disabled=move || action.pending().get()
+                aria-busy=move || action.pending().get().to_string()>
+                {move || if action.pending().get() { "Closing" } else { "Close account" }}
+            </button>
+        </ActionForm>
     }
 }
 
@@ -2622,7 +2687,7 @@ fn HolidaysStep(settings: bool) -> impl IntoView {
         <Suspense fallback=|| view! { <Skeleton/> }>
             {move || Suspend::new(async move {
                 match (company.await, list.await) {
-                    (Ok(Some((c, _))), Ok(h)) => {
+                    (Ok(Some((c, ..))), Ok(h)) => {
                         view! { <HolidaysForm holidays=h date_format=c.2 settings/> }.into_any()
                     }
                     (c, h) => {
