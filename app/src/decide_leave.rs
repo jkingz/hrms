@@ -506,7 +506,6 @@ pub mod store {
     }
 
     /// The inbox's leave for `user`, oldest first.
-    // shortcut: one detail query set per item; fine at 200 Employees, batch it if inboxes grow
     pub async fn queue(c: &mut PgConnection, user: &str) -> sqlx::Result<Vec<Request>> {
         let me = actor(c, user).await?;
         let ids: Vec<String> = sqlx::query_scalar(
@@ -519,11 +518,7 @@ pub mod store {
         .bind(me.role == Role::HrAdmin)
         .fetch_all(&mut *c)
         .await?;
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            out.extend(detail(c, user, &id).await?);
-        }
-        Ok(out)
+        details(c, &me, &ids).await
     }
 
     /// S15's request `id`, or None when it isn't there or the User may not see it.
@@ -533,159 +528,212 @@ pub mod store {
         id: &str,
     ) -> sqlx::Result<Option<Request>> {
         let me = actor(c, user).await?;
-        type Row = (
-            String,
-            Option<String>,
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            f64,
-            f64,
-            String,
-            Option<String>,
-            String,
-            Option<String>,
-            String,
-            String,
-        );
-        let row: Option<Row> = sqlx::query_as(
-            "select r.employee_id::text, r.approver_id::text, e.first_name || ' ' || e.last_name, e.first_name,
-                    coalesce(e.job_title, ''), t.name, r.start_date::text, r.end_date::text,
-                    r.days::float8, r.unpaid_days::float8, r.status::text, r.note,
-                    (r.created_at at time zone co.time_zone)::date::text,
-                    (select m.first_name || ' ' || m.last_name from employee m where m.id = r.approver_id),
-                    co.date_format, r.leave_type_id::text
+        Ok(details(c, &me, &[id.to_owned()]).await?.pop())
+    }
+
+    /// A request as stored, with what its Employee, Leave type and Company add.
+    #[derive(sqlx::FromRow)]
+    struct Stored {
+        id: String,
+        employee: String,
+        approver_id: Option<String>,
+        who: String,
+        first: String,
+        title: String,
+        kind: String,
+        type_id: String,
+        first_day: String,
+        last_day: String,
+        days: f64,
+        unpaid: f64,
+        status: String,
+        note: Option<String>,
+        reason: Option<String>,
+        requested: String,
+        approver: Option<String>,
+        approver_disabled: bool,
+        /// The days it takes from its first Leave year's Balance
+        takes: f64,
+        started: bool,
+        archived: bool,
+        date_format: String,
+        number_format: String,
+    }
+
+    /// Each of `ids` that is there and that `me` may see, in that order, in as many queries for
+    /// a whole inbox as for one request (TRD §13).
+    async fn details(
+        c: &mut PgConnection,
+        me: &Actor,
+        ids: &[String],
+    ) -> sqlx::Result<Vec<Request>> {
+        let mut found: Vec<Stored> = sqlx::query_as(
+            "select r.id::text, r.employee_id::text as employee, r.approver_id::text,
+                    e.first_name || ' ' || e.last_name as who, e.first_name as first,
+                    coalesce(e.job_title, '') as title, t.name as kind, r.leave_type_id::text as type_id,
+                    r.start_date::text as first_day, r.end_date::text as last_day,
+                    r.days::float8, r.unpaid_days::float8 as unpaid, r.status::text, r.note,
+                    r.decision_reason as reason,
+                    (r.created_at at time zone co.time_zone)::date::text as requested,
+                    (select m.first_name || ' ' || m.last_name from employee m where m.id = r.approver_id) as approver,
+                    exists (select 1 from app_user a where a.employee_id = r.approver_id
+                            and a.disabled_at is not null) as approver_disabled,
+                    (select coalesce(sum(m.days - m.unpaid_days), 0)::float8 from leave_request_month m
+                     where m.request_id = r.id
+                       and extract(year from m.month) = extract(year from r.start_date)) as takes,
+                    r.start_date <= (now() at time zone co.time_zone)::date as started,
+                    e.delete_after is not null as archived, co.date_format, co.number_format
              from leave_request r join employee e on e.id = r.employee_id
              join leave_type t on t.id = r.leave_type_id join company co on co.id = r.company_id
-             where r.id::text = $1",
+             where r.id::text = any($1)
+             order by array_position($1, r.id::text)",
         )
-        .bind(id)
-        .fetch_optional(&mut *c)
+        .bind(ids)
+        .fetch_all(&mut *c)
         .await?;
-        let Some((
-            employee,
-            approver_id,
-            who,
-            first,
-            title,
-            kind,
-            start,
-            end,
-            days,
-            unpaid,
-            status,
-            note,
-            requested,
-            approver,
-            fmt,
-            type_id,
-        )) = row
-        else {
-            return Ok(None);
-        };
-        let owner = (employee.clone(), approver_id);
-        if !may_see(&me, &owner) {
-            return Ok(None);
+        found.retain(|r| may_see(me, &(r.employee.clone(), r.approver_id.clone())));
+        if found.is_empty() {
+            return Ok(Vec::new());
         }
-        // sqlx rows stop at 16 columns, so the number format comes on its own
-        let number_format: String = sqlx::query_scalar("select number_format from company")
-            .fetch_one(&mut *c)
-            .await?;
-        let approver_disabled: bool = sqlx::query_scalar(
-            "select exists (select 1 from app_user where employee_id::text = $1 and disabled_at is not null)",
-        )
-        .bind(&owner.1)
-        .fetch_one(&mut *c)
-        .await?;
-        let year: i64 = start[..4].parse().unwrap_or_default();
-        // the days this request takes from its first Leave year's Balance
-        let this: f64 = sqlx::query_scalar(
-            "select coalesce(sum(days - unpaid_days), 0)::float8 from leave_request_month
-             where request_id::text = $1 and extract(year from month) = $2",
-        )
-        .bind(id)
-        .bind(year as i32)
-        .fetch_one(&mut *c)
-        .await?;
-        let kind_now = crate::leave::store::balances(c, &employee, year)
-            .await?
-            .into_iter()
-            .find(|b| b.type_id == type_id);
-        let balance = kind_now
-            .and_then(|b| b.left())
-            .and_then(|left| match status.as_str() {
-                "pending" => Some((left, left - this, year)),
-                "approved" => Some((left + this, left, year)),
-                _ => None,
-            });
+        let ids: Vec<&str> = found.iter().map(|r| r.id.as_str()).collect();
+        let year = |r: &Stored| r.first_day[..4].parse::<i64>().unwrap_or_default();
+        let whose: Vec<(&str, i64)> = found
+            .iter()
+            .map(|r| (r.employee.as_str(), year(r)))
+            .collect();
+        let balances = crate::leave::store::balances_of(c, &whose).await?;
         // the team: the same Manager, or with none, the same Department
-        let overlap: Vec<(String, String, String, String)> = sqlx::query_as(
-            "select o.first_name || ' ' || o.last_name, x.start_date::text, x.end_date::text, x.status::text
+        let overlaps: Vec<(String, String, String, String, String)> = sqlx::query_as(
+            "select r.id::text, o.first_name || ' ' || o.last_name, x.start_date::text, x.end_date::text, x.status::text
              from leave_request r join employee e on e.id = r.employee_id
              join leave_request x on x.id <> r.id and x.employee_id <> r.employee_id
                   and x.status in ('pending', 'approved')
                   and daterange(x.start_date, x.end_date, '[]') && daterange(r.start_date, r.end_date, '[]')
              join employee o on o.id = x.employee_id
-             where r.id::text = $1
+             where r.id::text = any($1)
                and (o.manager_id = e.manager_id or (e.manager_id is null and o.department_id = e.department_id))
              order by x.start_date",
         )
-        .bind(id)
+        .bind(&ids)
         .fetch_all(&mut *c)
         .await?;
-        let reason: Option<String> =
-            sqlx::query_scalar("select decision_reason from leave_request where id::text = $1")
-                .bind(id)
-                .fetch_one(&mut *c)
-                .await?;
         // status changes, and each change of dates with its reason (written together, so they
         // share a changed_at); `instead` when HR decided in the approver on record's place
-        type Line = (String, Option<String>, Option<String>, String, String, bool);
-        let rows: Vec<Line> = sqlx::query_as(
-            "select f.field, f.old_value, f.new_value, coalesce(f.changed_by_name, 'Someone'),
+        let lines: Vec<Line> = sqlx::query_as(
+            "select r.id::text, f.field, f.old_value, f.new_value, coalesce(f.changed_by_name, 'Someone'),
                     (f.changed_at at time zone co.time_zone)::date::text,
                     r.approver_id is not null and u.employee_id is distinct from r.approver_id
              from field_change f join company co on co.id = f.company_id
              join leave_request r on r.id = f.entity_id
              left join app_user u on u.id = f.changed_by
-             where f.entity = 'leave_request' and f.entity_id::text = $1
+             where f.entity = 'leave_request' and r.id::text = any($1)
                and f.field in ('status', 'start_date', 'end_date', 'override_reason')
              order by f.changed_at, f.id",
         )
-        .bind(id)
+        .bind(&ids)
         .fetch_all(&mut *c)
         .await?;
+        Ok(found
+            .iter()
+            .map(|r| {
+                let owner = (r.employee.clone(), r.approver_id.clone());
+                let fmt = &r.date_format;
+                let status = r.status.as_str();
+                let year = year(r);
+                let left = balances
+                    .iter()
+                    .find(|(e, y, b)| *e == r.employee && *y == year && b.type_id == r.type_id)
+                    .and_then(|(.., b)| b.left());
+                Request {
+                    id: r.id.clone(),
+                    can_decide: status == "pending" && may_decide(me, &owner),
+                    overriding: status == "pending" && decides_as(me, &owner) == Some(true),
+                    can_redate: !r.archived
+                        && matches!(status, "pending" | "approved")
+                        && may_redate(me, &owner),
+                    call_off: match status {
+                        _ if r.archived => None,
+                        "pending" if may_call_off(me, &owner) => Some("withdraw".into()),
+                        "approved" if may_call_off(me, &owner) && !r.started => {
+                            Some("cancel".into())
+                        }
+                        _ => None,
+                    },
+                    start: r.first_day.clone(),
+                    end: r.last_day.clone(),
+                    employee: r.employee.clone(),
+                    who: r.who.clone(),
+                    first: r.first.clone(),
+                    title: r.title.clone(),
+                    kind: r.kind.clone(),
+                    dates: range(&r.first_day, &r.last_day, fmt),
+                    days: r.days,
+                    unpaid: r.unpaid,
+                    number_format: r.number_format.clone(),
+                    status: r.status.clone(),
+                    note: r.note.clone(),
+                    requested: date(&r.requested, fmt),
+                    approver: r.approver.clone(),
+                    approver_disabled: r.approver_disabled,
+                    balance: left.and_then(|left| match status {
+                        "pending" => Some((left, left - r.takes, year)),
+                        "approved" => Some((left + r.takes, left, year)),
+                        _ => None,
+                    }),
+                    overlap: overlaps
+                        .iter()
+                        .filter(|o| o.0 == r.id)
+                        .map(|(_, n, s, e, st)| (n.clone(), range(s, e, fmt), st.clone()))
+                        .collect(),
+                    history: history(r, lines.iter().filter(|l| l.0 == r.id)),
+                }
+            })
+            .collect())
+    }
+
+    /// A Field history row of a request: the request, field, was, new, who, on which day, and
+    /// whether HR decided instead of the approver on record.
+    type Line = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+        bool,
+    );
+
+    /// The status history of `r`, from its rows oldest first.
+    fn history<'a>(r: &Stored, lines: impl Iterator<Item = &'a Line>) -> Vec<(String, String)> {
+        let fmt = &r.date_format;
         let mut history = Vec::new();
         let (mut from, mut to) = ((None, None), (None, None));
-        for (field, old, new, by, on, instead) in rows {
-            let on = date(&on, &fmt);
-            let by_hr = match (&approver, instead) {
+        for (_, field, old, new, by, on, instead) in lines {
+            let on = date(on, fmt);
+            let by_hr = match (&r.approver, instead) {
                 (Some(a), true) => format!("{by} (HR), instead of {a}"),
                 _ => by.clone(),
             };
             let what = match (field.as_str(), new.as_deref().unwrap_or_default()) {
                 ("start_date", _) => {
-                    from = (old, new);
+                    from = (old.as_deref(), new.as_deref());
                     continue;
                 }
                 ("end_date", _) => {
-                    to = (old, new);
+                    to = (old.as_deref(), new.as_deref());
                     continue;
                 }
                 ("override_reason", why) => match (&from, &to) {
                     ((Some(s0), Some(s1)), (Some(e0), Some(e1))) => format!(
                         "Dates changed by {by} from {} to {}: {why}",
-                        range(s0, e0, &fmt),
-                        range(s1, e1, &fmt)
+                        range(s0, e0, fmt),
+                        range(s1, e1, fmt)
                     ),
                     _ => format!("Dates changed by {by}: {why}"),
                 },
                 (_, "pending") => format!("Requested by {by}"),
                 (_, "approved") => format!("Approved by {by_hr}"),
-                (_, "declined") => match &reason {
+                (_, "declined") => match &r.reason {
                     Some(why) => format!("Declined by {by_hr}: {why}"),
                     None => format!("Declined by {by_hr}"),
                 },
@@ -694,45 +742,7 @@ pub mod store {
             };
             history.push((what, on));
         }
-        let archived = archived(c, &employee).await?;
-        Ok(Some(Request {
-            id: id.to_owned(),
-            can_decide: status == "pending" && may_decide(&me, &owner),
-            overriding: status == "pending" && decides_as(&me, &owner) == Some(true),
-            can_redate: !archived
-                && matches!(status.as_str(), "pending" | "approved")
-                && may_redate(&me, &owner),
-            call_off: match status.as_str() {
-                _ if archived => None,
-                "pending" if may_call_off(&me, &owner) => Some("withdraw".into()),
-                "approved" if may_call_off(&me, &owner) && !started(c, &start).await? => {
-                    Some("cancel".into())
-                }
-                _ => None,
-            },
-            start: start.clone(),
-            end: end.clone(),
-            employee,
-            who,
-            first,
-            title,
-            kind,
-            dates: range(&start, &end, &fmt),
-            days,
-            unpaid,
-            number_format,
-            status,
-            note,
-            requested: date(&requested, &fmt),
-            approver,
-            approver_disabled,
-            balance,
-            overlap: overlap
-                .into_iter()
-                .map(|(n, s, e, st)| (n, range(&s, &e, &fmt), st))
-                .collect(),
-            history,
-        }))
+        history
     }
 
     fn capitalise(s: &str) -> String {
