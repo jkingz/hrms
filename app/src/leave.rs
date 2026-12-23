@@ -1165,33 +1165,60 @@ pub mod store {
         employee: &str,
         year: i64,
     ) -> sqlx::Result<Vec<Balance>> {
-        type Row = (String, String, bool, bool, Option<f64>, f64, f64, f64, f64);
+        let all = balances_of(c, &[(employee, year)]).await?;
+        Ok(all.into_iter().map(|(.., b)| b).collect())
+    }
+
+    /// The same for several (Employee, Leave year) pairs in one query, each Balance with its pair.
+    pub(crate) async fn balances_of(
+        c: &mut PgConnection,
+        whose: &[(&str, i64)],
+    ) -> sqlx::Result<Vec<(String, i64, Balance)>> {
+        type Row = (
+            String,
+            i32,
+            String,
+            String,
+            bool,
+            bool,
+            Option<f64>,
+            f64,
+            f64,
+            f64,
+            f64,
+        );
+        let (employees, years): (Vec<&str>, Vec<i32>) =
+            whose.iter().map(|(e, y)| (*e, *y as i32)).unzip();
         let rows: Vec<Row> = sqlx::query_as(
-            "select t.id::text, t.name, t.paid, t.overflow_as_unpaid,
+            "select w.employee::text, w.year, t.id::text, t.name, t.paid, t.overflow_as_unpaid,
                     case when t.yearly_allowance is not null
                          then coalesce(a.allowance, t.yearly_allowance)::float8 end,
                     coalesce(a.carried_over, 0)::float8, coalesce(a.adjustment, 0)::float8,
                     coalesce(sum(d.days) filter (where r.status = 'approved'), 0)::float8,
                     coalesce(sum(d.days) filter (where r.status = 'pending'), 0)::float8
-             from leave_type t
-             left join leave_allowance a on a.leave_type_id = t.id and a.employee_id = $1::uuid and a.year = $2
-             left join leave_request r on r.leave_type_id = t.id and r.employee_id = $1::uuid
-             left join leave_request_month m on m.request_id = r.id and extract(year from m.month) = $2
+             -- distinct: a pair asked for twice would count its days twice
+             from (select distinct * from unnest($1::text[]::uuid[], $2::int[]) u (employee, year)) w
+             cross join leave_type t
+             left join leave_allowance a on a.leave_type_id = t.id and a.employee_id = w.employee and a.year = w.year
+             left join leave_request r on r.leave_type_id = t.id and r.employee_id = w.employee
+             left join leave_request_month m on m.request_id = r.id and extract(year from m.month) = w.year
              -- Unpaid days don't come off a Balance; an Untracked leave type counts every day
              left join lateral (select case when t.yearly_allowance is null then m.days
                                             else m.days - m.unpaid_days end as days) d on true
              where t.archived_at is null
-             group by t.id, a.allowance, a.carried_over, a.adjustment
+             group by w.employee, w.year, t.id, a.allowance, a.carried_over, a.adjustment
              order by t.name",
         )
-        .bind(employee)
-        .bind(year as i32)
+        .bind(employees)
+        .bind(years)
         .fetch_all(c)
         .await?;
         Ok(rows
             .into_iter()
             .map(
                 |(
+                    employee,
+                    year,
                     type_id,
                     name,
                     paid,
@@ -1201,16 +1228,19 @@ pub mod store {
                     adjustment,
                     approved,
                     pending,
-                )| Balance {
-                    type_id,
-                    name,
-                    paid,
-                    overflow_as_unpaid,
-                    allowance,
-                    carried_over,
-                    adjustment,
-                    approved,
-                    pending,
+                )| {
+                    let b = Balance {
+                        type_id,
+                        name,
+                        paid,
+                        overflow_as_unpaid,
+                        allowance,
+                        carried_over,
+                        adjustment,
+                        approved,
+                        pending,
+                    };
+                    (employee, year.into(), b)
                 },
             )
             .collect())

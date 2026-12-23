@@ -144,12 +144,19 @@ pub async fn pending(c: &mut PgConnection, user: &str) -> sqlx::Result<Option<Ve
     )
     .fetch_all(&mut *c)
     .await?;
-    let mut conflicts = Vec::with_capacity(rows.len());
-    let mut uploads = Vec::with_capacity(rows.len());
-    for r in &rows {
-        conflicts.push(stale(c, &r.4, &r.1, r.2.as_deref().unwrap_or_default()).await?);
-        uploads.push(upload(c, &r.0).await?);
-    }
+    let changes: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.4.as_str(),
+                r.1.as_str(),
+                r.2.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let conflicts = stale(c, &changes).await?;
+    let ids: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let uploads = uploads(c, &ids).await?;
     let of = |request: &str| rows.iter().filter(|r| r.12 == request).count();
     let counts: Vec<usize> = rows.iter().map(|r| of(&r.12)).collect();
     let mut seen = std::collections::HashSet::new();
@@ -317,35 +324,62 @@ async fn current(c: &mut PgConnection, id: &str, f: Field<'_>) -> sqlx::Result<O
     }
 }
 
-/// When `field` on Employee `id`'s record no longer holds `old`, the value a Proposed change was
-/// made against: who changed it last and what it holds now. None when it still holds `old`.
+/// For each Proposed change (Employee, field, the value it was made against) whose record no longer
+/// holds that value: who changed it last and what it holds now. None when it still does.
 async fn stale(
     c: &mut PgConnection,
-    id: &str,
-    field: &str,
-    old: &str,
-) -> sqlx::Result<Option<(String, String)>> {
-    let Some(f) = parse(field) else {
-        return Ok(None);
-    };
-    let Some(now) = current(c, id, f).await?.filter(|now| now != old) else {
-        return Ok(None);
-    };
-    let (e, eid, col) = entity(id, f);
-    let who: Option<String> = sqlx::query_scalar(
-        "select coalesce(approved_by_name, changed_by_name) from field_change
-         where employee_id::text = $1 and entity = $2 and entity_id::text = $3 and field = $4
-         order by id desc limit 1",
+    changes: &[(&str, &str, &str)],
+) -> sqlx::Result<Vec<Option<(String, String)>>> {
+    let (mut at, mut employees, mut olds) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut entities, mut ids, mut cols) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (employee, field, old)) in changes.iter().enumerate() {
+        let Some(f) = parse(field) else { continue };
+        // an upload is never stale: nothing on the record held it before
+        if matches!(f, Field::Document(_)) {
+            continue;
+        }
+        let (entity, id, col) = entity(employee, f);
+        at.push(i as i32);
+        employees.push(*employee);
+        olds.push(*old);
+        entities.push(entity);
+        ids.push(id);
+        cols.push(col);
+    }
+    // a contact that is gone holds nothing to compare, so its `now` is null
+    let rows: Vec<(i32, Option<String>, String)> = sqlx::query_as(
+        "select w.at, h.who, v.now
+         from unnest($1::int[], $2::text[]::uuid[], $3::text[], $4::text[], $5::text[], $6::text[])
+              w (at, employee, old, entity, id, col)
+         left join employee e on w.entity = 'employee' and e.id = w.employee
+         left join employee_sensitive s on w.entity = 'employee_sensitive' and s.employee_id = w.employee
+         left join emergency_contact k on w.entity = 'emergency_contact' and k.employee_id = w.employee
+                                       and k.id::text = w.id
+         cross join lateral (select case w.entity
+             when 'employee' then coalesce(to_jsonb(e) ->> w.col, '')
+             when 'employee_sensitive' then coalesce(to_jsonb(s) ->> w.col, '')
+             else case when k.id is not null then coalesce(to_jsonb(k) ->> w.col, '') end end as now) v
+         left join lateral (select coalesce(f.approved_by_name, f.changed_by_name) as who
+                            from field_change f
+                            where f.employee_id = w.employee and f.entity = w.entity
+                              and f.entity_id::text = w.id and f.field = w.col
+                            order by f.id desc limit 1) h on true
+         where v.now <> w.old",
     )
-    .bind(id)
-    .bind(e)
-    .bind(eid)
-    .bind(col)
-    .fetch_optional(c)
-    .await?
-    .flatten();
-    // an import, or a change before Field history began, leaves no name
-    Ok(Some((who.unwrap_or_else(|| "Someone".to_owned()), now)))
+    .bind(at)
+    .bind(employees)
+    .bind(olds)
+    .bind(entities)
+    .bind(ids)
+    .bind(cols)
+    .fetch_all(c)
+    .await?;
+    let mut out = vec![None; changes.len()];
+    for (at, who, now) in rows {
+        // an import, or a change before Field history began, leaves no name
+        out[at as usize] = Some((who.unwrap_or_else(|| "Someone".to_owned()), now));
+    }
+    Ok(out)
 }
 
 /// Sets `field` of Employee `id` to `value` and bumps their version, writing its history row.
@@ -497,18 +531,27 @@ async fn write_document(
 /// kind is sensitive.
 type Upload = (String, String, Option<String>, bool, bool);
 
-/// An upload as S7 and S12 show it (#112), for any Proposed change: None for any other kind.
-async fn upload(c: &mut PgConnection, item: &str) -> sqlx::Result<Option<Upload>> {
-    sqlx::query_as(
-        "select new_value::jsonb->>'kind', new_value::jsonb->>'filename',
+/// Uploads as S7 and S12 show them (#112), one per Proposed change in `items`: None for any other
+/// kind.
+async fn uploads(c: &mut PgConnection, items: &[&str]) -> sqlx::Result<Vec<Option<Upload>>> {
+    type Row = (String, String, String, Option<String>, bool, bool);
+    let rows: Vec<Row> = sqlx::query_as(
+        "select id::text, new_value::jsonb->>'kind', new_value::jsonb->>'filename',
                 new_value::jsonb->>'expires_on',
                 new_value::jsonb->>'mime' in ('image/jpeg', 'image/png', 'image/webp'),
                 (new_value::jsonb->>'sensitive')::bool
-         from change_request_item where id::text = $1 and field like 'document:%'",
+         from change_request_item where id::text = any($1) and field like 'document:%'",
     )
-    .bind(item)
-    .fetch_optional(c)
-    .await
+    .bind(items)
+    .fetch_all(c)
+    .await?;
+    let mut found: std::collections::HashMap<String, Upload> = rows
+        .into_iter()
+        .map(|(id, kind, filename, expires, image, sensitive)| {
+            (id, (kind, filename, expires, image, sensitive))
+        })
+        .collect();
+    Ok(items.iter().map(|i| found.remove(*i)).collect())
 }
 
 /// An upload's value as shown: its filename, and its expiry date in the Company's format.
@@ -696,15 +739,19 @@ pub async fn review(
     .bind(request)
     .fetch_all(&mut *c)
     .await?;
-    let mut conflicts = Vec::with_capacity(items.len());
-    let mut uploads = Vec::with_capacity(items.len());
-    for (id, field, was, _, status, _) in &items {
-        conflicts.push(match status.as_str() {
-            "pending" => stale(c, &employee, field, was.as_deref().unwrap_or_default()).await?,
-            _ => None,
-        });
-        uploads.push(upload(c, id).await?);
-    }
+    let changes: Vec<_> = items
+        .iter()
+        .map(|i| {
+            (
+                employee.as_str(),
+                i.1.as_str(),
+                i.2.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let conflicts = stale(c, &changes).await?;
+    let ids: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
+    let uploads = uploads(c, &ids).await?;
     let missing = crate::employees::missing(c, &employee)
         .await?
         .unwrap_or_default();
@@ -737,7 +784,7 @@ pub async fn review(
                         .as_ref()
                         .filter(|_| status == "pending")
                         .map(|u| (id.clone(), u.3, u.4)),
-                    conflict: conflict.map(|(who, now)| {
+                    conflict: conflict.filter(|_| status == "pending").map(|(who, now)| {
                         (
                             who,
                             shown(&field, Some(now)).unwrap_or_else(|| "not set".into()),
@@ -923,7 +970,7 @@ async fn notify(
             .bind(item)
             .fetch_one(&mut *c)
             .await?;
-    let what = match upload(c, item).await? {
+    let what = match uploads(c, &[item]).await?.pop().flatten() {
         Some(u) => u.0,
         None => crate::phone::label(&field).to_owned(),
     };

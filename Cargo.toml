@@ -35,28 +35,28 @@ leptos_meta = "=0.8.7"
 leptos_router = "=0.8.17"
 leptos_axum = "=0.8.10"
 axum = "=0.8.9"
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 console_error_panic_hook = "=0.1.7"
 # S3 backend via `aws`; `fs` is the local folder in development (TRD §12)
-object_store = { version = "=0.14.2", default-features = false, features = ["fs", "aws"] }
+object_store = { version = "=0.14.3", default-features = false, features = ["fs", "aws"] }
 # E6 own-data zip, streamed (#115); stored entries, so no compression crates
-zip = { version = "=9.9.0", default-features = false }
+zip = { version = "=9.10.0", default-features = false }
 tokio-stream = "=0.1.19"
 uuid = { version = "=1.29.3", features = ["v4"] }
 tower = "=0.5.3"
 tower-http = { version = "=0.6.11", features = ["trace", "request-id", "set-header"] }
-tracing = "=0.1.44"
+tracing = "=0.1.45"
 # form rows that come back as structs, such as S4's Leave types
-serde = { version = "=1.0.229", features = ["derive"] }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "json", "std"] }
 # Error tracker (TRD §14), any Sentry-protocol service: only its client and transport (rustls, as
 # object_store uses); server/src/http.rs builds the events, so nothing unscrubbed is collected
 sentry = { version = "=0.49.6", default-features = false, features = ["reqwest", "rustls"] }
 wasm-bindgen = "=0.2.130"
 # Sign-in (TRD §3): argon2id hashes; sessions are 32 OS-random bytes, stored as SHA-256
 argon2 = "=0.6.0"
-sha2 = "=0.11.1"
-getrandom = "=0.4.3"
+sha2 = "=0.11.3"
+getrandom = "=0.4.4"
 # TLS for managed Postgres (Neon requires it; ADR 0005). aws-lc-rs is the crypto object_store already uses.
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-rustls-aws-lc-rs"] }
 

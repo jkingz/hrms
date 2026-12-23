@@ -521,6 +521,70 @@ async fn leave_waits_on_its_approver_and_hr_has_the_leave_with_no_manager(pool: 
     assert_eq!(status, "pending");
 }
 
+/// The inbox loads its leave together (#225): each request must read as it does on its own, also
+/// when one Employee has two in the same Leave year.
+#[sqlx::test(migrations = "../migrations")]
+async fn the_inbox_shows_each_request_as_its_own_page_does(pool: PgPool) {
+    use app::decide_leave::store::{detail, queue};
+    let (ruth_user, _, sam_user, _) = acme(&pool).await;
+    let hana_user = hana_user(&pool).await;
+    let sam: String = sqlx::query_scalar("select id::text from employee where first_name = 'Sam'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    booked(
+        &pool,
+        &sam,
+        "Annual",
+        "2026-02-02",
+        "2026-02-04",
+        3,
+        "approved",
+    )
+    .await;
+    // one team, so their leave overlaps
+    sqlx::raw_sql(
+        "insert into department (company_id, name) select id, 'Ops' from company;
+         update employee set manager_id = null, department_id = (select id from department)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let asked = [
+        annual_leave(&pool, &sam_user, "2026-03-02", "2026-03-06").await,
+        annual_leave(&pool, &ruth_user, "2026-03-03", "2026-03-04").await,
+        annual_leave(&pool, &sam_user, "2026-05-04", "2026-05-05").await,
+        annual_leave(&pool, &sam_user, "2027-05-04", "2027-05-04").await,
+    ];
+    let mut c = pool.acquire().await.unwrap();
+    let inbox = queue(&mut c, &hana_user).await.unwrap();
+    let mut alone = Vec::new();
+    for id in &asked {
+        alone.extend(detail(&mut c, &hana_user, id).await.unwrap());
+    }
+    assert_eq!(inbox, alone);
+    let seen: Vec<_> = inbox
+        .iter()
+        .map(|r| {
+            (
+                r.first.as_str(),
+                r.balance,
+                r.overlap.len(),
+                r.history.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("Sam", Some((17.0, 12.0, 2026)), 1, 1),
+            ("Ruth", Some((20.0, 18.0, 2026)), 1, 1),
+            ("Sam", Some((17.0, 15.0, 2026)), 0, 1),
+            ("Sam", Some((20.0, 19.0, 2027)), 0, 1),
+        ]
+    );
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn deciding_writes_history_notifies_the_employee_and_moves_the_balance(pool: PgPool) {
     use app::decide_leave::store::{decide, detail};
