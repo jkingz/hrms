@@ -1,0 +1,26 @@
+# Weekly update PRs (#223). Security fixes come sooner, as Dependabot security updates
+# (a repository setting, README: Security and privacy). Workspace crates are pinned with `=`
+# (TRD §1): review each bump, Leptos changes API between minors.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-patch:
+        update-types: [patch]
+  - package-ecosystem: npm
+    directory: /end2end
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

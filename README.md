@@ -219,7 +219,8 @@ CI ([ci.yml](.github/workflows/ci.yml)) runs the chain, then the end-to-end test
 - **Sensitive data:** pay, bank, ID and tax numbers and sensitive documents are masked by default, even to their owner; each reveal is logged first, and Managers never receive them in any response.
 - **Audit:** append-only field history and access log, written in the same transaction as the change.
 - **Browser:** a per-page Content Security Policy, self-hosted fonts, same-origin checks on every server function.
-- **Supply chain:** `cargo audit` on every CI run; secrets never enter git (pre-commit hook).
+- **Supply chain:** `cargo audit` on every CI run and weekly ([audit.yml](.github/workflows/audit.yml)); weekly Dependabot update PRs for Cargo, npm and GitHub Actions ([dependabot.yml](.github/dependabot.yml)); secrets never enter git (pre-commit hook).
+- **GitHub settings for the owner** (Settings → Advanced Security): turn on Dependabot alerts, Dependabot security updates, secret scanning and push protection. Each is a repository setting, so no file here can turn it on.
 
 The full rules are in [TRD §2–§5](docs/trd.md).
 
