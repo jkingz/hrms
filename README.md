@@ -38,7 +38,7 @@ Employee records with an audit trail, leave that routes itself to the right appr
 | <img src="docs/screenshots/team-leave.png" alt="The team leave calendar for December 2026" width="440"> | **Team leave.** Who's off when, for a Manager's team or the whole Company, with weekends and Company holidays shaded. |
 | <img src="docs/screenshots/phone-request-leave.png" alt="Request leave on a phone: a month calendar with five days chosen and the balance going from 20 to 15" width="200"> | **From a phone.** Employees see their balances, request leave with the working days counted as they tap, and keep their own details current; HR approves what they change. |
 
-Also: a setup checklist, Settings (formats, leave policy, holidays, departments, document kinds), the access log, HR recording leave on someone's behalf, first-year Allowances and Adjustments, carry-over into the new Leave year, notifications, and public Privacy and Terms pages.
+Also: a setup checklist, Settings (formats, leave policy, holidays, departments, document kinds, closing the account), the access log, HR recording leave on someone's behalf, first-year Allowances and Adjustments, carry-over into the new Leave year, notifications, and public Privacy and Terms pages.
 
 <details>
 <summary>Public homepage</summary>

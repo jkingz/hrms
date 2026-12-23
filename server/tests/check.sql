@@ -190,6 +190,18 @@ begin
         select (select count(*) from app_user where id = ub) + (select count(*) from session where user_id = ub)
              + (select count(*) from invite where company_id = b) into n;
         assert n = 3, 'no Company set: sign-in still sees every login';
+
+        -- a closed Company's deletion (#224) takes its rows by cascade, and leaves the others'
+        perform set_config('app.company_id', b::text, true);
+        perform set_config('app.purge', 'on', true);
+        delete from company where id = b;
+        perform set_config('app.purge', 'off', true);
+        perform set_config('app.company_id', a::text, true);
+        assert exists (select from company), 'and no other Company';
+        perform set_config('app.company_id', '', true);
+        select (select count(*) from app_user where company_id = b) + (select count(*) from session where user_id = ub)
+             + (select count(*) from invite where company_id = b) into n;
+        assert n = 0, 'deleting a Company should remove its logins, sessions and invites';
     end;
 
     raise notice 'schema check: all passed';

@@ -227,6 +227,31 @@ async fn read(mut form: Multipart) -> Result<(String, String, String, Vec<u8>), 
     }
 }
 
+/// Deletes every closed Company whose day has come (TRD §9), with its files. The files go before
+/// the commit: nothing finds them once the Company's id is gone, so a storage failure keeps the
+/// Company for the next round. Safe to repeat. One Company's failure doesn't stop the others.
+pub async fn delete_closed(pool: &PgPool, files: &Files) -> sqlx::Result<()> {
+    let companies: Vec<String> = sqlx::query_scalar("select id::text from company_ids() id")
+        .fetch_all(pool)
+        .await?;
+    for company in companies {
+        let done: Result<(), Box<dyn std::error::Error + Send + Sync>> =
+            in_company(pool, &company, async |c| {
+                if app::settings::delete_closed(c).await? {
+                    for key in files.all(&company).await? {
+                        files.delete(&key).await?;
+                    }
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(e) = done {
+            tracing::error!(company_id = company, "delete closed company: {e}");
+        }
+    }
+    Ok(())
+}
+
 /// Deletes stored files no Document row points at that are over a day old. A crash between
 /// storing the bytes and saving the row leaves one; a newer file may still be being saved.
 /// Safe to repeat. Returns how many it deleted.
@@ -601,15 +626,9 @@ mod tests {
         .unwrap()
     }
 
-    // the Purge job lives in jobs.rs; tested here to share this module's World and its files
-    #[sqlx::test(migrations = "../migrations")]
-    async fn a_purge_leaves_nothing_of_the_employee_but_their_name_as_author_and_past_exports(
-        owner: PgPool,
-    ) {
-        let w = world(owner).await;
-        w.up(&w.hr, &w.passport, PDF).await;
-        // Ruth has a row everywhere an Employee can; she also wrote Ben's history, managed Al (who
-        // left before her and is kept longer), came from an import, and her Manager was told of her leave
+    /// Ruth has a row everywhere an Employee can; she also wrote Ben's history, managed Al (who
+    /// left before her and is kept longer), came from an import, and her Manager was told of her leave.
+    async fn everywhere(owner: &PgPool) {
         sqlx::raw_sql(
             "create temp table ruth as select e.id, e.company_id, u.id as user_id from employee e join app_user u on u.employee_id = e.id where e.first_name = 'Ruth';
              create temp table ben as select id from employee where first_name = 'Ben';
@@ -638,9 +657,19 @@ mod tests {
                 select company_id, '2026-01-01', '2026-01-31', user_id, '[\"Name\"]', '[[\"Ruth Alvarez\"]]', array[id] from ruth;
              drop table ruth, ben",
         )
-        .execute(&w.owner)
+        .execute(owner)
         .await
         .unwrap();
+    }
+
+    // the Purge job lives in jobs.rs; tested here to share this module's World and its files
+    #[sqlx::test(migrations = "../migrations")]
+    async fn a_purge_leaves_nothing_of_the_employee_but_their_name_as_author_and_past_exports(
+        owner: PgPool,
+    ) {
+        let w = world(owner).await;
+        w.up(&w.hr, &w.passport, PDF).await;
+        everywhere(&w.owner).await;
         // moves the clock: every date that matters slides back instead
         let wait = async |days: i32| {
             sqlx::query("update employee set start_date = start_date - $1, end_date = end_date - $1, delete_after = delete_after - $1 where first_name = 'Ruth'")
@@ -713,6 +742,108 @@ mod tests {
             kept,
             ("Al,Ben,Jordan,Mia".into(), "Ruth Alvarez true".into())
         );
+        std::fs::remove_dir_all(&w.dir).unwrap();
+    }
+
+    #[sqlx::test(migrations = "../migrations")]
+    async fn a_closed_company_locks_everyone_out_and_is_deleted_with_its_files_30_days_later(
+        owner: PgPool,
+    ) {
+        use app::auth::{SignUp, session, sign_in, sign_up};
+        let w = world(owner).await;
+        w.up(&w.hr, &w.passport, PDF).await;
+        everywhere(&w.owner).await;
+        let one = async |sql: &'static str| -> String {
+            sqlx::query_scalar(sql).fetch_one(&w.owner).await.unwrap()
+        };
+        let company = one("select id::text from company").await;
+        let hr = one("select id::text from app_user where email = 'jordan@brightwell.test'").await;
+        let ruth = one("select id::text from app_user where email = 'ruth@x.test'").await;
+        // a second Company, with a file, that must be left alone
+        let pool = &w.docs.pool;
+        let other = sign_up(
+            pool,
+            SignUp {
+                first_name: "Olga".into(),
+                last_name: "Other".into(),
+                email: "olga@other.test".into(),
+                password: "harbour-lamp-41".into(),
+                company_name: "Other Co.".into(),
+                time_zone: None,
+            },
+        )
+        .await
+        .unwrap();
+        let other_id = one("select id::text from company where name = 'Other Co.'").await;
+        let theirs = Files::new_key(other_id.parse().unwrap());
+        w.docs.files.put(&theirs, PDF.to_vec()).await.unwrap();
+
+        let close = async |user: &str, name: &str| {
+            in_company(pool, &company, async |c| {
+                app::settings::close(c, user, name).await
+            })
+            .await
+            .unwrap()
+        };
+        let live = async |h: &HeaderMap| {
+            session(pool, h[header::COOKIE].to_str().ok())
+                .await
+                .unwrap()
+                .is_some()
+        };
+        // only an HR admin, and only with the name typed
+        assert!(close(&ruth, "Brightwell Co.").await.is_err());
+        assert!(close(&hr, "Brightwell").await.is_err());
+        assert!(live(&w.hr).await && live(&w.ruth).await);
+
+        assert_eq!(close(&hr, " Brightwell Co. ").await, Ok(()));
+        for who in [&w.hr, &w.mia, &w.ruth, &w.ben] {
+            assert!(!live(who).await);
+        }
+        let ip = std::net::IpAddr::from([127, 0, 0, 1]);
+        let back = sign_in(pool, "jordan@brightwell.test", "harbour-lamp-41".into(), ip).await;
+        assert_eq!(back.unwrap(), None);
+        assert!(live(&cookie(other)).await);
+        assert_eq!(
+            one("select (delete_on - (now() at time zone time_zone)::date)::text from company where name = 'Brightwell Co.'").await,
+            "30"
+        );
+
+        // moves the clock: the date slides back instead
+        let wait = async |days: i32| {
+            sqlx::query("update company set delete_on = delete_on - $1")
+                .bind(days)
+                .execute(&w.owner)
+                .await
+                .unwrap();
+            assert!(
+                crate::jobs::run_round(pool, crate::jobs::JOBS)
+                    .await
+                    .unwrap()
+            );
+            delete_closed(pool, &w.docs.files).await.unwrap();
+        };
+        wait(29).await;
+        assert!(!mentions(&w.owner, &company).await.is_empty());
+        assert!(w.docs.files.get(&theirs).await.is_ok());
+        assert_eq!(w.docs.files.all(&company).await.unwrap().len(), 1);
+
+        // two days on, so the day itself was missed: nothing of it is left, in any table or in storage
+        wait(3).await;
+        for trace in [&company, "Brightwell", "Alvarez", "Jordan"] {
+            assert_eq!(
+                mentions(&w.owner, trace).await,
+                Vec::<String>::new(),
+                "{trace}"
+            );
+        }
+        assert_eq!(one("select count(*)::text from session").await, "1");
+        assert!(w.docs.files.all(&company).await.unwrap().is_empty());
+        assert_eq!(
+            one("select string_agg(name, ',') from company").await,
+            "Other Co."
+        );
+        assert!(w.docs.files.get(&theirs).await.is_ok());
         std::fs::remove_dir_all(&w.dir).unwrap();
     }
 

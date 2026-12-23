@@ -78,6 +78,9 @@ pub fn spawn(
             if let Err(e) = run_round(&pool, JOBS).await {
                 tracing::error!("scheduled jobs: {e}");
             }
+            if let Err(e) = crate::documents::delete_closed(&pool, &files).await {
+                tracing::error!("delete closed companies: {e}");
+            }
             // bytes no Document points at, left by a crash mid-upload
             if let Err(e) = crate::documents::sweep(&pool, &files).await {
                 tracing::error!("sweep stored files: {e}");

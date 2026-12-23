@@ -68,7 +68,7 @@ One function, `authorize(actor, action, target)`, decides every permission. Ever
 | A Rehire's "previously employed" link (ADR 0004) | Yes | No | No |
 | Completeness (what is missing, including pay and bank and ID) | Yes | No | No |
 | Access log (who revealed which sensitive value of whom) | Yes | No | No |
-| Settings, import, export, invites, offboarding | Yes | No | No |
+| Settings, closing the account, import, export, invites, offboarding | Yes | No | No |
 | Download own data | Yes | Yes | Yes |
 | Change own password | Yes | Yes | Yes |
 | An archived Employee's data download | Yes | No | No |
@@ -93,7 +93,7 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
 ## 5. Audit trail (field history and access log) and edit conflicts
 
 - Every change to an employee, pay, leave or settings record writes one `field_change` row per changed field, in the same transaction. Each row records who changed it, who approved it, and the source (manual, import, self-service or system). The actor's display name is copied into the row (`changed_by_name`, `approved_by_name`, `viewed_by_name`) so history keeps its authors after they are purged. The privacy notice must say so.
-- `field_change` and `sensitive_view` can't be updated or deleted (enforced by a database trigger). The only exception is the retention purge (§9), which may delete the purged person's rows and clear the actor ids on other people's rows.
+- `field_change` and `sensitive_view` can't be updated or deleted (enforced by a database trigger). The only exceptions are the retention purge (§9), which may delete the purged person's rows and clear the actor ids on other people's rows, and the deletion of a closed company (§9), which deletes all of its rows.
 - A **change request** is `pending`, `decided` (no proposed change still pending; each one is approved or declined) or `withdrawn`. If a field's current value no longer matches the old value a proposed change was made against, approving it shows the conflict callout, and approving anyway sets `overwrote_newer`.
 - **Conflicts** (PRD: last save wins, with a warning): the client sends the `employee.version` it opened.
   - If the version has changed since, the server returns both values and the UI shows the conflict callout. Saving anyway sets `overwrote_newer = true` on the history rows.
@@ -155,7 +155,7 @@ Sensitive data means pay, bank details, ID and tax numbers, and documents whose 
   - Past `payroll_export.rows` keep what was sent (a payroll record). They're deleted when the export is older than the retention period, except this and last month's, which the next export still needs.
 - **Data download:** any user can download their own data as a zip containing JSON of their record, history, leave and requests, plus their documents. It's generated on request and streamed, never stored. An HR admin can generate the same download for an archived employee who asks for their data after leaving; it's logged in the access log.
 - **Backups:** daily, with point-in-time recovery. The retention period isn't decided yet (§17); 35 days is the working target. A purged person disappears from backups when those age out. The decided period **must** be stated in the privacy notice.
-- **Closing an account:** all of the company's data is deleted 30 days after it closes its account (stated on P2).
+- **Closing an account** (stated on P2): an HR admin closes it from S19 by typing the company's name, with the deletion date shown. In one transaction, `company.delete_on` is set 30 days ahead in the company's time zone, every login is disabled and every session ended. It can't be reopened in the app. On the date, a scheduled job deletes the company, its history included, and all its rows by cascade, then its files, and only then commits: nothing would find the files once the company's id is gone, so a storage failure keeps the company until the next hourly round. A missed day is caught up.
 
 ## 10. Scheduled jobs
 
@@ -165,6 +165,7 @@ These run hourly, take a Postgres advisory lock (so only one copy runs), and are
 |---|---|
 | Last day | Disables logins and archives records once `end_date` is over |
 | Retention purge | Deletes archived employees on their purge date, and exports past retention (§9) |
+| Closed companies | Deletes a company and its files 30 days after its account is closed (§9) |
 | Clean-up | Deletes expired sessions, invites and unfinished import jobs older than 30 days |
 | Carry-over | Sets this Leave year's `carried_over` from last year's unused balance (§6); writes only what changed, so a late change to last year is carried too |
 

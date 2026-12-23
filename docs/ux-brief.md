@@ -318,7 +318,7 @@ Legend: **KEY** = a core job happens or a big decision is made · supporting = e
 
 ### Settings
 **S19 · Settings** (company & formats, leave policy, holidays, users & roles, retention) · supporting
-- Primary: Save (per section).
+- Primary: Save (per section). Under Company & formats: Close account, confirmed by typing the company's name, with the deletion date shown (#224).
 - States: saved, validation error, change affects existing balances (warning).
 - Obvious: what each change affects.
 
